@@ -131,13 +131,16 @@ class PaperBroker:
         self.state = state
         self.cash = float(state["cash"])
         self.positions = state["positions"]
-
     def equity(self):
         total = self.cash
         for ticker, p in self.positions.items():
             try:
-                price = float(load_prices(ticker)["Close"].iloc[-1])
+                quote_price = float(load_prices(ticker)["Close"].iloc[-1])
+                price = price_in_gbp(ticker, quote_price)
                 total += p["quantity"] * price
+            except Exception:
+                total += p["cost"]
+        return total
             except Exception:
                 total += p["cost"]
         return total
