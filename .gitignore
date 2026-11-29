@@ -1,0 +1,4 @@
+.env
+paper_state.json
+__pycache__/
+.venv/
