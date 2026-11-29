@@ -58,8 +58,8 @@ def price_in_gbp(ticker, quote_price):
             raise ValueError(f"Could not determine currency for {ticker}.")
 
     currency = str(currency).upper()
-    quote_price = float(load_prices(ticker)["Close"].iloc[-1])
-price = float(quote_price)
+    price = float(quote_price)
+
     if price <= 0:
         raise ValueError(f"Invalid price for {ticker}.")
 
