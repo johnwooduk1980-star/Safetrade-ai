@@ -127,11 +127,13 @@ def make_signal(df):
     return {"signal": signal, "rsi": float(last["rsi"]), "stop_pct": stop_pct, "reason": reason}
 
 class PaperBroker:
+class PaperBroker:
     def __init__(self, state):
         self.state = state
         self.cash = float(state["cash"])
         self.positions = state["positions"]
-        def equity(self):
+
+    def equity(self):
         total = self.cash
         for ticker, p in self.positions.items():
             try:
@@ -170,8 +172,13 @@ class PaperBroker:
             return False
         cost = quantity * price
         self.cash -= cost
-        self.positions[ticker] = {"quantity": quantity, "entry": price, "cost": cost,
-                                  "stop": price * (1 - stop_pct), "opened": str(date.today())}
+        self.positions[ticker] = {
+            "quantity": quantity,
+            "entry": price,
+            "cost": cost,
+            "stop": price * (1 - stop_pct),
+            "opened": str(date.today())
+        }
         self.state["cash"] = self.cash
         return True
 
@@ -183,9 +190,13 @@ class PaperBroker:
         pnl = proceeds - p["cost"]
         self.cash += proceeds
         self.state.setdefault("trades", []).append({
-            "date": str(date.today()), "ticker": ticker, "entry": round(p["entry"], 4),
-            "exit": round(price, 4), "quantity": round(p["quantity"], 6),
-            "pnl": round(pnl, 2), "reason": reason
+            "date": str(date.today()),
+            "ticker": ticker,
+            "entry": round(p["entry"], 4),
+            "exit": round(price, 4),
+            "quantity": round(p["quantity"], 6),
+            "pnl": round(pnl, 2),
+            "reason": reason
         })
         self.state["cash"] = self.cash
         return True
