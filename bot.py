@@ -39,6 +39,7 @@ def load_prices(ticker, period="2y"):
         raise ValueError("At least 60 daily candles are required.")
     return df
 
+
 def price_in_gbp(ticker, quote_price):
     """Convert Yahoo Finance quote price to GBP for paper-account accounting."""
     currency = str(yf.Ticker(ticker).fast_info.get("currency", "GBP")).upper()
@@ -51,7 +52,6 @@ def price_in_gbp(ticker, quote_price):
     fx = load_prices(fx_ticker[currency], period="5d")
     gbp_per_foreign = float(fx["Close"].iloc[-1])
     return price / gbp_per_foreign
-
 def indicators(df):
     x = df.copy()
     x["ema_fast"] = x["Close"].ewm(span=CONFIG["fast_ema"], adjust=False).mean()
