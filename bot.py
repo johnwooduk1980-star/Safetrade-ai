@@ -39,19 +39,65 @@ def load_prices(ticker, period="2y"):
         raise ValueError("At least 60 daily candles are required.")
     return df
 
-
 def price_in_gbp(ticker, quote_price):
-    """Convert Yahoo Finance quote price to GBP for paper-account accounting."""
-    currency = str(yf.Ticker(ticker).fast_info.get("currency", "GBP")).upper()
+    """Convert Yahoo Finance quote price into GBP."""
+    try:
+        currency = yf.Ticker(ticker).fast_info.get("currency")
+    except Exception:
+        currency = None
+
+    if not currency:
+        if ticker.upper().endswith(".L"):
+            currency = "GBP"
+        elif ticker.upper() in {
+            "MSFT", "AAPL", "NVDA", "AMZN",
+            "GOOGL", "GOOG", "META", "TSLA"
+        }:
+            currency = "USD"
+        else:
+            raise ValueError(f"Could not determine currency for {ticker}.")
+
+    currency = str(currency).upper()
     price = float(quote_price)
-    if currency in ("GBP", "GBX"):
-        return price / 100.0 if currency == "GBX" else price
-    fx_ticker = {"USD": "GBPUSD=X", "EUR": "GBPEUR=X", "CAD": "GBPCAD=X", "AUD": "GBPAUD=X"}
+
+    if price <= 0:
+        raise ValueError(f"Invalid price for {ticker}.")
+
+    if currency == "GBP":
+        return price
+    if currency == "GBX":
+        return price / 100.0
+
+    fx_ticker = {
+        "USD": "USDGBP=X",
+        "EUR": "EURGBP=X",
+        "CAD": "CADGBP=X",
+        "AUD": "AUDGBP=X"
+    }
+
     if currency not in fx_ticker:
-        raise ValueError(f"Unsupported quote currency for GBP paper accounting: {currency}")
-    fx = load_prices(fx_ticker[currency], period="5d")
-    gbp_per_foreign = float(fx["Close"].iloc[-1])
-    return price / gbp_per_foreign
+        raise ValueError(f"Unsupported currency: {currency}")
+
+    fx = yf.download(
+        fx_ticker[currency],
+        period="5d",
+        interval="1d",
+        auto_adjust=True,
+        progress=False
+    )
+
+    if fx.empty:
+        raise ValueError("Could not retrieve exchange rate.")
+
+    if isinstance(fx.columns, pd.MultiIndex):
+        if "Close" in fx.columns.get_level_values(0):
+            fx.columns = fx.columns.get_level_values(0)
+        elif "Close" in fx.columns.get_level_values(-1):
+            fx.columns = fx.columns.get_level_values(-1)
+
+    exchange_rate = float(fx["Close"].dropna().iloc[-1])
+    return price * exchange_rate
+
 def indicators(df):
     x = df.copy()
     x["ema_fast"] = x["Close"].ewm(span=CONFIG["fast_ema"], adjust=False).mean()
