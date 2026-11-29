@@ -126,7 +126,7 @@ def make_signal(df):
     stop_pct = min(0.12, max(0.03, 2 * float(last["atr"] / last["Close"])))
     return {"signal": signal, "rsi": float(last["rsi"]), "stop_pct": stop_pct, "reason": reason}
 
-class PaperBroker:
+
 class PaperBroker:
     def __init__(self, state):
         self.state = state
