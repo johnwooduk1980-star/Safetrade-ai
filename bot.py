@@ -10,7 +10,7 @@ import yfinance as yf
 STATE_FILE = Path(__file__).with_name("paper_state.json")
 DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
 CONFIG = {
-    "risk_per_trade": 0.01,
+    "risk_per_trade": 0.005,
     "max_position_fraction": 0.20,
     "daily_loss_limit": 0.02,
     "max_drawdown": 0.05,
