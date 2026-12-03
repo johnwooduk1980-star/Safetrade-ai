@@ -130,7 +130,7 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         bot.CONFIG["cost_per_side"] = 0.001
         x = frame([
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
-            {"Open": 100., "High": 102., "Low": 99., "Close": 101.},
+            {"Open": 100., "High": 121., "Low": 99., "Close": 120.},
             {"Open": 105., "High": 112., "Low": 104., "Close": 110.},
         ])
         curve, dd, trades = bot._simulate_backtest(x)
