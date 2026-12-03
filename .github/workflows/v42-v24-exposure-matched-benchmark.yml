@@ -1,0 +1,31 @@
+name: SAFETRADE AI V42 exposure matched benchmark
+on:
+  push:
+    branches: [v42-v24-exposure-matched-benchmark]
+    paths:
+      - "scripts/run_v42_research.py"
+      - ".github/workflows/v42-v24-exposure-matched-benchmark.yml"
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run V42 exposure-matched benchmark
+        run: python scripts/run_v42_research.py
+      - name: Upload V42 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v42-report
+          path: test-results/v42-report.*
+          if-no-files-found: error
+          retention-days: 30
