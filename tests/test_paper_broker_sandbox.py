@@ -453,7 +453,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             with patch.object(bot, "STATE_FILE", target):
                 bot.save_state(state)
                 self.assertEqual(bot.json.loads(target.read_text()), state)
-                self.assertEqual(list(Path(directory).iterdir()), [target])
+                self.assertEqual(set(Path(directory).iterdir()), {target, target.with_name(target.name + ".lock")})
 
     def test_fx_timestamp_alignment_never_uses_future_observation(self):
         import pandas as pd
@@ -591,7 +591,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "dictionary"):
                     bot.save_state([{"cash": 0.0}])
                 self.assertEqual(target.read_bytes(), before)
-                self.assertEqual(list(Path(directory).iterdir()), [target])
+                self.assertEqual(set(Path(directory).iterdir()), {target, target.with_name(target.name + ".lock")})
 
     def test_save_state_replace_failure_preserves_previous_file_and_cleans_temp(self):
         import tempfile
@@ -606,7 +606,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                     with self.assertRaisesRegex(OSError, "synthetic replace failure"):
                         bot.save_state(replacement)
                 self.assertEqual(bot.json.loads(target.read_text()), original)
-                self.assertEqual(list(Path(directory).iterdir()), [target])
+                self.assertEqual(set(Path(directory).iterdir()), {target, target.with_name(target.name + ".lock")})
 
     def test_save_state_rejects_nan_without_corrupting_previous_file(self):
         import tempfile
@@ -619,7 +619,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bot.save_state({"cash": float("nan"), "positions": {}})
                 self.assertEqual(bot.json.loads(target.read_text()), original)
-                self.assertEqual(list(Path(directory).iterdir()), [target])
+                self.assertEqual(set(Path(directory).iterdir()), {target, target.with_name(target.name + ".lock")})
 
 
     def test_risk_lock_rejects_corrupt_state_without_mutation(self):
