@@ -124,6 +124,22 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
 
 
+    def test_open_position_is_liquidated_at_final_close_with_exit_fee(self):
+        # End-of-sample liquidation uses the final completed close and charges
+        # the exit fee; the realised trade P&L must reconcile to the equity curve.
+        bot.CONFIG["cost_per_side"] = 0.001
+        x = frame([
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 102., "Low": 99., "Close": 101.},
+            {"Open": 105., "High": 112., "Low": 104., "Close": 110.},
+        ])
+        curve, dd, trades = bot._simulate_backtest(x)
+        quantity = bot._risk_sized_quantity(10000.0, 10000.0, 100.0, 10.0, 0.001)
+        expected_pnl = quantity * 110.0 * (1 - 0.001) - quantity * 100.0 * (1 + 0.001)
+        self.assertEqual(len(trades), 1)
+        self.assertAlmostEqual(trades[0], expected_pnl, places=8)
+        self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
+
     def test_trailing_stop_ratchets_after_bar_and_applies_next_session(self):
         # Day 2 reaches 140 but its low remains above the old 90 stop.
         # The trailing stop ratchets to 110 after that bar, then triggers
