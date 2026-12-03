@@ -5,6 +5,12 @@ import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+import sys
+
+# Ensure the repository root is importable when this script is run from scripts/.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import pandas as pd
 
