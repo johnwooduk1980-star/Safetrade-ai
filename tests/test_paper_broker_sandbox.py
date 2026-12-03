@@ -502,5 +502,36 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 finally:
                     bot.CONFIG[key] = original_config
 
+
+    def test_completed_daily_candles_excludes_in_progress_london_bar(self):
+        frame = bot.pd.DataFrame(
+            {"Close": [100.0, 101.0]},
+            index=bot.pd.to_datetime(["2026-12-04", "2026-12-07"]),
+        )
+        result = bot._completed_daily_candles(
+            frame, "VUSA.L", now="2026-12-07T15:00:00Z"
+        )
+        self.assertEqual([x.date().isoformat() for x in result.index], ["2026-12-04"])
+
+    def test_completed_daily_candles_respects_us_market_holiday(self):
+        frame = bot.pd.DataFrame(
+            {"Close": [100.0, 101.0]},
+            index=bot.pd.to_datetime(["2026-11-25", "2026-11-26"]),
+        )
+        result = bot._completed_daily_candles(
+            frame, "MSFT", now="2026-11-26T20:00:00Z"
+        )
+        self.assertEqual([x.date().isoformat() for x in result.index], ["2026-11-25"])
+
+    def test_completed_daily_candles_rejects_history_over_one_session_stale(self):
+        frame = bot.pd.DataFrame(
+            {"Close": [100.0]},
+            index=bot.pd.to_datetime(["2026-12-03"]),
+        )
+        with self.assertRaisesRegex(ValueError, "stale by 2 completed sessions"):
+            bot._completed_daily_candles(
+                frame, "MSFT", now="2026-12-07T22:00:00Z"
+            )
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
