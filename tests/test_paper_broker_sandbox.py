@@ -743,5 +743,60 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 frame, "MSFT", now="2026-12-07T22:00:00Z"
             )
 
+
+    def test_sell_rejects_boolean_and_malformed_prices_without_mutation(self):
+        for price in [True, None, "bad"]:
+            with self.subTest(price=price):
+                self.state["positions"].clear()
+                self.state["trades"] = []
+                self.state["cash"] = 50.0
+                self.broker.cash = 50.0
+                self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+                original = dict(self.state["positions"]["VUSA.L"])
+                cash = self.broker.cash
+                self.assertFalse(self.broker.sell("VUSA.L", price, "bad price"))
+                self.assertEqual(self.state["positions"]["VUSA.L"], original)
+                self.assertEqual(self.broker.cash, cash)
+                self.assertEqual(self.state["trades"], [])
+
+    def test_round_trip_fee_and_cash_ledger_reconcile_to_cent(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        position = self.state["positions"]["VUSA.L"]
+        quantity = position["quantity"]
+        entry_cost = position["cost"]
+        expected_exit_proceeds = quantity * 12.345 * (1 - bot.CONFIG["cost_per_side"])
+        expected_pnl = expected_exit_proceeds - entry_cost
+        self.assertTrue(self.broker.sell("VUSA.L", 12.345, "rounding regression"))
+        self.assertAlmostEqual(self.broker.cash, 50.0 + expected_pnl, places=8)
+        self.assertAlmostEqual(self.state["trades"][-1]["pnl"], round(expected_pnl, 2), places=2)
+        self.assertAlmostEqual(self.broker.cash, round(self.broker.cash, 2), places=2)
+
+    def test_daily_lock_resets_on_new_day_but_peak_drawdown_is_retained(self):
+        self.state["day_start_equity"] = 50.0
+        self.state["cash"] = 49.4
+        self.broker.cash = 49.4
+        self.assertTrue(self.broker._risk_locked())
+        previous_peak = self.state["peak_equity"]
+        with patch.object(bot, "date") as mocked_date:
+            mocked_date.today.return_value = date.fromisoformat("2026-12-04")
+            self.state["day"] = "2026-12-03"
+            self.state["day_start_equity"] = 50.0
+            self.state["cash"] = 50.0
+            self.broker.cash = 50.0
+            # The date rollover may clear the daily lock, but must not erase
+            # the historical peak used by the independent drawdown guard.
+            self.state["peak_equity"] = previous_peak
+            locked = self.broker._risk_locked()
+        self.assertFalse(locked)
+        self.assertEqual(self.state["peak_equity"], previous_peak)
+
+    def test_missing_market_price_blocks_buy_without_ledger_mutation(self):
+        before = dict(self.state)
+        with patch.object(bot, "load_prices", side_effect=ValueError("synthetic feed outage")):
+            with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                self.broker.buy("VUSA.L", 10.0, 0.10)
+        self.assertEqual(self.state, before)
+        self.assertEqual(self.broker.cash, 50.0)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
