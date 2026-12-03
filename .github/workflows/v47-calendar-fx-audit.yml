@@ -1,0 +1,27 @@
+name: SAFETRADE V47 common-calendar and FX alignment audit
+on:
+  push:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "scripts/run_v47_calendar_fx_audit.py"
+      - ".github/workflows/v47-calendar-fx-audit.yml"
+permissions:
+  contents: read
+jobs:
+  data-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Quantify native sessions removed by common-calendar intersection and FX forward-fill
+        run: python scripts/run_v47_calendar_fx_audit.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v47-calendar-fx-audit
+          path: test-results/v47-calendar-fx-audit.json
