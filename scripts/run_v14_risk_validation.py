@@ -96,10 +96,12 @@ def simulate(segment, entry_signal, exit_signal, fee, eval_start):
 def benchmark_curve(segment, fee, eval_start):
     entry = float(segment.iloc[eval_start]["Open"])
     units = 10000.0 / (entry * (1 + fee))
-    return [10000.0] + [
-        units * float(segment.iloc[i]["Close"]) * (1 - fee)
+    marks = [
+        units * float(segment.iloc[i]["Close"])
         for i in range(eval_start, len(segment))
     ]
+    marks[-1] *= (1 - fee)  # charge the exit fee once, only on the final liquidation
+    return [10000.0] + marks
 
 
 def main():
