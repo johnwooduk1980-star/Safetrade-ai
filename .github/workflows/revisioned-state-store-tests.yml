@@ -7,10 +7,12 @@ on:
       - "research/revisioned_json_store.py"
       - "research/streamlit_state_adapter.py"
       - "app.py"
+      - "bot.py"
       - "tests/test_revisioned_json_store.py"
       - "tests/test_streamlit_state_adapter.py"
       - "tests/test_dashboard_revision_integration.py"
       - "tests/test_dashboard_startup.py"
+      - "tests/test_legacy_state_envelope_compatibility.py"
       - ".github/workflows/revisioned-state-store-tests.yml"
 permissions:
   contents: read
@@ -37,4 +39,5 @@ jobs:
           python tests/test_streamlit_state_adapter.py -v
           python tests/test_dashboard_revision_integration.py -v
           python tests/test_dashboard_startup.py -v
+          python tests/test_legacy_state_envelope_compatibility.py -v
           python -m py_compile app.py
