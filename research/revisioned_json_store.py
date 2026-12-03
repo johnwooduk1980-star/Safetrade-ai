@@ -6,7 +6,6 @@ lock. A stale session is rejected rather than silently overwriting newer state.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import tempfile
@@ -52,10 +51,10 @@ def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
 class RevisionedJsonStore:
     """Small JSON store with atomic writes and stale-snapshot rejection.
 
-    The revision is a SHA-256 digest of the exact bytes read. Callers must pass
-    that revision back when saving. This prevents lost updates; it does not
-    merge concurrent changes or make an entire multi-step trading operation
-    transactional. Callers must reload and reconcile after a conflict.
+    The embedded monotonic revision is returned to callers. This prevents stale
+    writes, including ABA changes; it does not merge concurrent changes or make
+    a multi-step trading operation transactional. Callers must reload and
+    reconcile after a conflict.
     """
 
     def __init__(self, path: str | Path):
