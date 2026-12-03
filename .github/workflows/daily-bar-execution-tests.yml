@@ -1,0 +1,22 @@
+name: SAFETRADE daily-bar execution research tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "research/daily_bar_execution.py"
+      - "tests/test_daily_bar_execution.py"
+      - ".github/workflows/daily-bar-execution-tests.yml"
+permissions:
+  contents: read
+jobs:
+  daily-bar-execution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run isolated daily-bar execution rules
+        run: python tests/test_daily_bar_execution.py -v
