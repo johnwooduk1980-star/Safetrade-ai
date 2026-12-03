@@ -19,6 +19,7 @@ def main():
     frames={}
     source_rows={}
     ohlc_excluded={}
+    ohlc_quality_detail={}
     for ticker in ASSETS:
         # This is an audit of native source calendars, so collect raw bars and
         # count vendor OHLC anomalies rather than aborting the whole audit on
@@ -33,16 +34,28 @@ def main():
             raise ValueError(f"Missing OHLC columns for {ticker}.")
         source_rows[ticker]=len(d)
         d=d.copy()
+        missing=d[required].isna().any(axis=1)
         for column in required:
             d[column]=pd.to_numeric(d[column],errors="coerce")
         values=d[required].to_numpy(dtype=float)
-        invalid=(
-            (d["High"] < d[["Open","Close","Low"]].max(axis=1))
-            | (d["Low"] > d[["Open","Close","High"]].min(axis=1))
-            | (~np.isfinite(values).all(axis=1))
-            | (values <= 0).any(axis=1)
-        )
+        nonfinite=~np.isfinite(values).all(axis=1)
+        nonpositive=(values <= 0).any(axis=1)
+        high_inconsistent=d["High"] < d[["Open","Close","Low"]].max(axis=1)
+        low_inconsistent=d["Low"] > d[["Open","Close","High"]].min(axis=1)
+        invalid=missing|nonfinite|nonpositive|high_inconsistent|low_inconsistent
         ohlc_excluded[ticker]=int(invalid.sum())
+        bad=d.loc[invalid,required].head(5)
+        ohlc_quality_detail[ticker]={
+            "missing_ohlc_rows":int(missing.sum()),
+            "nonfinite_ohlc_rows":int(nonfinite.sum()),
+            "nonpositive_ohlc_rows":int(nonpositive.sum()),
+            "high_inconsistent_rows":int(high_inconsistent.sum()),
+            "low_inconsistent_rows":int(low_inconsistent.sum()),
+            "sample_invalid_rows":[
+                {"date":str(index.date()),**{col:(float(row[col]) if pd.notna(row[col]) else None) for col in required}}
+                for index,row in bad.iterrows()
+            ]
+        }
         d=d.loc[~invalid].copy()
         if d.index.has_duplicates or not d.index.is_monotonic_increasing:
             raise ValueError(f"Duplicate or unsorted source timestamps for {ticker}.")
@@ -107,6 +120,7 @@ def main():
         "source_row_counts":source_rows,
         "asset_row_counts":counts,
         "invalid_ohlc_rows_excluded":ohlc_excluded,
+        "ohlc_quality_detail":ohlc_quality_detail,
         "invalid_ohlc_row_pct":{t:round(100*ohlc_excluded[t]/max(1,source_rows[t]),3) for t in ASSETS},
         "union_calendar_rows":len(union),
         "common_intersection_rows":len(common),
