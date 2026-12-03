@@ -1,0 +1,22 @@
+name: SAFETRADE scan idempotency research tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "research/scan_idempotency.py"
+      - "tests/test_scan_idempotency.py"
+      - ".github/workflows/scan-idempotency-tests.yml"
+permissions:
+  contents: read
+jobs:
+  scan-idempotency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run scan idempotency tests
+        run: python tests/test_scan_idempotency.py -v
