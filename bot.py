@@ -275,6 +275,8 @@ class PaperBroker:
     def sell(self, ticker, price_gbp, reason):
         # Validate the exit quote before touching the ledger. An invalid quote
         # must never remove a position or create a cash/trade mutation.
+        if isinstance(price_gbp, bool):
+            return False
         try:
             exit_price = float(price_gbp)
         except (TypeError, ValueError, OverflowError):
@@ -304,13 +306,20 @@ class PaperBroker:
                 "pnl": round(pnl, 2), "reason": reason,
             }
             new_cash = self.cash + proceeds
-            if not __import__("math").isfinite(new_cash):
+            trades = self.state.get("trades")
+            if trades is None:
+                trades = []
+            if not isinstance(trades, list):
+                return False
+            if not all(__import__("math").isfinite(v) for v in (gross, proceeds, pnl, new_cash)):
                 return False
         except (KeyError, TypeError, ValueError, OverflowError):
             return False
+        # Commit only after every ledger destination has been validated.
         self.positions.pop(ticker)
         self.cash = new_cash
-        self.state.setdefault("trades", []).append(trade)
+        trades.append(trade)
+        self.state["trades"] = trades
         self.state["cash"] = self.cash
         return True
 
