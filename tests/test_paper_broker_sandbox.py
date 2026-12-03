@@ -455,6 +455,21 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(bot.json.loads(target.read_text()), state)
                 self.assertEqual(list(Path(directory).iterdir()), [target])
 
+    def test_save_state_replace_failure_preserves_previous_file_and_cleans_temp(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "paper_state.json"
+            original = {"cash": 50.0, "positions": {}, "trades": []}
+            replacement = {"cash": 45.0, "positions": {}, "trades": []}
+            with patch.object(bot, "STATE_FILE", target):
+                bot.save_state(original)
+                with patch.object(bot.os, "replace", side_effect=OSError("synthetic replace failure")):
+                    with self.assertRaisesRegex(OSError, "synthetic replace failure"):
+                        bot.save_state(replacement)
+                self.assertEqual(bot.json.loads(target.read_text()), original)
+                self.assertEqual(list(Path(directory).iterdir()), [target])
+
     def test_save_state_rejects_nan_without_corrupting_previous_file(self):
         import tempfile
         from pathlib import Path
