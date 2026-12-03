@@ -62,7 +62,7 @@ def risk_metrics(equity):
 
 def simulate(segment, entry_signal, exit_signal, fee, eval_start):
     cash, units, in_market = 10000.0, 0.0, False
-    equity = []
+    equity = [10000.0]
     trade_pnls = []
     entry_cost = None
     for i in range(eval_start, len(segment)):
@@ -96,8 +96,9 @@ def simulate(segment, entry_signal, exit_signal, fee, eval_start):
 def benchmark_curve(segment, fee, eval_start):
     entry = float(segment.iloc[eval_start]["Open"])
     units = 10000.0 / (entry * (1 + fee))
-    return [units * float(segment.iloc[i]["Close"]) for i in range(eval_start, len(segment) - 1)] + [
-        units * float(segment.iloc[-1]["Close"]) * (1 - fee)
+    return [10000.0] + [
+        units * float(segment.iloc[i]["Close"]) * (1 - fee)
+        for i in range(eval_start, len(segment))
     ]
 
 
