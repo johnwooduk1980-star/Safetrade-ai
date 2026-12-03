@@ -25,6 +25,8 @@ def frame(rows):
     }.items():
         if col not in data:
             data[col] = value
+        else:
+            data[col] = data[col].fillna(value)
     return data
 
 
