@@ -243,3 +243,5 @@ if __name__=="__main__": main()
 # Trigger V43 after fixing diagnostic subsets.
 
 # Regenerate corrected V43 report with aligned table headings and FX timing caveat.
+
+# Trigger V44 corrected timing validation.
