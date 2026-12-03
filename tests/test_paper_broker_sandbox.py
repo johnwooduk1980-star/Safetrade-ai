@@ -114,7 +114,8 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             with self.subTest(price=price):
                 self.state["cash"]=50.0
                 self.broker.cash=50.0
-                self.state["positions"]={}
+                self.broker.positions.clear()
+                self.state["positions"]=self.broker.positions
                 self.state["trades"]=[]
                 self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
                 original=dict(self.state["positions"]["VUSA.L"])
