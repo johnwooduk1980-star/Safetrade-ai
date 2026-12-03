@@ -1,8 +1,8 @@
 """Streamlit-session adapter for the research-only revisioned paper store.
 
-This module is not wired into app.py. It provides a small, testable boundary
-for a future dashboard integration: each browser session retains the revision
-it loaded, and stale writes fail closed instead of being replayed or merged.
+The research dashboard uses this adapter to retain each browser session's
+loaded revision. Stale writes fail closed instead of being replayed or merged.
+The adapter is covered by isolated tests and does not enable broker connectivity.
 """
 from __future__ import annotations
 
