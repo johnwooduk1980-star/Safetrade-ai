@@ -167,7 +167,7 @@ def main():
         common_frame=frame.loc[frame.index.isin(common)].copy()
         native_frame=frame.copy()
         row={"ticker":ticker,"evaluation_start":str(eval_start.date()),"evaluation_end":str(eval_end.date()),
-             "native_sessions_in_window":int(((native_frame.index>=eval_start)&(native_frame.index<=eval_end)).sum()),
+             "native_warmup_sessions_before_evaluation":int((native_frame.index<eval_start).sum()),\n             "common_warmup_sessions_before_evaluation":int((common_frame.index<eval_start).sum()),\n             "native_sessions_in_window":int(((native_frame.index>=eval_start)&(native_frame.index<=eval_end)).sum()),
              "common_sessions_in_window":int(((common_frame.index>=eval_start)&(common_frame.index<=eval_end)).sum()),
              "calendar_sessions_removed_pct":round(100*(1-common_frame.loc[eval_start:eval_end].shape[0]/native_frame.loc[eval_start:eval_end].shape[0]),4)}
         scenarios=[]
@@ -197,7 +197,7 @@ def main():
         "results":results,
         "method_notes":[
             "Signals are recomputed on each variant's own session sequence; common-calendar rows are removed before indicator calculation in that variant.",
-            "Both variants use the same calendar-date evaluation boundaries and the same fixed rule, warmup count, starting GBP notional, exposure, fees and liquidation convention.",
+            "Both variants use the same calendar-date evaluation boundaries, fixed rule, starting GBP notional, exposure, fees and liquidation convention. The common variant has 260 common-calendar warm-up sessions; the native variant has additional native sessions before the same evaluation start because its exchange calendar contains more sessions.",
             "CAGR uses actual elapsed calendar time; Sharpe and volatility use each variant's observed sessions per elapsed year.",
             "USD prices are converted using date-aligned GBP/USD daily Open and Close, with forward-fill only where the historical V45 method did so; exact-date gaps and maximum fill age are recorded. This is not timestamp-matched execution FX.",
             "Single-asset diagnostics isolate calendar sampling effects; they do not establish multi-asset portfolio performance or future profitability.",
