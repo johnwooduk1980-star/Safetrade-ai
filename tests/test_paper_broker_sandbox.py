@@ -237,5 +237,31 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(self.broker.cash, before_cash)
                 self.assertEqual(self.state["cash"], before_cash)
 
+
+    def test_shared_sizing_rejects_boolean_and_malformed_inputs(self):
+        invalid = [
+            (True, 50.0, 10.0, 1.0, 0.001),
+            (50.0, False, 10.0, 1.0, 0.001),
+            (50.0, 50.0, True, 1.0, 0.001),
+            (50.0, 50.0, 10.0, False, 0.001),
+            (50.0, 50.0, 10.0, 1.0, True),
+            (None, 50.0, 10.0, 1.0, 0.001),
+            ("bad", 50.0, 10.0, 1.0, 0.001),
+        ]
+        for args in invalid:
+            with self.subTest(args=args):
+                self.assertEqual(bot._risk_sized_quantity(*args), 0.0)
+
+    def test_shared_sizing_rejects_boolean_risk_configuration(self):
+        for key in ("risk_per_trade", "max_position_fraction"):
+            with self.subTest(key=key):
+                bot.CONFIG[key] = True
+                self.assertEqual(
+                    bot._risk_sized_quantity(50.0, 50.0, 10.0, 1.0, 0.001),
+                    0.0,
+                )
+                bot.CONFIG["risk_per_trade"] = 0.005
+                bot.CONFIG["max_position_fraction"] = 0.20
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
