@@ -1,0 +1,24 @@
+name: SAFETRADE sandbox paper broker regression tests
+on:
+  push:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "tests/test_paper_broker_sandbox.py"
+      - "bot.py"
+      - ".github/workflows/paper-broker-sandbox-tests.yml"
+permissions:
+  contents: read
+jobs:
+  paper-sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run in-memory paper broker regressions (no state file)
+        run: python tests/test_paper_broker_sandbox.py -v
