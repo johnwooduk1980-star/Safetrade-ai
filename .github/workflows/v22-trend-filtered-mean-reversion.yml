@@ -1,0 +1,31 @@
+name: SAFETRADE AI V22 trend-filtered mean reversion
+on:
+  push:
+    branches: [v22-trend-filtered-mean-reversion]
+    paths:
+      - "scripts/run_v22_research.py"
+      - ".github/workflows/v22-trend-filtered-mean-reversion.yml"
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run fixed-rule V22 research
+        run: python scripts/run_v22_research.py
+      - name: Upload V22 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v22-report
+          path: test-results/v22-report.*
+          if-no-files-found: error
+          retention-days: 30
