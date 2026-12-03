@@ -304,5 +304,24 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(p["high_water"], high_water)
         self.assertGreaterEqual(p["stop"], raised)
 
+
+    def test_constructor_rejects_invalid_cash_without_mutating_state(self):
+        for cash in (True, None, "bad", float("nan"), float("inf"), -0.01):
+            with self.subTest(cash=cash):
+                state = {"cash": cash, "positions": {}}
+                before = dict(state)
+                with self.assertRaises(ValueError):
+                    bot.PaperBroker(state)
+                self.assertEqual(state, before)
+
+    def test_constructor_rejects_invalid_positions_container(self):
+        for positions in (None, [], "bad"):
+            with self.subTest(positions=positions):
+                state = {"cash": 50.0, "positions": positions}
+                before = dict(state)
+                with self.assertRaises(ValueError):
+                    bot.PaperBroker(state)
+                self.assertEqual(state, before)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
