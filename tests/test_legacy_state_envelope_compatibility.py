@@ -52,6 +52,20 @@ class LegacyStateEnvelopeCompatibilityTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "revision envelope"):
                             bot.load_state()
 
+    def test_legacy_save_refuses_to_overwrite_revisioned_envelope(self):
+        envelope = {
+            "_store_revision": 9,
+            "_store_state": {"cash": 31.0, "positions": {}, "trades": []},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper_state.json"
+            original = json.dumps(envelope, sort_keys=True).encode("utf-8")
+            path.write_bytes(original)
+            with patch.object(bot, "STATE_FILE", path):
+                with self.assertRaisesRegex(RuntimeError, "revisioned paper account"):
+                    bot.save_state({"cash": 1.0})
+            self.assertEqual(path.read_bytes(), original)
+
     def test_load_state_keeps_legacy_plain_json_compatibility(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "paper_state.json"
