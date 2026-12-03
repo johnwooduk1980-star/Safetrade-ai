@@ -2,6 +2,8 @@ name: SAFETRADE AI V7 historical tests
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   schedule:
     - cron: "30 8 * * 1-5"
 
