@@ -105,14 +105,23 @@ def run_single(frame,ticker,start_date,end_date,trading_fee):
         fx_cost_total+=fc
         if notional>1e-8: rebalance_count+=1
         if units < -1e-9 or not math.isfinite(cash): raise AssertionError("Invalid paper ledger state")
+        post_trade_equity=cash+units*px
+        expected_post_trade_equity=equity-tc-fc
+        if abs(post_trade_equity-expected_post_trade_equity)>max(1e-6,equity*1e-9):
+            raise AssertionError(f"Post-trade accounting reconciliation failed for {ticker} on {frame.index[i]}")
+        if cash < -1e-7:
+            raise AssertionError(f"Negative cash balance for {ticker} on {frame.index[i]}")
         next_equity=cash+units*float(o.iloc[i+1])
         curve.append(next_equity)
     # Liquidate at the final common evaluation open; charge both cost classes.
     final_px=float(o.iloc[hi])
     gross=units*final_px
+    pre_liquidation_equity=cash+gross
     final_tc=gross*trading_fee
     final_fc=gross*FX_COST if ticker in USD else 0.0
     cash+=gross-final_tc-final_fc
+    if abs(cash-(pre_liquidation_equity-final_tc-final_fc))>max(1e-6,pre_liquidation_equity*1e-9):
+        raise AssertionError(f"Final liquidation accounting reconciliation failed for {ticker}")
     trading_cost_total+=final_tc
     fx_cost_total+=final_fc
     units=0.0
