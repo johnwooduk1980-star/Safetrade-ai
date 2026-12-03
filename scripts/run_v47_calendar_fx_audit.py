@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0,str(ROOT))
 import pandas as pd
-from bot import load_prices, yf, _normalise_columns
+from bot import yf, _normalise_columns, _completed_daily_candles
 
 ASSETS=["VUSA.L","VWRL.L","MSFT","AAPL","SGLN.L","IGLT.L","SPY","QQQ","GLD","TLT"]
 USD={"MSFT","AAPL","SPY","QQQ","GLD","TLT"}
@@ -16,8 +16,34 @@ OUT.mkdir(exist_ok=True)
 
 def main():
     frames={}
+    ohlc_excluded={}
     for ticker in ASSETS:
-        d=load_prices(ticker,period="10y")
+        # This is an audit of native source calendars, so collect raw bars and
+        # count vendor OHLC anomalies rather than aborting the whole audit on
+        # the first malformed adjusted candle. Invalid rows are excluded.
+        d=yf.download(ticker,period="10y",interval="1d",auto_adjust=True,
+                      progress=False,threads=False)
+        if d.empty:
+            raise ValueError(f"No native price history returned for {ticker}.")
+        d=_normalise_columns(d)
+        required=["Open","High","Low","Close"]
+        if any(column not in d.columns for column in required):
+            raise ValueError(f"Missing OHLC columns for {ticker}.")
+        d=d.dropna(subset=required).copy()
+        for column in required:
+            d[column]=pd.to_numeric(d[column],errors="coerce")
+        invalid=(
+            (d["High"] < d[["Open","Close","Low"]].max(axis=1))
+            | (d["Low"] > d[["Open","Close","High"]].min(axis=1))
+            | (~pd.DataFrame(d[required]).applymap(lambda value: pd.notna(value) and value > 0).all(axis=1))
+        )
+        ohlc_excluded[ticker]=int(invalid.sum())
+        d=d.loc[~invalid].copy()
+        if d.index.has_duplicates or not d.index.is_monotonic_increasing:
+            raise ValueError(f"Duplicate or unsorted source timestamps for {ticker}.")
+        d=_completed_daily_candles(d,ticker)
+        if d.empty:
+            raise ValueError(f"No valid completed native sessions for {ticker}.")
         frames[ticker]=d[["Open","Close"]].copy()
     counts={t:len(d) for t,d in frames.items()}
     union=sorted(set().union(*(set(d.index) for d in frames.values())))
@@ -75,6 +101,7 @@ def main():
         "generated_utc":datetime.now(timezone.utc).isoformat(),
         "method":"Download each symbol's adjusted daily OHLC independently; compare each native session index with the common intersection used by V45. Count FX dates that require forward-fill. No strategy simulation or state writes.",
         "asset_row_counts":counts,
+        "invalid_ohlc_rows_excluded":ohlc_excluded,
         "union_calendar_rows":len(union),
         "common_intersection_rows":len(common),
         "union_first_date":str(union[0].date()),
