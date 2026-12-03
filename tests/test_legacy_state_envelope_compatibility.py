@@ -1,0 +1,62 @@
+"""Compatibility tests for legacy bot state loading of revisioned envelopes."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import bot
+
+
+class LegacyStateEnvelopeCompatibilityTests(unittest.TestCase):
+    def test_load_state_unwraps_revisioned_dashboard_account(self):
+        account = {
+            "starting_cash": 50.0,
+            "cash": 43.25,
+            "positions": {"MSFT": {"quantity": 0.1}},
+            "trades": [],
+            "watchlist": ["MSFT"],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper_state.json"
+            path.write_text(json.dumps({
+                "_store_revision": 7,
+                "_store_state": account,
+            }), encoding="utf-8")
+            with patch.object(bot, "STATE_FILE", path):
+                loaded = bot.load_state()
+        self.assertEqual(loaded["cash"], 43.25)
+        self.assertEqual(loaded["positions"], account["positions"])
+        self.assertEqual(loaded["watchlist"], ["MSFT"])
+        self.assertNotIn("_store_revision", loaded)
+        self.assertNotIn("_store_state", loaded)
+
+    def test_load_state_rejects_malformed_revisioned_envelope(self):
+        malformed = [
+            {"_store_revision": True, "_store_state": {"cash": 10}},
+            {"_store_revision": 0, "_store_state": {"cash": 10}},
+            {"_store_revision": 1, "_store_state": []},
+            {"_store_revision": 1},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper_state.json"
+            for document in malformed:
+                with self.subTest(document=document):
+                    path.write_text(json.dumps(document), encoding="utf-8")
+                    with patch.object(bot, "STATE_FILE", path):
+                        with self.assertRaisesRegex(ValueError, "revision envelope"):
+                            bot.load_state()
+
+    def test_load_state_keeps_legacy_plain_json_compatibility(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper_state.json"
+            path.write_text('{"cash": 37.5}', encoding="utf-8")
+            with patch.object(bot, "STATE_FILE", path):
+                loaded = bot.load_state()
+        self.assertEqual(loaded["cash"], 37.5)
+        self.assertEqual(loaded["positions"], {})
+        self.assertIn("watchlist", loaded)
+
+
+if __name__ == "__main__":
+    unittest.main()
