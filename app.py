@@ -300,7 +300,7 @@ if st.button(
         )
     )
 
-    save_state(state)
+    persist_state(state)
     st.rerun()
 
 st.caption(
