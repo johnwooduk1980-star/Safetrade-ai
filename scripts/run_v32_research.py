@@ -7,7 +7,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 import pandas as pd
 from bot import load_prices
 ASSETS=["VUSA.L","VWRL.L","MSFT","AAPL","SGLN.L","IGLT.L"]
-COSTS=[0.001,0.0025,0.005,0.0075,0.01]
+COSTS=[0.001,0.0025,0.005,0.0075,0.01]  # stress realistic and severe per-side costs
 WARMUP=260  # allow the longer 10-year history to warm indicators
 FOLDS=5
 DAYS=252
