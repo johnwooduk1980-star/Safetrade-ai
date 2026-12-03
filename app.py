@@ -22,15 +22,15 @@ from bot import (
 # --------------------------------------------------
 
 st.set_page_config(
-    page_title="SAFETRADE AI V6",
+    page_title="SAFETRADE AI V7",
     page_icon="📈",
     layout="wide",
 )
 
-st.title("📈 SAFETRADE AI — Version 6")
+st.title("📈 SAFETRADE AI — Version 7")
 
 st.caption(
-    "Balanced growth | ADX trend filter | Paper trading only"
+    "Balanced growth | rising 200-day trend | stricter exits | Paper trading only"
 )
 
 st.warning(
@@ -366,10 +366,10 @@ else:
     st.write("No closed paper trades yet.")
 
 # --------------------------------------------------
-# V6 PROFITABILITY TESTING
+# V7 PROFITABILITY TESTING
 # --------------------------------------------------
 
-st.subheader("V6 historical profitability testing")
+st.subheader("V7 historical profitability testing")
 
 st.write(
     "Test the strategy using five years of historical daily prices. "
@@ -387,7 +387,7 @@ st.caption(
     "for out-of-sample testing."
 )
 
-if st.button("Run V6 5-year profitability test"):
+if st.button("Run V7 5-year profitability test"):
 
     try:
 
@@ -504,11 +504,14 @@ if st.button("Run V6 5-year profitability test"):
         )
 
         # PROFITABILITY GATE
-        st.markdown("### V6 profitability research gate")
+        st.markdown("### V7 profitability research gate")
 
+        train = result["train_stats"]
         passed = (
-            result["test_return_pct"] > 0
-            and pf > 1.10
+            result["train_return_pct"] > 0
+            and train["profit_factor"] > 1.0
+            and result["test_return_pct"] > 0
+            and pf > 1.20
             and oos["trade_count"] >= 20
             and abs(result["test_max_drawdown_pct"]) <= 5.0
         )
@@ -529,8 +532,9 @@ if st.button("Run V6 5-year profitability test"):
 
         st.caption(
             "Requirements: positive out-of-sample return, "
-            "profit factor above 1.10, at least 20 closed trades "
-            "and maximum drawdown no worse than 5%. "
+            "positive training return with training profit factor above 1.00; "
+            "positive out-of-sample return, out-of-sample profit factor above 1.20, "
+            "at least 20 out-of-sample closed trades and maximum drawdown no worse than 5%. 
             "Historical performance cannot guarantee future profits."
         )
 
@@ -555,10 +559,10 @@ if st.button("Run V6 5-year profitability test"):
         )
 
 # --------------------------------------------------
-# V6 RISK SETTINGS
+# V7 RISK SETTINGS
 # --------------------------------------------------
 
-with st.expander("V6 strategy and risk settings"):
+with st.expander("V7 strategy and risk settings"):
 
     st.json(CONFIG)
 
@@ -567,12 +571,13 @@ with st.expander("V6 strategy and risk settings"):
         **Strategy rules**
 
         - Bullish 20/50/200 EMA alignment
-        - ADX trend-strength filter: minimum 18
+        - 200-day EMA must be rising over the prior 20 sessions
+        - ADX trend-strength filter: minimum 20
         - RSI entry range: 45–68
-        - Exit RSI below 40
+        - Exit RSI below 45
         - Exit when EMA 20 falls below EMA 50
-        - Exit when price closes below EMA 50
-        - Initial stop: 2.5 × ATR
+        - Exit when price closes below EMA 20
+        - Initial stop: 2.0 × ATR
         - Trailing stop: 3 × ATR
 
         **Risk controls**
@@ -593,7 +598,7 @@ with st.expander("V6 strategy and risk settings"):
 st.divider()
 
 st.caption(
-    "SAFETRADE AI V6 is an experimental paper-trading tool. "
+    "SAFETRADE AI V7 is an experimental paper-trading tool. "
     "It does not connect to Trading 212 or execute real orders. "
     "Market data may be delayed or unavailable. "
     "Backtests do not guarantee future profitability."
