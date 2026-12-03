@@ -107,5 +107,24 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
 
 
+    def test_trailing_stop_ratchets_after_bar_and_applies_next_session(self):
+        # Day 2 reaches 140 but its low remains above the old 90 stop.
+        # The trailing stop ratchets to 110 after that bar, then triggers
+        # on day 3 when the low reaches 105. No intraday high/low ordering
+        # is assumed within the day-2 OHLC candle.
+        x = frame([
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 120., "High": 140., "Low": 95., "Close": 130.},
+            {"Open": 115., "High": 120., "Low": 105., "Close": 110.},
+        ])
+        curve, dd, trades = bot._simulate_backtest(x)
+        quantity = bot._risk_sized_quantity(10000.0, 10000.0, 100.0, 10.0, 0.0)
+        expected_pnl = quantity * 110.0 - quantity * 100.0
+        self.assertEqual(len(trades), 1)
+        self.assertAlmostEqual(trades[0], expected_pnl, places=8)
+        self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
