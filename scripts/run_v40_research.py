@@ -209,3 +209,5 @@ if __name__=="__main__": main()
 # Trigger isolated V40 benchmark accounting audit.
 
 # Trigger isolated V40 mean-reversion test.
+
+# Trigger isolated V40 RSI2 experiment.
