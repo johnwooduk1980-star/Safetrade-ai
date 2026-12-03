@@ -541,6 +541,18 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(result["rate"].tolist(), [1.31, 1.30])
         self.assertEqual(result["asset_time"].tolist(), list(assets))
 
+    def test_fx_timestamp_alignment_rejects_naive_fx_observations(self):
+        import pandas as pd
+        from research.fx_timestamp_alignment import align_fx_observations
+        observations = pd.DataFrame({
+            "timestamp": [pd.Timestamp("2026-12-01 15:00:00")],
+            "rate": [1.30],
+        })
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            align_fx_observations(
+                pd.to_datetime(["2026-12-01T16:00:00Z"]), observations
+            )
+
     def test_fx_timestamp_alignment_rejects_duplicate_observations(self):
         import pandas as pd
         from research.fx_timestamp_alignment import align_fx_observations
