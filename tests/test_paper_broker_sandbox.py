@@ -468,5 +468,39 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(bot.json.loads(target.read_text()), original)
                 self.assertEqual(list(Path(directory).iterdir()), [target])
 
+
+    def test_risk_lock_rejects_corrupt_state_without_mutation(self):
+        for key, value in [
+            ("peak_equity", float("nan")),
+            ("day_start_equity", True),
+            ("locked", "false"),
+        ]:
+            with self.subTest(key=key):
+                original = dict(self.state)
+                self.state[key] = value
+                before = dict(self.state)
+                with self.assertRaises(ValueError):
+                    self.broker._risk_locked()
+                self.assertEqual(self.state, before)
+                self.state.clear()
+                self.state.update(original)
+
+    def test_risk_lock_rejects_invalid_limits_without_mutation(self):
+        for key, value in [
+            ("daily_loss_limit", float("inf")),
+            ("max_drawdown", -0.01),
+            ("daily_loss_limit", True),
+        ]:
+            with self.subTest(key=key, value=value):
+                original_state = dict(self.state)
+                original_config = bot.CONFIG[key]
+                bot.CONFIG[key] = value
+                try:
+                    with self.assertRaises(ValueError):
+                        self.broker._risk_locked()
+                    self.assertEqual(self.state, original_state)
+                finally:
+                    bot.CONFIG[key] = original_config
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
