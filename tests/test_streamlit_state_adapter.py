@@ -60,6 +60,33 @@ class StreamlitStateAdapterTests(unittest.TestCase):
         self.assertEqual(self.store.read()[0]["cash"], 46.0)
         self.assertIsNone(second_session[REVISION_SESSION_KEY])
 
+    def test_conflict_preserves_file_bytes_and_stale_session_revision(self):
+        self.store.compare_and_swap(None, {"cash": 50.0, "trades": []})
+        first_session, second_session = {}, {}
+        first = load_session_state(self.store, first_session, {})
+        second = load_session_state(self.store, second_session, {})
+        first["cash"] = 48.0
+        save_session_state(self.store, first_session, first)
+        committed_bytes = self.path.read_bytes()
+
+        second["cash"] = 40.0
+        with self.assertRaises(ConcurrentStateUpdate):
+            save_session_state(self.store, second_session, second)
+
+        self.assertEqual(self.path.read_bytes(), committed_bytes)
+        self.assertEqual(self.store.read()[0]["cash"], 48.0)
+        self.assertEqual(second_session[REVISION_SESSION_KEY], 1)
+
+    def test_nested_defaults_are_isolated_between_browser_sessions(self):
+        defaults = {"cash": 50.0, "positions": {}, "watchlist": ["MSFT"]}
+        first = load_session_state(self.store, {}, defaults)
+        second = load_session_state(self.store, {}, defaults)
+        first["watchlist"].append("AAPL")
+        first["positions"]["MSFT"] = {"quantity": 1.0}
+        self.assertEqual(second["watchlist"], ["MSFT"])
+        self.assertEqual(second["positions"], {})
+        self.assertEqual(defaults["watchlist"], ["MSFT"])
+
     def test_save_without_session_load_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "has not been loaded"):
             save_session_state(self.store, {}, {"cash": 45.0})
