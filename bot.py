@@ -215,9 +215,23 @@ def _risk_sized_quantity(equity, cash, entry_price, stop_distance, fee):
 
 class PaperBroker:
     def __init__(self, state):
+        if not isinstance(state, dict):
+            raise ValueError("Paper state must be a dictionary.")
+        raw_cash = state.get("cash")
+        if isinstance(raw_cash, bool):
+            raise ValueError("Paper cash must be a finite non-negative number.")
+        try:
+            cash = float(raw_cash)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("Paper cash must be a finite non-negative number.")
+        if not __import__("math").isfinite(cash) or cash < 0:
+            raise ValueError("Paper cash must be a finite non-negative number.")
+        positions = state.get("positions")
+        if not isinstance(positions, dict):
+            raise ValueError("Paper positions must be a dictionary.")
         self.state = state
-        self.cash = float(state["cash"])
-        self.positions = state["positions"]
+        self.cash = cash
+        self.positions = positions
 
     def equity(self):
         """Return marked-to-market GBP equity; never disguise stale prices as live values."""
