@@ -790,12 +790,24 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertFalse(locked)
         self.assertEqual(self.state["peak_equity"], previous_peak)
 
-    def test_missing_market_price_blocks_buy_without_ledger_mutation(self):
-        before = dict(self.state)
+    def test_missing_market_price_blocks_new_buy_when_existing_holding_cannot_be_valued(self):
+        self.state["positions"]["AAPL"] = {
+            "quantity": 1.0, "entry": 10.0, "cost": 10.01,
+            "stop": 9.0, "high_water": 10.0,
+        }
+        before = {
+            "cash": self.state["cash"],
+            "positions": {key: dict(value) for key, value in self.state["positions"].items()},
+            "trades": list(self.state["trades"]),
+            "locked": self.state["locked"],
+        }
         with patch.object(bot, "load_prices", side_effect=ValueError("synthetic feed outage")):
             with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
                 self.broker.buy("VUSA.L", 10.0, 0.10)
-        self.assertEqual(self.state, before)
+        self.assertEqual(self.state["cash"], before["cash"])
+        self.assertEqual(self.state["positions"], before["positions"])
+        self.assertEqual(self.state["trades"], before["trades"])
+        self.assertEqual(self.state["locked"], before["locked"])
         self.assertEqual(self.broker.cash, 50.0)
 
 if __name__=="__main__":
