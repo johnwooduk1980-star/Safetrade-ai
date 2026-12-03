@@ -1,0 +1,31 @@
+name: SAFETRADE AI V41 V24 expanded universe
+on:
+  push:
+    branches: [v41-v24-expanded-universe]
+    paths:
+      - "scripts/run_v41_research.py"
+      - ".github/workflows/v41-v24-expanded-universe.yml"
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run V41 expanded-universe validation
+        run: python scripts/run_v41_research.py
+      - name: Upload V41 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v41-report
+          path: test-results/v41-report.*
+          if-no-files-found: error
+          retention-days: 30
