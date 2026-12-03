@@ -1,0 +1,36 @@
+name: SAFETRADE AI V13 strategy family research
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v13-strategy-family-research
+    paths:
+      - "scripts/run_v13_family_research.py"
+      - ".github/workflows/v13-strategy-family-research.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run fixed-rule strategy family screen
+        run: python scripts/run_v13_family_research.py
+      - name: Upload V13 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v13-family-research
+          path: test-results/v13-family-research.*
+          if-no-files-found: error
+          retention-days: 30
