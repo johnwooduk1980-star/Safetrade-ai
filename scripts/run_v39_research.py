@@ -206,3 +206,5 @@ def main():
 if __name__=="__main__": main()
 
 # Trigger isolated V39 benchmark accounting audit.
+
+# Trigger isolated V39 MACD test.
