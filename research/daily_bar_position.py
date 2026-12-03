@@ -28,7 +28,7 @@ def evaluate_position_session(
     if has_processed_candle(state, ticker, session_date):
         return {"action": "skip_duplicate", "session_key": key}
 
-    values = (session_open, session_high, session_low)
+    values = (stop_price, session_open, session_high, session_low)
     if any(isinstance(v, bool) for v in values):
         raise ValueError("OHLC values must be finite positive numbers.")
     try:
