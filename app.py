@@ -103,16 +103,19 @@ if (
 
 st.subheader("Paper account overview")
 
+equity_available = True
 try:
     equity = broker.equity()
-except Exception:
-    equity = broker.cash
+except Exception as exc:
+    equity_available = False
+    equity = None
+    st.error(f"Paper account valuation unavailable: {exc}")
 
 cols = st.columns(4)
 
 cols[0].metric(
     "Paper account value",
-    f"£{equity:,.2f}",
+    f"£{equity:,.2f}" if equity_available else "Unavailable",
 )
 
 cols[1].metric(
@@ -151,6 +154,7 @@ if st.button(
     "▶ Scan watchlist now",
     type="primary",
     use_container_width=True,
+    disabled=not equity_available,
 ):
 
     scan_rows = []
