@@ -1,8 +1,20 @@
 """Tests for the isolated revisioned JSON store; never touch paper_state.json."""
+import multiprocessing
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+
+def _race_writer(path, revision, cash, barrier, results):
+    store = RevisionedJsonStore(path)
+    barrier.wait(timeout=10)
+    try:
+        store.compare_and_swap(revision, {"cash": cash})
+        results.put("saved")
+    except ConcurrentStateUpdate:
+        results.put("conflict")
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -70,6 +82,33 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         state["cash"] = 48.0
         with self.assertRaises(ConcurrentStateUpdate):
             self.store.compare_and_swap(revision, state)
+
+    def test_two_processes_racing_same_revision_have_one_winner(self):
+        initial_revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        context = multiprocessing.get_context("spawn")
+        barrier = context.Barrier(2)
+        results = context.Queue()
+        processes = [
+            context.Process(
+                target=_race_writer,
+                args=(str(self.path), initial_revision, cash, barrier, results),
+            )
+            for cash in (45.0, 42.0)
+        ]
+        for process in processes:
+            process.start()
+        for process in processes:
+            process.join(15)
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join()
+                self.fail("Concurrent writer process did not finish")
+            self.assertEqual(process.exitcode, 0)
+        outcomes = sorted(results.get(timeout=3) for _ in processes)
+        self.assertEqual(outcomes, ["conflict", "saved"])
+        final_state, _ = self.store.read()
+        self.assertIn(final_state["cash"], (45.0, 42.0))
 
     def test_corrupt_non_object_json_is_rejected(self):
         self.path.write_text("[]", encoding="utf-8")
