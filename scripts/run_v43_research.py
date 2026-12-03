@@ -232,3 +232,5 @@ if __name__=="__main__": main()
 # Trigger V42 exposure-matched benchmark validation.
 
 # Trigger V43 GBP FX validation.
+
+# Re-run after adding FX cost to final liquidation.
