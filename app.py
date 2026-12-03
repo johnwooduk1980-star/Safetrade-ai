@@ -2,19 +2,29 @@ from __future__ import annotations
 
 
 
+from datetime import date
+
 import pandas as pd
 import streamlit as st
+
+from research.revisioned_json_store import (
+    ConcurrentStateUpdate,
+    RevisionedJsonStore,
+)
+from research.streamlit_state_adapter import (
+    load_session_state,
+    save_session_state,
+)
 
 from bot import (
     CONFIG,
     DEFAULT_WATCHLIST,
     PaperBroker,
+    STATE_FILE,
     load_prices,
-    load_state,
     make_signal,
     price_in_gbp,
     run_backtest,
-    save_state,
 )
 
 # --------------------------------------------------
@@ -42,10 +52,38 @@ st.warning(
 # LOAD EXISTING PAPER ACCOUNT
 # --------------------------------------------------
 
-state = load_state()
+state_store = RevisionedJsonStore(STATE_FILE)
+state_defaults = {
+    "starting_cash": 50.0,
+    "cash": 50.0,
+    "positions": {},
+    "trades": [],
+    "watchlist": DEFAULT_WATCHLIST,
+    "day_start_equity": 50.0,
+    "day": str(date.today()),
+    "peak_equity": 50.0,
+    "locked": False,
+    "last_scan": [],
+    "last_scan_date": "Not scanned yet",
+}
+state = load_session_state(state_store, st.session_state, state_defaults)
 
-state.setdefault("last_scan", [])
-state.setdefault("last_scan_date", "Not scanned yet")
+
+def persist_state(snapshot):
+    """Save only against the revision loaded by this browser session."""
+    try:
+        save_session_state(state_store, st.session_state, snapshot)
+    except ConcurrentStateUpdate:
+        st.error(
+            "Paper account changed in another session while this action was "
+            "running. This update was NOT saved. Refresh the dashboard, review "
+            "the latest account, and decide whether to run the action again."
+        )
+        st.stop()
+    except Exception as exc:
+        st.error(f"Paper account save failed; no retry was attempted: {exc}")
+        st.stop()
+
 
 broker = PaperBroker(state)
 
@@ -83,7 +121,7 @@ if st.sidebar.button("Save settings"):
         state["cash"] = float(capital)
         broker.cash = float(capital)
 
-    save_state(state)
+    persist_state(state)
     st.sidebar.success("Settings saved.")
 
 # Do not reset an account that already has positions or trades.
