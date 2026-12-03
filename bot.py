@@ -36,6 +36,20 @@ CONFIG = {
 def load_state():
     if STATE_FILE.exists():
         state = json.loads(STATE_FILE.read_text())
+        # The research dashboard now stores an explicit revision envelope.
+        # Keep this legacy reader compatible with that format so research
+        # scripts cannot mistake the envelope metadata for account fields.
+        if "_store_revision" in state or "_store_state" in state:
+            revision = state.get("_store_revision")
+            payload = state.get("_store_state")
+            if (
+                isinstance(revision, bool)
+                or not isinstance(revision, int)
+                or revision < 1
+                or not isinstance(payload, dict)
+            ):
+                raise ValueError("Persisted paper-state revision envelope is malformed.")
+            state = payload
     else:
         state = {}
     defaults = {
