@@ -6,6 +6,7 @@ All tests use in-memory state. They never call load_state/save_state and never
 read or write paper_state.json or connect to a broker.
 """
 import sys
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
@@ -45,6 +46,51 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertLessEqual(p["quantity"]*10.0,10.0+1e-9)
         self.assertAlmostEqual(self.broker.cash+p["cost"],50.0,places=8)
         self.assertAlmostEqual(p["stop"],9.0,places=8)
+
+    def test_restart_after_committed_buy_does_not_duplicate_entry(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            _, revision = store.read()
+            self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+            store.compare_and_swap(revision, self.state)
+
+            recovered, recovered_revision = store.read()
+            restarted_broker = bot.PaperBroker(recovered)
+            cash_after_first_entry = restarted_broker.cash
+            original_position = dict(recovered["positions"]["VUSA.L"])
+
+            # Simulates a process/UI restart after the buy was committed but
+            # before the scan response was rendered to the user.
+            self.assertFalse(restarted_broker.buy("VUSA.L", 10.5, 0.10))
+            self.assertEqual(recovered["positions"]["VUSA.L"], original_position)
+            self.assertAlmostEqual(restarted_broker.cash, cash_after_first_entry)
+            self.assertEqual(recovered_revision, 1)
+
+    def test_restart_after_committed_sell_does_not_duplicate_exit(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            _, revision = store.read()
+            self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+            revision = store.compare_and_swap(revision, self.state)
+
+            self.assertTrue(self.broker.sell("VUSA.L", 11.0, "synthetic exit"))
+            revision = store.compare_and_swap(revision, self.state)
+            cash_after_exit = self.broker.cash
+            trades_after_exit = list(self.state["trades"])
+
+            # Simulates restart after the sell is durable but before the
+            # dashboard has shown its result.
+            recovered, recovered_revision = store.read()
+            restarted_broker = bot.PaperBroker(recovered)
+            self.assertFalse(restarted_broker.sell("VUSA.L", 12.0, "duplicate exit"))
+            self.assertAlmostEqual(restarted_broker.cash, cash_after_exit)
+            self.assertEqual(recovered["trades"], trades_after_exit)
+            self.assertEqual(len(recovered["trades"]), 1)
+            self.assertEqual(recovered_revision, revision)
 
     def test_sell_reconciles_cash_and_realised_trade_pnl(self):
         self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
