@@ -110,6 +110,23 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         final_state, _ = self.store.read()
         self.assertIn(final_state["cash"], (45.0, 42.0))
 
+    def test_monotonic_revision_rejects_aba_state_reversion(self):
+        original = {"cash": 50.0}
+        first_revision = self.store.compare_and_swap(None, original)
+        intermediate_revision = self.store.compare_and_swap(first_revision, {"cash": 45.0})
+        final_revision = self.store.compare_and_swap(intermediate_revision, original)
+        self.assertGreater(final_revision, first_revision)
+        with self.assertRaises(ConcurrentStateUpdate):
+            self.store.compare_and_swap(first_revision, {"cash": 42.0})
+        final_state, current_revision = self.store.read()
+        self.assertEqual(final_state, original)
+        self.assertEqual(current_revision, final_revision)
+
+    def test_malformed_revision_envelope_is_rejected(self):
+        self.path.write_text('{"_store_revision": true, "_store_state": {}}', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.store.read()
+
     def test_corrupt_non_object_json_is_rejected(self):
         self.path.write_text("[]", encoding="utf-8")
         with self.assertRaises(ValueError):
