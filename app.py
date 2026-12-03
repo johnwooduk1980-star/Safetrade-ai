@@ -22,15 +22,15 @@ from bot import (
 # --------------------------------------------------
 
 st.set_page_config(
-    page_title="SAFETRADE AI V5",
+    page_title="SAFETRADE AI V6",
     page_icon="📈",
     layout="wide",
 )
 
-st.title("📈 SAFETRADE AI — Version 5")
+st.title("📈 SAFETRADE AI — Version 6")
 
 st.caption(
-    "Balanced growth strategy | Profitability testing | Paper trading only"
+    "Balanced growth | ADX trend filter | Paper trading only"
 )
 
 st.warning(
@@ -224,6 +224,7 @@ if st.button(
                 "Signal": signal["signal"],
                 "Trend": signal["trend"],
                 "RSI": round(signal["rsi"], 1),
+                "ADX": round(signal["adx"], 1),
                 "ATR": f"{signal['atr_pct'] * 100:.2f}%",
                 "Initial stop distance": (
                     f"{signal['stop_pct'] * 100:.1f}%"
@@ -240,6 +241,7 @@ if st.button(
                 "Signal": "ERROR",
                 "Trend": "—",
                 "RSI": "—",
+                "ADX": "—",
                 "ATR": "—",
                 "Initial stop distance": "—",
                 "Action": "Not traded",
@@ -367,7 +369,7 @@ else:
 # V5 PROFITABILITY TESTING
 # --------------------------------------------------
 
-st.subheader("V5 historical profitability testing")
+st.subheader("V6 historical profitability testing")
 
 st.write(
     "Test the strategy using five years of historical daily prices. "
@@ -385,7 +387,7 @@ st.caption(
     "for out-of-sample testing."
 )
 
-if st.button("Run V5 5-year profitability test"):
+if st.button("Run V6 5-year profitability test"):
 
     try:
 
@@ -502,7 +504,7 @@ if st.button("Run V5 5-year profitability test"):
         )
 
         # PROFITABILITY GATE
-        st.markdown("### V5 profitability research gate")
+        st.markdown("### V6 profitability research gate")
 
         passed = (
             result["test_return_pct"] > 0
@@ -556,7 +558,7 @@ if st.button("Run V5 5-year profitability test"):
 # V5 RISK SETTINGS
 # --------------------------------------------------
 
-with st.expander("V5 strategy and risk settings"):
+with st.expander("V6 strategy and risk settings"):
 
     st.json(CONFIG)
 
@@ -565,6 +567,7 @@ with st.expander("V5 strategy and risk settings"):
         **Strategy rules**
 
         - Bullish 20/50/200 EMA alignment
+        - ADX trend-strength filter: minimum 18
         - RSI entry range: 45–68
         - Exit RSI below 40
         - Exit when EMA 20 falls below EMA 50
@@ -579,6 +582,7 @@ with st.expander("V5 strategy and risk settings"):
         - Daily loss limit: 1%
         - Maximum account drawdown: 5%
         - Estimated transaction cost: 0.1% per side
+        - ADX filter is a testable research rule, not proof of an edge
         """
     )
 
@@ -589,7 +593,7 @@ with st.expander("V5 strategy and risk settings"):
 st.divider()
 
 st.caption(
-    "SAFETRADE AI V5 is an experimental paper-trading tool. "
+    "SAFETRADE AI V6 is an experimental paper-trading tool. "
     "It does not connect to Trading 212 or execute real orders. "
     "Market data may be delayed or unavailable. "
     "Backtests do not guarantee future profitability."
