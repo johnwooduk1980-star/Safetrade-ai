@@ -181,22 +181,35 @@ def make_signal(df):
 
 def _risk_sized_quantity(equity, cash, entry_price, stop_distance, fee):
     """Shared fee-aware sizing for paper execution and historical simulation."""
-    values = (equity, cash, entry_price, stop_distance, fee)
-    if not all(__import__("math").isfinite(float(v)) for v in values):
+    try:
+        risk_fraction = float(CONFIG["risk_per_trade"])
+        position_fraction = float(CONFIG["max_position_fraction"])
+        values = (equity, cash, entry_price, stop_distance, fee,
+                  risk_fraction, position_fraction)
+        if not all(__import__("math").isfinite(float(v)) for v in values):
+            return 0.0
+        equity, cash, entry_price, stop_distance, fee = map(float, values[:5])
+    except (TypeError, ValueError, OverflowError, KeyError):
         return 0.0
-    if equity <= 0 or cash <= 0 or entry_price <= 0 or stop_distance <= 0 or fee < 0 or fee >= 1:
+    if (equity <= 0 or cash <= 0 or entry_price <= 0 or stop_distance <= 0
+            or fee < 0 or fee >= 1 or risk_fraction <= 0 or risk_fraction > 1
+            or position_fraction <= 0 or position_fraction > 1):
         return 0.0
     stop_price = entry_price - stop_distance
     if stop_price <= 0:
         return 0.0
-    risk_budget = equity * CONFIG["risk_per_trade"]
+    risk_budget = equity * risk_fraction
     per_share_risk = stop_distance + entry_price * fee + stop_price * fee
-    if per_share_risk <= 0:
+    if (not all(__import__("math").isfinite(v)
+                for v in (risk_budget, per_share_risk)) or per_share_risk <= 0):
         return 0.0
     qty_risk = risk_budget / per_share_risk
-    qty_cap = (equity * CONFIG["max_position_fraction"]) / entry_price
+    qty_cap = (equity * position_fraction) / entry_price
     qty_cash = cash / (entry_price * (1 + fee))
-    return max(0.0, min(qty_risk, qty_cap, qty_cash))
+    if not all(__import__("math").isfinite(v) for v in (qty_risk, qty_cap, qty_cash)):
+        return 0.0
+    quantity = min(qty_risk, qty_cap, qty_cash)
+    return max(0.0, quantity)
 
 
 class PaperBroker:
