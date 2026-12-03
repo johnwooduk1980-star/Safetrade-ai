@@ -8,7 +8,7 @@ import pandas as pd
 from bot import load_prices
 ASSETS=["VUSA.L","VWRL.L","MSFT","AAPL","SGLN.L","IGLT.L"]
 COSTS=[0.001,0.0025,0.005]
-WARMUP=260
+WARMUP=260  # allow the longer 10-year history to warm indicators
 FOLDS=5
 DAYS=252
 MAX_EXPOSURE=.80
