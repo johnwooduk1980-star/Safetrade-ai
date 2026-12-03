@@ -132,7 +132,8 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         # daily OHLC data, the conservative stop-market fill is the stop.
         x = frame([
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
-            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.,
+             "ema_fast": 95., "ema_slow": 90., "ema_trend": 80.},
             {"Open": 95., "High": 98., "Low": 85., "Close": 90.},
         ])
         curve, dd, trades = bot._simulate_backtest(x)
