@@ -350,5 +350,44 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Invalid foreign-exchange rate"):
                     bot.price_in_gbp("MSFT", 100.0)
 
+
+    def test_load_prices_rejects_inconsistent_ohlc(self):
+        import pandas as pd
+        index = pd.date_range("2025-01-01", periods=220, freq="B")
+        valid = pd.DataFrame({
+            "Open": 100.0, "High": 102.0, "Low": 99.0, "Close": 101.0,
+        }, index=index)
+        invalid = valid.copy()
+        invalid.iloc[-1, invalid.columns.get_loc("High")] = 98.0
+        with patch.object(bot.yf, "download", return_value=invalid):
+            with self.assertRaisesRegex(ValueError, "inconsistent OHLC"):
+                bot.load_prices("VUSA.L")
+
+    def test_load_prices_rejects_nonfinite_ohlc(self):
+        import pandas as pd
+        index = pd.date_range("2025-01-01", periods=220, freq="B")
+        invalid = pd.DataFrame({
+            "Open": 100.0, "High": 102.0, "Low": 99.0, "Close": 101.0,
+        }, index=index)
+        invalid.iloc[-1, invalid.columns.get_loc("Close")] = float("inf")
+        with patch.object(bot.yf, "download", return_value=invalid):
+            with self.assertRaisesRegex(ValueError, "non-finite or non-positive"):
+                bot.load_prices("VUSA.L")
+
+    def test_load_prices_rejects_duplicate_or_unsorted_timestamps(self):
+        import pandas as pd
+        index = pd.date_range("2025-01-01", periods=220, freq="B")
+        valid = pd.DataFrame({
+            "Open": 100.0, "High": 102.0, "Low": 99.0, "Close": 101.0,
+        }, index=index)
+        duplicate = valid.copy()
+        duplicate.index = duplicate.index.where(duplicate.index != duplicate.index[-1], duplicate.index[-2])
+        unsorted = valid.iloc[::-1]
+        for frame in (duplicate, unsorted):
+            with self.subTest(index=frame.index):
+                with patch.object(bot.yf, "download", return_value=frame):
+                    with self.assertRaisesRegex(ValueError, "duplicate|not chronological"):
+                        bot.load_prices("VUSA.L")
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
