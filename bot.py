@@ -22,8 +22,10 @@ CONFIG = {
     "rsi_min": 45,
     "rsi_max": 68,
     "adx_period": 14,
-    "min_adx": 18.0,
-    "initial_atr_multiple": 2.5,
+    "min_adx": 20.0,
+    "rsi_exit": 45,
+    "trend_slope_lookback": 20,
+    "initial_atr_multiple": 2.0,
     "trailing_atr_multiple": 3.0,
     "cost_per_side": 0.001,
 }
@@ -114,6 +116,8 @@ def indicators(df):
     x["ema_fast"] = close.ewm(span=CONFIG["fast_ema"], adjust=False).mean()
     x["ema_slow"] = close.ewm(span=CONFIG["slow_ema"], adjust=False).mean()
     x["ema_trend"] = close.ewm(span=CONFIG["trend_ema"], adjust=False).mean()
+    slope_lookback = CONFIG["trend_slope_lookback"]
+    x["ema_trend_rising"] = x["ema_trend"] > x["ema_trend"].shift(slope_lookback)
     delta = close.diff()
     gain = delta.clip(lower=0).ewm(alpha=1 / CONFIG["rsi_period"], adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1 / CONFIG["rsi_period"], adjust=False).mean()
@@ -150,14 +154,15 @@ def make_signal(df):
     last = x.iloc[-1]
     bullish = (last["ema_slow"] > last["ema_trend"]
                and last["ema_fast"] > last["ema_slow"]
-               and last["Close"] > last["ema_trend"])
+               and last["Close"] > last["ema_trend"]
+               and bool(last["ema_trend_rising"]))
     exit_condition = (last["ema_fast"] < last["ema_slow"]
-                      or last["Close"] < last["ema_slow"]
-                      or last["rsi"] < 40)
+                      or last["Close"] < last["ema_fast"]
+                      or last["rsi"] < CONFIG["rsi_exit"])
     trend_strength_ok = float(last["adx"]) >= CONFIG["min_adx"]
     if (bullish and trend_strength_ok
             and CONFIG["rsi_min"] <= last["rsi"] <= CONFIG["rsi_max"]):
-        signal, reason = "BUY", "Bullish EMA alignment, RSI confirmation and ADX trend-strength filter"
+        signal, reason = "BUY", "Rising 200-day trend, bullish EMA alignment, RSI confirmation and ADX filter"
     elif exit_condition:
         signal, reason = "SELL", "Trend or momentum exit condition"
     else:
@@ -283,8 +288,8 @@ def _simulate_backtest(x):
                 candidate = high_water - CONFIG["trailing_atr_multiple"] * float(previous["atr"])
                 stop = max(float(stop), candidate)
                 exit_condition = (float(previous["ema_fast"]) < float(previous["ema_slow"])
-                                  or float(previous["Close"]) < float(previous["ema_slow"])
-                                  or float(previous["rsi"]) < 40)
+                                  or float(previous["Close"]) < float(previous["ema_fast"])
+                                  or float(previous["rsi"]) < CONFIG["rsi_exit"])
                 if exit_condition:
                     proceeds = quantity * op * (1 - fee)
                     closed_trades.append(proceeds - float(entry_cost))
@@ -294,7 +299,8 @@ def _simulate_backtest(x):
 
         aligned = (float(previous["ema_slow"]) > float(previous["ema_trend"])
                    and float(previous["ema_fast"]) > float(previous["ema_slow"])
-                   and float(previous["Close"]) > float(previous["ema_trend"]))
+                   and float(previous["Close"]) > float(previous["ema_trend"])
+                   and bool(previous["ema_trend_rising"]))
         entry_ok = (quantity == 0 and not exited_this_bar and aligned
                     and float(previous["adx"]) >= CONFIG["min_adx"]
                     and CONFIG["rsi_min"] <= float(previous["rsi"]) <= CONFIG["rsi_max"])
@@ -348,7 +354,7 @@ def _trade_stats(trades):
 def run_backtest(df):
     x = indicators(df)
     if len(x) < 260:
-        raise ValueError("At least 260 valid trading days are required for V4 backtesting.")
+        raise ValueError("At least 260 valid trading days are required for V7 backtesting.")
     split = int(len(x) * 0.70)
     full_curve, full_dd, full_trades = _simulate_backtest(x)
     train_curve, train_dd, train_trades = _simulate_backtest(x.iloc[:split].copy())
