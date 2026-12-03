@@ -35,7 +35,7 @@ def make_signals(df):
     }
 
 
-def simulate(segment, entry_signal, exit_signal, fee):
+def simulate(segment, entry_signal, exit_signal, fee, eval_start):
     cash, units, in_market = 10000.0, 0.0, False
     curve, trade_pnls = [], []
     entry_value = None
