@@ -182,13 +182,14 @@ def make_signal(df):
 def _risk_sized_quantity(equity, cash, entry_price, stop_distance, fee):
     """Shared fee-aware sizing for paper execution and historical simulation."""
     try:
-        risk_fraction = float(CONFIG["risk_per_trade"])
-        position_fraction = float(CONFIG["max_position_fraction"])
-        values = (equity, cash, entry_price, stop_distance, fee,
-                  risk_fraction, position_fraction)
-        if not all(__import__("math").isfinite(float(v)) for v in values):
+        raw_values = (equity, cash, entry_price, stop_distance, fee,
+                      CONFIG["risk_per_trade"], CONFIG["max_position_fraction"])
+        if any(isinstance(v, bool) for v in raw_values):
             return 0.0
-        equity, cash, entry_price, stop_distance, fee = map(float, values[:5])
+        values = tuple(float(v) for v in raw_values)
+        if not all(__import__("math").isfinite(v) for v in values):
+            return 0.0
+        equity, cash, entry_price, stop_distance, fee, risk_fraction, position_fraction = values
     except (TypeError, ValueError, OverflowError, KeyError):
         return 0.0
     if (equity <= 0 or cash <= 0 or entry_price <= 0 or stop_distance <= 0
