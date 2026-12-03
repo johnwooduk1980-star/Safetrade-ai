@@ -120,22 +120,26 @@ def simulate(p,start,end,fee):
                   "final_units_zero":bool((units.abs()<1e-12).all())}
 
 def benchmark(p,start,end,fee):
-    # Exposure-matched benchmark: 80% equal-weight buy-and-hold, 20% cash.
+    """Static equal-weight buy-and-hold benchmark with explicit cash-funded costs."""
     o=p.xs("Open",axis=1,level=1)
     dates=p.index[start:end]
     initial=10000.0
+    per_asset=initial*MAX_EXPOSURE/len(ASSETS)
     usd_tickers=[t for t in ASSETS if t in USD_ASSETS]
-    usd_weight=len(usd_tickers)/len(ASSETS)
-    entry_cost=fee*MAX_EXPOSURE+FX_COST_PER_SIDE*MAX_EXPOSURE*usd_weight
-    invested_capital=initial*MAX_EXPOSURE*(1-entry_cost)
-    cash=initial*(1-MAX_EXPOSURE)
-    units=pd.Series({t:(invested_capital/len(ASSETS))/o.loc[dates[0],t] for t in ASSETS})
+    entry_trading=initial*MAX_EXPOSURE*fee
+    entry_fx=initial*MAX_EXPOSURE*(len(usd_tickers)/len(ASSETS))*FX_COST_PER_SIDE
+    cash=initial*(1-MAX_EXPOSURE)-entry_trading-entry_fx
+    if cash<0:
+        raise ValueError("Benchmark entry costs exceed cash reserve")
+    units=pd.Series({t:per_asset/o.loc[dates[0],t] for t in ASSETS})
     values=[initial]
     for i in range(start,end-1):
         values.append(cash+float((units*o.loc[p.index[i+1],ASSETS]).sum()))
-    gross=float((units*o.loc[dates[-1],ASSETS]).sum())
-    usd_value=float((units.loc[usd_tickers]*o.loc[dates[-1],usd_tickers]).sum()) if usd_tickers else 0.0
-    values[-1]=cash+gross-fee*gross-FX_COST_PER_SIDE*usd_value
+    final_values=units*o.loc[dates[-1],ASSETS]
+    gross=float(final_values.sum())
+    usd_value=float(final_values.loc[usd_tickers].sum()) if usd_tickers else 0.0
+    cash+=gross-gross*fee-usd_value*FX_COST_PER_SIDE
+    values[-1]=float(cash)
     return values
 
 def main():
