@@ -443,5 +443,30 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state["day"], "2026-12-04")
         self.assertTrue(self.state["locked"])
 
+
+    def test_save_state_atomically_writes_complete_json(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "paper_state.json"
+            state = {"cash": 50.0, "positions": {}, "trades": []}
+            with patch.object(bot, "STATE_FILE", target):
+                bot.save_state(state)
+                self.assertEqual(bot.json.loads(target.read_text()), state)
+                self.assertEqual(list(Path(directory).iterdir()), [target])
+
+    def test_save_state_rejects_nan_without_corrupting_previous_file(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "paper_state.json"
+            original = {"cash": 50.0, "positions": {}}
+            with patch.object(bot, "STATE_FILE", target):
+                bot.save_state(original)
+                with self.assertRaises(ValueError):
+                    bot.save_state({"cash": float("nan"), "positions": {}})
+                self.assertEqual(bot.json.loads(target.read_text()), original)
+                self.assertEqual(list(Path(directory).iterdir()), [target])
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
