@@ -164,7 +164,8 @@ else:
 st.subheader("Historical strategy test")
 backtest_ticker = st.selectbox("Instrument to backtest", watchlist or DEFAULT_WATCHLIST)
 st.caption("V4 requires at least 260 valid daily candles after indicators; five years of history is requested.")
-if st.button("Run V4 5-year backtest"):
+n("V4 requires at least 260 valid daily candles after indicators; five years of history is requested.")
+
     try:
         with st.spinner("Downloading history and running the historical simulation…"):
             history = load_prices(backtest_ticker, period="5y")
