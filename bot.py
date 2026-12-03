@@ -21,6 +21,8 @@ CONFIG = {
     "atr_period": 14,
     "rsi_min": 45,
     "rsi_max": 68,
+    "adx_period": 14,
+    "min_adx": 18.0,
     "initial_atr_multiple": 2.5,
     "trailing_atr_multiple": 3.0,
     "cost_per_side": 0.001,
@@ -125,6 +127,18 @@ def indicators(df):
     ], axis=1).max(axis=1)
     x["atr"] = true_range.rolling(CONFIG["atr_period"]).mean()
     x["atr_pct"] = x["atr"] / close
+
+    # ADX trend-strength filter for balanced-growth entries
+    up_move = x["High"].diff()
+    down_move = -x["Low"].diff()
+    plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
+    minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
+    period = CONFIG["adx_period"]
+    adx_atr = true_range.ewm(alpha=1 / period, adjust=False).mean()
+    plus_di = 100 * plus_dm.ewm(alpha=1 / period, adjust=False).mean() / adx_atr.replace(0, float("nan"))
+    minus_di = 100 * minus_dm.ewm(alpha=1 / period, adjust=False).mean() / adx_atr.replace(0, float("nan"))
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, float("nan"))
+    x["adx"] = dx.ewm(alpha=1 / period, adjust=False).mean()
     return x.dropna()
 
 
@@ -140,8 +154,10 @@ def make_signal(df):
     exit_condition = (last["ema_fast"] < last["ema_slow"]
                       or last["Close"] < last["ema_slow"]
                       or last["rsi"] < 40)
-    if bullish and CONFIG["rsi_min"] <= last["rsi"] <= CONFIG["rsi_max"]:
-        signal, reason = "BUY", "Bullish 20/50/200 EMA alignment with RSI confirmation"
+    trend_strength_ok = float(last["adx"]) >= CONFIG["min_adx"]
+    if (bullish and trend_strength_ok
+            and CONFIG["rsi_min"] <= last["rsi"] <= CONFIG["rsi_max"]):
+        signal, reason = "BUY", "Bullish EMA alignment, RSI confirmation and ADX trend-strength filter"
     elif exit_condition:
         signal, reason = "SELL", "Trend or momentum exit condition"
     else:
@@ -150,6 +166,7 @@ def make_signal(df):
     return {
         "signal": signal, "rsi": float(last["rsi"]), "stop_pct": stop_pct,
         "atr_pct": float(last["atr_pct"]),
+        "adx": float(last["adx"]),
         "trend": "BULLISH" if bullish else "NOT BULLISH", "reason": reason,
     }
 
@@ -251,6 +268,7 @@ def _simulate_backtest(x):
     for i in range(1, len(x)):
         previous, row = x.iloc[i - 1], x.iloc[i]
         op, hi, lo, cl = map(float, (row["Open"], row["High"], row["Low"], row["Close"]))
+        exited_this_bar = False
 
         if quantity > 0:
             if lo <= stop:
@@ -259,6 +277,7 @@ def _simulate_backtest(x):
                 closed_trades.append(proceeds - float(entry_cost))
                 cash += proceeds
                 quantity, stop, high_water, entry_cost = 0.0, None, None, None
+                exited_this_bar = True
             else:
                 high_water = max(float(high_water), hi)
                 candidate = high_water - CONFIG["trailing_atr_multiple"] * float(previous["atr"])
@@ -271,11 +290,13 @@ def _simulate_backtest(x):
                     closed_trades.append(proceeds - float(entry_cost))
                     cash += proceeds
                     quantity, stop, high_water, entry_cost = 0.0, None, None, None
+                    exited_this_bar = True
 
         aligned = (float(previous["ema_slow"]) > float(previous["ema_trend"])
                    and float(previous["ema_fast"]) > float(previous["ema_slow"])
                    and float(previous["Close"]) > float(previous["ema_trend"]))
-        entry_ok = (quantity == 0 and aligned
+        entry_ok = (quantity == 0 and not exited_this_bar and aligned
+                    and float(previous["adx"]) >= CONFIG["min_adx"]
                     and CONFIG["rsi_min"] <= float(previous["rsi"]) <= CONFIG["rsi_max"])
         if entry_ok:
             fill = op
