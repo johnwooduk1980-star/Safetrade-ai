@@ -78,6 +78,23 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + trades[0], places=6)
 
 
+    def test_prior_close_exit_gaps_below_stop_fills_at_open(self):
+        # The prior close has already confirmed a strategy exit. Even when
+        # the next open gaps below the protective stop, the known strategy
+        # exit is executed at that open rather than retrospectively at stop.
+        x = frame([
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.,
+             "ema_fast": 80., "ema_slow": 100.},
+            {"Open": 85., "High": 87., "Low": 80., "Close": 84.},
+        ])
+        curve, dd, trades = bot._simulate_backtest(x)
+        quantity = bot._risk_sized_quantity(10000.0, 10000.0, 100.0, 10.0, 0.0)
+        expected_pnl = quantity * 85.0 - quantity * 100.0
+        self.assertEqual(len(trades), 1)
+        self.assertAlmostEqual(trades[0], expected_pnl, places=8)
+        self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
+
     def test_gap_through_stop_fills_at_session_open(self):
         # Entry at 100 establishes a 90 stop. The next session gaps to 85;
         # a stop-market order cannot be filled at the unavailable 90 price.
