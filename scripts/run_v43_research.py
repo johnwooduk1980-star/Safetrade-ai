@@ -237,3 +237,5 @@ if __name__=="__main__": main()
 # Trigger V43 GBP FX validation.
 
 # Re-run after adding FX cost to final liquidation.
+
+# Trigger V43 after fixing diagnostic subsets.
