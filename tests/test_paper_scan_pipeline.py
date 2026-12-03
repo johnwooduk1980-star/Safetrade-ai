@@ -69,11 +69,14 @@ class PaperScanPipelineTests(unittest.TestCase):
 
         # Convert this synthetic session's complete USD OHLC through the
         # same GBP rate before comparing it with the GBP-denominated stop.
-        session = {
-            "open": bot.price_in_gbp("MSFT", 99.0),
-            "high": bot.price_in_gbp("MSFT", 101.0),
-            "low": bot.price_in_gbp("MSFT", 88.0),
-        }
+        with patch.object(bot.yf, "Ticker") as ticker_factory, \
+             patch.object(bot.yf, "download", return_value=fx):
+            ticker_factory.return_value.fast_info = {"currency": "USD"}
+            session = {
+                "open": bot.price_in_gbp("MSFT", 99.0),
+                "high": bot.price_in_gbp("MSFT", 101.0),
+                "low": bot.price_in_gbp("MSFT", 88.0),
+            }
         decision = evaluate_position_session(
             self.state,
             "MSFT",
