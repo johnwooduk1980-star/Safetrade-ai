@@ -284,17 +284,33 @@ class PaperBroker:
         position = self.positions.get(ticker)
         if not position:
             return False
-        gross = float(position["quantity"]) * exit_price
-        proceeds = gross * (1 - CONFIG["cost_per_side"])
-        pnl = proceeds - float(position["cost"])
-        self.cash += proceeds
-        self.state.setdefault("trades", []).append({
-            "date": str(date.today()), "ticker": ticker,
-            "entry": round(float(position["entry"]), 4),
-            "exit": round(exit_price, 4),
-            "quantity": round(float(position["quantity"]), 6),
-            "pnl": round(pnl, 2), "reason": reason,
-        })
+        # Prepare the complete ledger entry before mutating any account state.
+        try:
+            quantity = float(position["quantity"])
+            entry = float(position["entry"])
+            cost = float(position["cost"])
+            fee = float(CONFIG["cost_per_side"])
+            if (not all(__import__("math").isfinite(v) for v in (quantity, entry, cost, fee))
+                    or quantity <= 0 or entry <= 0 or cost < 0 or fee < 0 or fee >= 1):
+                return False
+            gross = quantity * exit_price
+            proceeds = gross * (1 - fee)
+            pnl = proceeds - cost
+            trade = {
+                "date": str(date.today()), "ticker": ticker,
+                "entry": round(entry, 4),
+                "exit": round(exit_price, 4),
+                "quantity": round(quantity, 6),
+                "pnl": round(pnl, 2), "reason": reason,
+            }
+            new_cash = self.cash + proceeds
+            if not __import__("math").isfinite(new_cash):
+                return False
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+        self.positions.pop(ticker)
+        self.cash = new_cash
+        self.state.setdefault("trades", []).append(trade)
         self.state["cash"] = self.cash
         return True
 
