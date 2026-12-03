@@ -263,5 +263,46 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 bot.CONFIG["risk_per_trade"] = 0.005
                 bot.CONFIG["max_position_fraction"] = 0.20
 
+
+    def test_trailing_stop_rejects_invalid_inputs_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        p = self.state["positions"]["VUSA.L"]
+        for price, atr in [
+            (True, 0.02), (10.5, True), (None, 0.02), (10.5, None),
+            (float("nan"), 0.02), (10.5, float("inf")), (10.5, 0.0),
+        ]:
+            with self.subTest(price=price, atr=atr):
+                before = dict(p)
+                self.assertIsNone(self.broker.update_trailing_stop("VUSA.L", price, atr))
+                self.assertEqual(p, before)
+
+    def test_trailing_stop_rejects_corrupt_position_without_mutation(self):
+        corrupt_positions = [
+            {"entry": 10.0, "stop": 9.0, "high_water": float("nan")},
+            {"entry": 10.0, "stop": float("inf"), "high_water": 10.0},
+            {"entry": True, "stop": 9.0, "high_water": 10.0},
+            {"entry": 10.0, "stop": 0.0, "high_water": 10.0},
+            "corrupt",
+        ]
+        for position in corrupt_positions:
+            with self.subTest(position=position):
+                self.state["positions"] = {"VUSA.L": position}
+                self.broker.positions = self.state["positions"]
+                before = dict(position) if isinstance(position, dict) else position
+                self.assertIsNone(self.broker.update_trailing_stop("VUSA.L", 11.0, 0.02))
+                current = self.state["positions"]["VUSA.L"]
+                self.assertEqual(current, before)
+
+    def test_trailing_stop_only_ratchets_up(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        p = self.state["positions"]["VUSA.L"]
+        original_stop = p["stop"]
+        raised = self.broker.update_trailing_stop("VUSA.L", 12.0, 0.02)
+        self.assertGreaterEqual(raised, original_stop)
+        high_water = p["high_water"]
+        self.broker.update_trailing_stop("VUSA.L", 11.0, 0.02)
+        self.assertEqual(p["high_water"], high_water)
+        self.assertGreaterEqual(p["stop"], raised)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
