@@ -11,6 +11,7 @@ from research.revisioned_json_store import (
     ConcurrentStateUpdate,
     RevisionedJsonStore,
 )
+from research.scan_idempotency import has_processed_candle, mark_candle_processed
 from research.streamlit_state_adapter import (
     load_session_state,
     save_session_state,
@@ -65,6 +66,7 @@ state_defaults = {
     "locked": False,
     "last_scan": [],
     "last_scan_date": "Not scanned yet",
+    "processed_candles": {},
 }
 state = load_session_state(state_store, st.session_state, state_defaults)
 
@@ -201,6 +203,21 @@ if st.button(
 
         try:
             prices = load_prices(ticker)
+            candle_date = pd.Timestamp(prices.index[-1]).date().isoformat()
+            if has_processed_candle(state, ticker, candle_date):
+                scan_rows.append({
+                    "Ticker": ticker,
+                    "Latest price (£)": "—",
+                    "Signal": "Already processed",
+                    "Trend": "—",
+                    "RSI": "—",
+                    "ADX": "—",
+                    "ATR": "—",
+                    "Initial stop distance": "—",
+                    "Action": f"Skipped — {candle_date} candle already processed",
+                })
+                continue
+
             signal = make_signal(prices)
 
             last_quote = float(prices["Close"].iloc[-1])
@@ -259,6 +276,12 @@ if st.button(
                     if opened
                     else "Buy blocked by risk/cash limits"
                 )
+
+            # Persist the per-ticker candle key in the same account snapshot
+            # as its simulated trade mutations. A crash before commit leaves
+            # neither the trade nor the key durable; a crash after commit
+            # prevents replay of the same completed candle.
+            mark_candle_processed(state, ticker, candle_date)
 
             scan_rows.append({
                 "Ticker": ticker,
