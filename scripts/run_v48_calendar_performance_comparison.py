@@ -167,7 +167,9 @@ def main():
         common_frame=frame.loc[frame.index.isin(common)].copy()
         native_frame=frame.copy()
         row={"ticker":ticker,"evaluation_start":str(eval_start.date()),"evaluation_end":str(eval_end.date()),
-             "native_warmup_sessions_before_evaluation":int((native_frame.index<eval_start).sum()),\n             "common_warmup_sessions_before_evaluation":int((common_frame.index<eval_start).sum()),\n             "native_sessions_in_window":int(((native_frame.index>=eval_start)&(native_frame.index<=eval_end)).sum()),
+             "native_warmup_sessions_before_evaluation":int((native_frame.index<eval_start).sum()),
+             "common_warmup_sessions_before_evaluation":int((common_frame.index<eval_start).sum()),
+             "native_sessions_in_window":int(((native_frame.index>=eval_start)&(native_frame.index<=eval_end)).sum()),
              "common_sessions_in_window":int(((common_frame.index>=eval_start)&(common_frame.index<=eval_end)).sum()),
              "calendar_sessions_removed_pct":round(100*(1-common_frame.loc[eval_start:eval_end].shape[0]/native_frame.loc[eval_start:eval_end].shape[0]),4)}
         scenarios=[]
