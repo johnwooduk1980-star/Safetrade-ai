@@ -81,6 +81,52 @@ def _normalise_columns(df):
     return df
 
 
+def _completed_daily_candles(df, ticker, now=None):
+    """Keep completed exchange sessions and reject history over one session stale."""
+    import exchange_calendars as xcals
+
+    calendar_name = "XLON" if ticker.upper().endswith(".L") else "XNYS"
+    calendar = xcals.get_calendar(calendar_name)
+    now_utc = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.tz_localize("UTC")
+    else:
+        now_utc = now_utc.tz_convert("UTC")
+
+    start = (now_utc - pd.Timedelta(days=14)).date().isoformat()
+    end = now_utc.date().isoformat()
+    sessions = calendar.sessions_in_range(start, end)
+    completed = [
+        session for session in sessions
+        if calendar.session_close(session) <= now_utc
+    ]
+    if not completed:
+        raise ValueError(f"No completed {calendar_name} exchange session is available.")
+
+    completed_labels = {pd.Timestamp(session).date() for session in completed}
+    latest_completed = completed[-1]
+    latest_completed_date = pd.Timestamp(latest_completed).date()
+
+    # Daily bars stamped with today's date while the exchange is still open
+    # are partial candles, not completed closing prices. Exclude them.
+    candle_dates = [pd.Timestamp(value).date() for value in df.index]
+    keep = [day in completed_labels for day in candle_dates]
+    filtered = df.loc[keep].copy()
+    if filtered.empty:
+        raise ValueError(f"No completed daily candles available for {ticker}.")
+
+    last_date = pd.Timestamp(filtered.index[-1]).date()
+    if not calendar.is_session(pd.Timestamp(last_date)):
+        raise ValueError(f"Latest daily candle for {ticker} is not an exchange session.")
+    last_session = calendar.date_to_session(pd.Timestamp(last_date), direction="none")
+    age_sessions = calendar.sessions_distance(last_session, latest_completed)
+    if age_sessions > 1:
+        raise ValueError(
+            f"Daily price history for {ticker} is stale by {age_sessions} completed sessions."
+        )
+    return filtered
+
+
 def load_prices(ticker, period="2y"):
     df = yf.download(ticker, period=period, interval="1d", auto_adjust=True,
                       progress=False, threads=False)
@@ -109,6 +155,7 @@ def load_prices(ticker, period="2y"):
         raise ValueError("Price history contains duplicate candle timestamps.")
     if not df.index.is_monotonic_increasing:
         raise ValueError("Price history candle timestamps are not chronological.")
+    df = _completed_daily_candles(df, ticker)
     if len(df) < CONFIG["trend_ema"] + 10:
         raise ValueError("At least 210 daily candles are required for the 200-day trend filter.")
     return df
