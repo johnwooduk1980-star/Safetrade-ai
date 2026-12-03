@@ -32,8 +32,7 @@ def evaluate_position_session(
     if any(isinstance(v, bool) for v in values):
         raise ValueError("OHLC values must be finite positive numbers.")
     try:
-        opening, high, low = (float(v) for v in values)
-        stop = float(stop_price)
+        stop, opening, high, low = (float(v) for v in values)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("OHLC and stop values must be finite positive numbers.") from exc
     import math
