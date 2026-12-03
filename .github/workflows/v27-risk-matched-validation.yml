@@ -1,0 +1,31 @@
+name: SAFETRADE AI V27 risk-matched validation
+on:
+  push:
+    branches: [v27-v26-risk-matched-validation]
+    paths:
+      - "scripts/run_v27_research.py"
+      - ".github/workflows/v27-risk-matched-validation.yml"
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run V27 risk-matched validation
+        run: python scripts/run_v27_research.py
+      - name: Upload V27 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v27-report
+          path: test-results/v27-report.*
+          if-no-files-found: error
+          retention-days: 30
