@@ -49,7 +49,9 @@ def load_state():
 
 
 def save_state(state):
-    """Persist paper state atomically so an interrupted write cannot truncate it."""
+    """Persist a valid paper-state object atomically."""
+    if not isinstance(state, dict):
+        raise ValueError("Paper state must be a dictionary.")
     destination = Path(STATE_FILE)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
