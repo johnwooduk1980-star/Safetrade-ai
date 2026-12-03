@@ -1,5 +1,6 @@
 name: SAFETRADE sandbox paper broker regression tests (fixture correction)
 on:
+  workflow_dispatch:
   push:
     branches: [v46-v24-independent-ledger-tests]
     paths:
