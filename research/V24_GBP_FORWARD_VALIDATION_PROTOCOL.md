@@ -85,6 +85,10 @@ Stop and mark the test invalid/inconclusive if:
 - data source or execution assumptions change materially;
 - production state or any live brokerage account is touched.
 
-## 9. Approval gate
+## 9. Execution-timing validation gate
 
-This document defines a proposed protocol only. Do not start the forward clock until the script, append-only log, FX alignment checks, benchmark accounting, and independent reconciliation have been reviewed. Never merge this research branch into production.
+The historical V43 backtest was found to apply a close-derived signal to the open-to-open return interval that began before the signal was known. Treat V43 performance as timing-contaminated and do not use its positive results as evidence for acceptance. V44 corrects this by applying the prior completed close's signal at the current session open, then measuring P&L from that open to the next open. The V44 implementation and output must be independently reviewed before this protocol can be approved or the forward clock can start.
+
+## 10. Approval gate
+
+This document defines a proposed protocol only. Do not start the forward clock until V44 timing validation is complete and the forward script, append-only log, FX alignment checks, benchmark accounting, and independent reconciliation have been reviewed. Never merge this research branch into production.
