@@ -122,6 +122,28 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertEqual(final_state, original)
         self.assertEqual(current_revision, final_revision)
 
+    def test_legacy_plain_json_is_read_and_migrated_on_first_save(self):
+        legacy = {"cash": 50.0, "positions": {}, "trades": []}
+        self.path.write_text(__import__("json").dumps(legacy), encoding="utf-8")
+        state, revision = self.store.read()
+        self.assertEqual(state, legacy)
+        self.assertEqual(revision, 0)
+        state["cash"] = 49.0
+        next_revision = self.store.compare_and_swap(revision, state)
+        self.assertEqual(next_revision, 1)
+        migrated, stored_revision = self.store.read()
+        self.assertEqual(migrated, state)
+        self.assertEqual(stored_revision, 1)
+        self.assertIn("_store_revision", self.path.read_text(encoding="utf-8"))
+
+    def test_legacy_state_changed_before_migration_rejects_stale_save(self):
+        legacy = {"cash": 50.0}
+        self.path.write_text(__import__("json").dumps(legacy), encoding="utf-8")
+        stale_state, stale_revision = self.store.read()
+        self.path.write_text(__import__("json").dumps({"cash": 48.0}), encoding="utf-8")
+        with self.assertRaises(ConcurrentStateUpdate):
+            self.store.compare_and_swap(stale_revision, stale_state)
+
     def test_malformed_revision_envelope_is_rejected(self):
         self.path.write_text('{"_store_revision": true, "_store_state": {}}', encoding="utf-8")
         with self.assertRaises(ValueError):
