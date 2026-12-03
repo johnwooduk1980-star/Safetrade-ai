@@ -506,6 +506,41 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timezone-aware"):
             align_fx_observations(pd.to_datetime(["2026-12-01 15:00:00"]), observations)
 
+    def test_fx_alignment_normalizes_london_and_new_york_offsets_to_utc(self):
+        import pandas as pd
+        from research.fx_timestamp_alignment import align_fx_observations
+        observations = pd.DataFrame({
+            "timestamp": pd.to_datetime([
+                "2026-03-09T10:00:00-04:00",
+                "2026-03-06T10:00:00-05:00",
+            ]),
+            "rate": [1.31, 1.30],
+        })
+        assets = pd.to_datetime([
+            "2026-03-09T15:00:00+00:00",
+            "2026-03-06T15:00:00+00:00",
+        ])
+        result = align_fx_observations(assets, observations, max_age="2h")
+        self.assertEqual(result["rate"].tolist(), [1.31, 1.30])
+        self.assertTrue((result["timestamp"].dt.tz is not None))
+        self.assertEqual(str(result["timestamp"].dt.tz), "UTC")
+
+    def test_fx_alignment_preserves_unsorted_asset_input_order(self):
+        import pandas as pd
+        from research.fx_timestamp_alignment import align_fx_observations
+        observations = pd.DataFrame({
+            "timestamp": pd.to_datetime([
+                "2026-12-01T15:00:00Z", "2026-12-01T16:00:00Z",
+            ]),
+            "rate": [1.30, 1.31],
+        })
+        assets = pd.to_datetime([
+            "2026-12-01T16:30:00Z", "2026-12-01T15:30:00Z",
+        ])
+        result = align_fx_observations(assets, observations)
+        self.assertEqual(result["rate"].tolist(), [1.31, 1.30])
+        self.assertEqual(result["asset_time"].tolist(), list(assets))
+
     def test_fx_timestamp_alignment_rejects_duplicate_observations(self):
         import pandas as pd
         from research.fx_timestamp_alignment import align_fx_observations
