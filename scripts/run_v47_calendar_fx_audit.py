@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0,str(ROOT))
 import pandas as pd
-from bot import load_prices
+from bot import load_prices, yf, _normalise_columns
 
 ASSETS=["VUSA.L","VWRL.L","MSFT","AAPL","SGLN.L","IGLT.L","SPY","QQQ","GLD","TLT"]
 USD={"MSFT","AAPL","SPY","QQQ","GLD","TLT"}
@@ -35,7 +35,23 @@ def main():
             "first_date":str(d.index.min().date()),"last_date":str(d.index.max().date()),
             "missing_from_union_dates":len(absent)
         })
-    fx=load_prices("GBPUSD=X",period="10y")[["Open","Close"]]
+    # FX has a weekday market calendar, not the US equity calendar. Fetch
+    # native FX bars directly so US equity holidays do not discard valid FX days.
+    fx=yf.download("GBPUSD=X",period="10y",interval="1d",auto_adjust=True,
+                   progress=False,threads=False)
+    if fx.empty:
+        raise ValueError("No FX history returned for GBPUSD=X.")
+    fx=_normalise_columns(fx)
+    required_fx=["Open","Close"]
+    if any(column not in fx.columns for column in required_fx):
+        raise ValueError("FX history is missing Open or Close.")
+    fx=fx.dropna(subset=required_fx)[required_fx].copy()
+    for column in required_fx:
+        fx[column]=pd.to_numeric(fx[column],errors="coerce")
+    if fx.empty or not fx.index.is_monotonic_increasing or fx.index.has_duplicates:
+        raise ValueError("FX history is empty, duplicated, or not chronological.")
+    if not pd.notna(fx.to_numpy(dtype=float)).all():
+        raise ValueError("FX history contains non-finite values.")
     fx_rows=[]
     for ticker in sorted(USD):
         idx=frames[ticker].index
