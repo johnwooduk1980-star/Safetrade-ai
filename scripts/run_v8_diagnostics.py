@@ -61,7 +61,7 @@ def main():
                 # Rank only on the internal development validation segment.
                 # A modest drawdown penalty discourages fragile high-return candidates.
                 score = (result["test_return_pct"] - 0.5 * abs(result["test_max_drawdown_pct"]))
-                eligible = stats["trade_count"] >= 8 and finite(pf) and pf > 0
+                eligible = stats["trade_count"] >= 8 and ((finite(pf) and pf > 0) or pf == float("inf"))
                 candidate_rows.append({
                     "name": candidate["name"],
                     "candidate": candidate,
@@ -80,6 +80,13 @@ def main():
             else:
                 selected = max(eligible_rows, key=lambda r: r["score"])
                 selection_note = "Selected on development validation data only; not proof of future edge."
+
+            baseline_candidate = next(r["candidate"] for r in candidate_rows if r["name"] == "V7_baseline")
+            apply_candidate(baseline_candidate)
+            baseline_curve, baseline_dd, baseline_trades = _simulate_backtest(holdout)
+            baseline_return = (float(baseline_curve.iloc[-1]) / 10000.0 - 1.0) * 100
+            baseline_stats = _trade_stats(baseline_trades)
+            baseline_pf = baseline_stats["profit_factor"]
 
             apply_candidate(selected["candidate"])
             holdout_curve, holdout_dd, holdout_trades = _simulate_backtest(holdout)
@@ -103,6 +110,11 @@ def main():
                 "selection_note": selection_note,
                 "holdout_return_pct": round(holdout_return, 3),
                 "holdout_buy_hold_pct": round(holdout_buy_hold, 3),
+                "v7_baseline_holdout_return_pct": round(baseline_return, 3),
+                "v7_baseline_holdout_profit_factor": round(float(baseline_pf), 3) if finite(baseline_pf) else "infinity",
+                "v7_baseline_holdout_trades": int(baseline_stats["trade_count"]),
+                "v7_baseline_holdout_max_drawdown_pct": round(baseline_dd, 3),
+                "selected_vs_v7_return_delta_pct": round(holdout_return - baseline_return, 3),
                 "holdout_profit_factor": round(float(holdout_pf), 3) if finite(holdout_pf) else "infinity",
                 "holdout_trades": int(holdout_stats["trade_count"]),
                 "holdout_win_rate_pct": round(holdout_stats["win_rate_pct"], 2),
@@ -133,13 +145,14 @@ def main():
         "",
         "Candidates were ranked using development data only. The final 30% was held back and evaluated once for the selected candidate.",
         "",
-        "| Ticker | Selected candidate | Holdout return | Holdout PF | Trades | Max drawdown | Result |",
-        "|---|---|---:|---:|---:|---:|---|",
+        "| Ticker | Selected candidate | Selected holdout | V7 baseline holdout | Return delta | PF | Trades | Max DD | Result |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for r in all_rows:
         lines.append(
             f"| {r['ticker']} | {r.get('selected_candidate', '—')} | "
-            f"{r.get('holdout_return_pct', '—')}% | {r.get('holdout_profit_factor', '—')} | "
+            f"{r.get('holdout_return_pct', '—')}% | {r.get('v7_baseline_holdout_return_pct', '—')}% | "
+            f"{r.get('selected_vs_v7_return_delta_pct', '—')}% | {r.get('holdout_profit_factor', '—')} | "
             f"{r.get('holdout_trades', '—')} | {r.get('holdout_max_drawdown_pct', '—')}% | {r['status']} |"
         )
         if r.get("error"):
