@@ -1,0 +1,36 @@
+name: SAFETRADE AI V14 risk-adjusted validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v14-risk-adjusted-validation
+    paths:
+      - "scripts/run_v14_risk_validation.py"
+      - ".github/workflows/v14-risk-adjusted-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run fixed-rule risk-adjusted validation
+        run: python scripts/run_v14_risk_validation.py
+      - name: Upload V14 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v14-risk-report
+          path: test-results/v14-risk-report.*
+          if-no-files-found: error
+          retention-days: 30
