@@ -579,6 +579,20 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             align_fx_observations(pd.DatetimeIndex([stamp]), observations)
 
+    def test_save_state_rejects_non_dictionary_without_replacing_previous_file(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "paper_state.json"
+            original = {"cash": 50.0, "positions": {}, "trades": []}
+            with patch.object(bot, "STATE_FILE", target):
+                bot.save_state(original)
+                before = target.read_bytes()
+                with self.assertRaisesRegex(ValueError, "dictionary"):
+                    bot.save_state([{"cash": 0.0}])
+                self.assertEqual(target.read_bytes(), before)
+                self.assertEqual(list(Path(directory).iterdir()), [target])
+
     def test_save_state_replace_failure_preserves_previous_file_and_cleans_temp(self):
         import tempfile
         from pathlib import Path
