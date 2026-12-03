@@ -1,0 +1,22 @@
+name: SAFETRADE revisioned state store regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "research/revisioned_json_store.py"
+      - "tests/test_revisioned_json_store.py"
+      - ".github/workflows/revisioned-state-store-tests.yml"
+permissions:
+  contents: read
+jobs:
+  revisioned-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run isolated state-store concurrency regressions
+        run: python tests/test_revisioned_json_store.py -v
