@@ -417,5 +417,31 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertTrue(self.state["locked"])
         self.assertEqual(self.state["day_start_equity"], 50.0)
 
+
+    def test_daily_loss_lock_triggers_at_exact_configured_threshold(self):
+        self.state["day"] = str(date.today())
+        self.state["day_start_equity"] = 50.0
+        self.state["cash"] = 49.5
+        self.broker.cash = 49.5
+        bot.CONFIG["daily_loss_limit"] = 0.01
+        self.assertTrue(self.broker._risk_locked())
+        self.assertTrue(self.state["locked"])
+
+    def test_drawdown_lock_remains_after_daily_rollover(self):
+        class FixedDate:
+            @staticmethod
+            def today():
+                return date(2026, 12, 4)
+        self.state["day"] = "2026-12-03"
+        self.state["day_start_equity"] = 50.0
+        self.state["peak_equity"] = 50.0
+        self.state["cash"] = 47.0
+        self.broker.cash = 47.0
+        self.state["locked"] = True
+        with patch.object(bot, "date", FixedDate):
+            self.assertTrue(self.broker._risk_locked())
+        self.assertEqual(self.state["day"], "2026-12-04")
+        self.assertTrue(self.state["locked"])
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
