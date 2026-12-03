@@ -366,7 +366,7 @@ else:
     st.write("No closed paper trades yet.")
 
 # --------------------------------------------------
-# V5 PROFITABILITY TESTING
+# V6 PROFITABILITY TESTING
 # --------------------------------------------------
 
 st.subheader("V6 historical profitability testing")
@@ -555,7 +555,7 @@ if st.button("Run V6 5-year profitability test"):
         )
 
 # --------------------------------------------------
-# V5 RISK SETTINGS
+# V6 RISK SETTINGS
 # --------------------------------------------------
 
 with st.expander("V6 strategy and risk settings"):
