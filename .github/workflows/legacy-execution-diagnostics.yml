@@ -6,6 +6,7 @@ on:
     paths:
       - "tests/test_legacy_execution_diagnostics.py"
       - "bot.py"
+      - "app.py"
       - ".github/workflows/legacy-execution-diagnostics.yml"
 permissions:
   contents: read
