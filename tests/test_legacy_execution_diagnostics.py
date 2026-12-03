@@ -114,7 +114,8 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         # is assumed within the day-2 OHLC candle.
         x = frame([
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
-            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.,
+             "ema_fast": 95., "ema_slow": 90., "ema_trend": 80.},
             {"Open": 120., "High": 140., "Low": 95., "Close": 130.},
             {"Open": 115., "High": 120., "Low": 105., "Close": 110.},
         ])
