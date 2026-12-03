@@ -4,13 +4,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import bot
+from research.revisioned_json_store import ConcurrentStateUpdate, RevisionedJsonStore
 
 
 class LegacyStateEnvelopeCompatibilityTests(unittest.TestCase):
@@ -65,6 +65,32 @@ class LegacyStateEnvelopeCompatibilityTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "revisioned paper account"):
                     bot.save_state({"cash": 1.0})
             self.assertEqual(path.read_bytes(), original)
+
+    def test_legacy_writer_and_revisioned_writer_cannot_clobber_each_other(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paper_state.json"
+            path.write_text('{"cash": 50.0}', encoding="utf-8")
+            store = RevisionedJsonStore(path)
+            _, legacy_revision = store.read()
+
+            # If the old writer wins first, the revisioned writer must see a
+            # changed legacy hash and reject its stale compare-and-swap.
+            with patch.object(bot, "STATE_FILE", path):
+                bot.save_state({"cash": 49.0})
+            with self.assertRaises(ConcurrentStateUpdate):
+                store.compare_and_swap(legacy_revision, {"cash": 48.0})
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["cash"], 49.0)
+
+            # If the revisioned writer wins first, the old writer must refuse
+            # to strip the envelope or replace the newer account state.
+            _, current_revision = store.read()
+            store.compare_and_swap(current_revision, {"cash": 47.0})
+            committed = path.read_bytes()
+            with patch.object(bot, "STATE_FILE", path):
+                with self.assertRaisesRegex(RuntimeError, "revisioned paper account"):
+                    bot.save_state({"cash": 1.0})
+            self.assertEqual(path.read_bytes(), committed)
+            self.assertEqual(store.read()[0]["cash"], 47.0)
 
     def test_load_state_keeps_legacy_plain_json_compatibility(self):
         with tempfile.TemporaryDirectory() as directory:
