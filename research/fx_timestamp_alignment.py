@@ -21,10 +21,11 @@ def align_fx_observations(asset_times, observations, max_age="2D"):
     if not isinstance(observations, pd.DataFrame) or not {"timestamp", "rate"} <= set(observations):
         raise ValueError("FX observations require timestamp and rate columns.")
     fx = observations[["timestamp", "rate"]].copy()
-    fx["timestamp"] = pd.to_datetime(fx["timestamp"], errors="raise")
-    if fx["timestamp"].dt.tz is None or fx["timestamp"].isna().any():
+    parsed_times = [pd.Timestamp(value) for value in fx["timestamp"]]
+    if any(pd.isna(value) or value.tzinfo is None for value in parsed_times):
         raise ValueError("FX timestamps must be valid and timezone-aware.")
-    fx["timestamp"] = fx["timestamp"].dt.tz_convert("UTC")
+    # utc=True is required for mixed fixed offsets (e.g. GMT and BST) in one series.
+    fx["timestamp"] = pd.to_datetime(parsed_times, utc=True, errors="raise")
     if fx["timestamp"].duplicated().any():
         raise ValueError("Duplicate FX observation timestamps.")
     fx["rate"] = pd.to_numeric(fx["rate"], errors="coerce")
