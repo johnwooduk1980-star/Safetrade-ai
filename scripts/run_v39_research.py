@@ -160,11 +160,10 @@ def main():
             cost_rows.append({"cost_per_side_pct":fee*100,"folds":folds})
         leave_one_out.append({"excluded_asset":removed,"remaining_assets":reduced,"cost_scenarios":cost_rows})
     ASSETS=original_assets
-    rule=("Daily volatility-squeeze breakout. Require 20-day Bollinger bandwidth to be in its "
-          "trailing 252-session bottom quintile, then enter on a close above the prior 20-session "
-          "high while above the 200-day SMA. Exit below the prior 10-session low or below the "
-          "200-day SMA. Close signals apply to the next open-to-open interval. Equal-weight active "
-          "assets, cap total exposure at 80%, otherwise hold cash.")
+    rule=("MACD trend following: enter when the 12-day EMA minus 26-day EMA is above its "
+          "9-day EMA signal line while price is above its 200-day SMA; exit when MACD falls "
+          "below its signal line or price falls below its 200-day SMA. Signals apply to the next "
+          "open-to-open interval. Equal-weight active assets, cap total exposure at 80%, otherwise hold cash.")
     limitations=[
       "Six instruments and one Yahoo Finance ten-year request; common history may be shorter; five chronological folds are exploratory.",
       "Squeeze thresholds and lookbacks are fixed rules, not evidence of universal market edge.",
@@ -183,7 +182,7 @@ def main():
             "max_exposure_pct":80,"costs_per_side_pct":[x*100 for x in COSTS],
             "results":scenarios,"single_asset_diagnostics":asset_diagnostics,"leave_one_out_diagnostics":leave_one_out,"limitations":limitations}
     (OUT/"v39-report.json").write_text(json.dumps(report,indent=2))
-    lines=["# SAFETRADE V39 — Benchmark entry-cost audit volatility-squeeze breakout","",f"Generated UTC: {report['generated_utc']}","","Universe: "+", ".join(ASSETS),"",rule,"",
+    lines=["# SAFETRADE V39 — MACD trend following","",f"Generated UTC: {report['generated_utc']}","","Universe: "+", ".join(ASSETS),"",rule,"",
     "| Cost/side | Fold | Dates | Strategy CAGR | Benchmark CAGR | Relative pp | Volatility | Max DD | Sharpe | Invested days | Mean exposure | Rebalances |",
     "|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for scenario in scenarios:
