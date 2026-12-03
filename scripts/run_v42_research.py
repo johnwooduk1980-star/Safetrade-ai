@@ -209,3 +209,5 @@ def main():
 if __name__=="__main__": main()
 
 # Trigger V42 expanded-universe validation.
+
+# Trigger V42 exposure-matched benchmark validation.
