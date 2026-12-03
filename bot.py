@@ -9,6 +9,8 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
+from research.revisioned_json_store import _exclusive_file_lock
+
 STATE_FILE = Path(__file__).with_name("paper_state.json")
 DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
 CONFIG = {
@@ -63,41 +65,42 @@ def load_state():
 
 
 def save_state(state):
-    """Persist a valid paper-state object atomically."""
+    """Persist a valid legacy paper-state object without clobbering envelopes."""
     if not isinstance(state, dict):
         raise ValueError("Paper state must be a dictionary.")
     destination = Path(STATE_FILE)
-    # The dashboard's revisioned envelope must never be overwritten by this
-    # legacy unversioned writer. Refuse it rather than silently discarding the
-    # revision and concurrency protection.
-    if destination.exists():
-        existing = json.loads(destination.read_text(encoding="utf-8"))
-        if isinstance(existing, dict) and (
-            "_store_revision" in existing or "_store_state" in existing
-        ):
-            raise RuntimeError(
-                "Refusing legacy save_state write to a revisioned paper account; "
-                "use the revisioned session adapter."
-            )
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=str(destination.parent),
-            prefix=f".{destination.name}.", suffix=".tmp", delete=False
-        ) as handle:
-            temporary_path = Path(handle.name)
-            json.dump(state, handle, indent=2, allow_nan=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_path, destination)
+    lock_path = destination.with_name(destination.name + ".lock")
+    # Use the same OS lock as RevisionedJsonStore so the envelope check and
+    # legacy write cannot race a dashboard compare-and-swap operation.
+    with _exclusive_file_lock(lock_path):
+        if destination.exists():
+            existing = json.loads(destination.read_text(encoding="utf-8"))
+            if isinstance(existing, dict) and (
+                "_store_revision" in existing or "_store_state" in existing
+            ):
+                raise RuntimeError(
+                    "Refusing legacy save_state write to a revisioned paper account; "
+                    "use the revisioned session adapter."
+                )
         temporary_path = None
-    finally:
-        if temporary_path is not None:
-            try:
-                temporary_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=str(destination.parent),
+                prefix=f".{destination.name}.", suffix=".tmp", delete=False
+            ) as handle:
+                temporary_path = Path(handle.name)
+                json.dump(state, handle, indent=2, allow_nan=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_path, destination)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                try:
+                    temporary_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 def _normalise_columns(df):
