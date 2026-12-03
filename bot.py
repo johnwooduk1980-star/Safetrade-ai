@@ -81,9 +81,10 @@ def price_in_gbp(ticker, quote_price):
     except Exception:
         currency = None
     if not currency:
-        if ticker.upper().endswith(".L"):
-            currency = "GBP"
-        elif ticker.upper() in {"MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA"}:
+        # Do not infer LSE quote currency from the .L suffix: many LSE
+        # instruments are quoted in GBp, and treating pence as pounds creates
+        # a 100x valuation error. Fail closed when metadata is unavailable.
+        if ticker.upper() in {"MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA"}:
             currency = "USD"
         else:
             raise ValueError(f"Could not determine quote currency for {ticker}.")
@@ -107,8 +108,16 @@ def price_in_gbp(ticker, quote_price):
     if fx.empty:
         raise ValueError(f"Could not retrieve {currency}/GBP exchange rate.")
     fx = _normalise_columns(fx)
-    rate = float(fx["Close"].dropna().iloc[-1])
-    if rate <= 0:
+    valid_fx = fx["Close"].dropna()
+    if valid_fx.empty:
+        raise ValueError("Foreign-exchange history contains no valid closing rate.")
+    last_timestamp = pd.Timestamp(valid_fx.index[-1])
+    now = pd.Timestamp.now(tz=last_timestamp.tz) if last_timestamp.tz is not None else pd.Timestamp.now().tz_localize(None)
+    age_seconds = (now - last_timestamp).total_seconds()
+    if age_seconds < 0 or age_seconds > 7 * 24 * 60 * 60:
+        raise ValueError("Foreign-exchange rate is stale or future-dated.")
+    rate = float(valid_fx.iloc[-1])
+    if not pd.notna(rate) or not __import__("math").isfinite(rate) or rate <= 0:
         raise ValueError("Invalid foreign-exchange rate.")
     return price * rate
 
