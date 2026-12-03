@@ -100,5 +100,5 @@ def main():
    s,b=f["strategy"],f["benchmark_60_40"]
    lines.append(f"| {z['cost_per_side_pct']:.2f}% | {f['fold']} | {f['start']} to {f['end']} | {s['cagr_pct']:.3f}% | {b['cagr_pct']:.3f}% | {f['cagr_relative_pp']:+.3f} | {s['annual_volatility_pct']:.3f}% | {s['max_drawdown_pct']:.3f}% | {s['sharpe_rf0']:.3f} | {f['invested_days_pct']:.1f}% | {f['mean_exposure_pct']:.1f}% | {f['rebalance_events']} |")
  lines+=["","## Limitations"]+[f"- {x}" for x in report["limitations"]]
- (OUT/"v20-report.md").write_text("\n".join(lines)+"\n"); print("\n".join(lines))
+ (OUT/"v21-report.md").write_text("\n".join(lines)+"\n"); print("\n".join(lines))
 if __name__=="__main__": main()
