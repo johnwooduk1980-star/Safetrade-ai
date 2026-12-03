@@ -17,24 +17,29 @@ def align_fx_observations(asset_times, observations, max_age="2D"):
     assets = pd.DatetimeIndex(asset_times)
     if assets.tz is None or assets.hasnans:
         raise ValueError("Asset timestamps must be valid and timezone-aware.")
+    assets = assets.tz_convert("UTC")
     if not isinstance(observations, pd.DataFrame) or not {"timestamp", "rate"} <= set(observations):
         raise ValueError("FX observations require timestamp and rate columns.")
     fx = observations[["timestamp", "rate"]].copy()
     fx["timestamp"] = pd.to_datetime(fx["timestamp"], errors="raise")
     if fx["timestamp"].dt.tz is None or fx["timestamp"].isna().any():
         raise ValueError("FX timestamps must be valid and timezone-aware.")
+    fx["timestamp"] = fx["timestamp"].dt.tz_convert("UTC")
     if fx["timestamp"].duplicated().any():
         raise ValueError("Duplicate FX observation timestamps.")
     fx["rate"] = pd.to_numeric(fx["rate"], errors="coerce")
     if not np.isfinite(fx["rate"].to_numpy(dtype=float)).all() or (fx["rate"] <= 0).any():
         raise ValueError("FX rates must be finite and positive.")
     fx = fx.sort_values("timestamp")
-    left = pd.DataFrame({"asset_time": assets}).sort_values("asset_time")
+    left = pd.DataFrame({
+        "asset_time": assets,
+        "_input_order": np.arange(len(assets)),
+    }).sort_values("asset_time", kind="stable")
     aligned = pd.merge_asof(
         left, fx, left_on="asset_time", right_on="timestamp",
         direction="backward", tolerance=pd.Timedelta(max_age),
         allow_exact_matches=True,
-    )
+    ).sort_values("_input_order", kind="stable").drop(columns="_input_order").reset_index(drop=True)
     if aligned["rate"].isna().any():
         raise ValueError("No sufficiently recent FX observation at asset timestamp.")
     if (aligned["timestamp"] > aligned["asset_time"]).any():
