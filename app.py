@@ -237,23 +237,31 @@ if st.button(
 
                 if last_gbp <= float(held["stop"]):
 
-                    broker.sell(
+                    sold = broker.sell(
                         ticker,
                         last_gbp,
                         "Trailing/initial stop reached",
                     )
 
-                    action = "Paper sell — stop reached"
+                    action = (
+                        "Paper sell — stop reached"
+                        if sold
+                        else "Paper sell rejected — position unchanged"
+                    )
 
                 elif signal["signal"] == "SELL":
 
-                    broker.sell(
+                    sold = broker.sell(
                         ticker,
                         last_gbp,
                         signal["reason"],
                     )
 
-                    action = "Paper sell — strategy exit"
+                    action = (
+                        "Paper sell — strategy exit"
+                        if sold
+                        else "Paper sell rejected — position unchanged"
+                    )
 
                 else:
 
