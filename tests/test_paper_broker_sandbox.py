@@ -125,6 +125,45 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertAlmostEqual(self.broker.cash,cash,places=8)
                 self.assertEqual(self.state["trades"],[])
 
+    def test_invalid_sell_fee_config_preserves_ledger(self):
+        for fee in [-0.01, 1.0, float("nan"), float("inf")]:
+            with self.subTest(fee=fee):
+                bot.CONFIG["cost_per_side"] = 0.001
+                self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
+                original=dict(self.state["positions"]["VUSA.L"])
+                cash=self.broker.cash
+                bot.CONFIG["cost_per_side"] = fee
+                self.assertFalse(self.broker.sell("VUSA.L",11.0,"invalid fee"))
+                self.assertEqual(self.state["positions"]["VUSA.L"],original)
+                self.assertAlmostEqual(self.broker.cash,cash,places=8)
+                self.assertEqual(self.state["trades"],[])
+                self.state["positions"].clear()
+                self.broker.cash=50.0
+                self.state["cash"]=50.0
+                bot.CONFIG["cost_per_side"]=0.001
+
+    def test_malformed_position_fields_preserve_ledger(self):
+        malformed = [
+            {"entry":10.0,"cost":10.0},
+            {"quantity":0.0,"entry":10.0,"cost":10.0},
+            {"quantity":-1.0,"entry":10.0,"cost":10.0},
+            {"quantity":float("nan"),"entry":10.0,"cost":10.0},
+            {"quantity":1.0,"entry":float("inf"),"cost":10.0},
+            {"quantity":1.0,"entry":10.0,"cost":-1.0},
+        ]
+        for position in malformed:
+            with self.subTest(position=position):
+                self.state["positions"].clear()
+                self.state["positions"]["VUSA.L"] = position
+                self.broker.positions = self.state["positions"]
+                self.broker.cash=40.0
+                self.state["cash"]=40.0
+                before=dict(position)
+                self.assertFalse(self.broker.sell("VUSA.L",11.0,"malformed position"))
+                self.assertEqual(self.state["positions"]["VUSA.L"],before)
+                self.assertAlmostEqual(self.broker.cash,40.0,places=8)
+                self.assertEqual(self.state["trades"],[])
+
     def test_boolean_sell_price_is_rejected_without_mutation(self):
         self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
         original=dict(self.state["positions"]["VUSA.L"])
