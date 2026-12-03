@@ -76,5 +76,53 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"Equity unavailable"):
                 self.broker.equity()
 
+
+    def test_buy_rejects_nonpositive_and_nonfinite_prices_and_stops(self):
+        for price,stop in [(0.0,0.10),(-1.0,0.10),(float("nan"),0.10),
+                           (float("inf"),0.10),(10.0,0.0),(10.0,-0.1),
+                           (10.0,1.0),(10.0,float("nan"))]:
+            with self.subTest(price=price,stop=stop):
+                self.assertFalse(self.broker.buy("VUSA.L",price,stop))
+                self.assertEqual(self.state["positions"],{})
+                self.assertAlmostEqual(self.broker.cash,50.0,places=8)
+
+    def test_insufficient_cash_blocks_entry_without_ledger_change(self):
+        self.state["cash"]=0.01
+        self.broker.cash=0.01
+        self.assertFalse(self.broker.buy("VUSA.L",10.0,0.10))
+        self.assertEqual(self.state["positions"],{})
+        self.assertAlmostEqual(self.broker.cash,0.01,places=8)
+
+    def test_duplicate_buy_is_rejected_without_changing_position(self):
+        self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
+        original=dict(self.state["positions"]["VUSA.L"])
+        cash=self.broker.cash
+        self.assertFalse(self.broker.buy("VUSA.L",10.5,0.10))
+        self.assertEqual(self.state["positions"]["VUSA.L"],original)
+        self.assertAlmostEqual(self.broker.cash,cash,places=8)
+
+    def test_repeated_sell_does_not_change_cash_twice(self):
+        self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
+        self.assertTrue(self.broker.sell("VUSA.L",11.0,"first exit"))
+        cash=self.broker.cash
+        self.assertFalse(self.broker.sell("VUSA.L",12.0,"duplicate exit"))
+        self.assertAlmostEqual(self.broker.cash,cash,places=8)
+        self.assertEqual(len(self.state["trades"]),1)
+
+    def test_invalid_sell_price_is_rejected_without_mutating_position(self):
+        for price in [0.0,-1.0,float("nan"),float("inf")]:
+            with self.subTest(price=price):
+                self.state["cash"]=50.0
+                self.broker.cash=50.0
+                self.state["positions"]={}
+                self.state["trades"]=[]
+                self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
+                original=dict(self.state["positions"]["VUSA.L"])
+                cash=self.broker.cash
+                self.assertFalse(self.broker.sell("VUSA.L",price,"invalid price"))
+                self.assertEqual(self.state["positions"]["VUSA.L"],original)
+                self.assertAlmostEqual(self.broker.cash,cash,places=8)
+                self.assertEqual(self.state["trades"],[])
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
