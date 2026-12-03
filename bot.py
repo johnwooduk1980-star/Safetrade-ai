@@ -85,7 +85,16 @@ def _completed_daily_candles(df, ticker, now=None):
     """Keep completed exchange sessions and reject history over one session stale."""
     import exchange_calendars as xcals
 
-    calendar_name = "XLON" if ticker.upper().endswith(".L") else "XNYS"
+    symbol = str(ticker).upper()
+    if symbol.endswith(".L"):
+        calendar_name = "XLON"
+    elif symbol in {"MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA",
+                    "SPY", "QQQ", "GLD", "TLT"}:
+        calendar_name = "XNYS"
+    else:
+        raise ValueError(
+            f"No verified exchange-calendar mapping for {ticker}; refusing to assume XNYS."
+        )
     calendar = xcals.get_calendar(calendar_name)
     now_utc = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
     if now_utc.tzinfo is None:
