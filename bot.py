@@ -179,6 +179,26 @@ def make_signal(df):
     }
 
 
+def _risk_sized_quantity(equity, cash, entry_price, stop_distance, fee):
+    """Shared fee-aware sizing for paper execution and historical simulation."""
+    values = (equity, cash, entry_price, stop_distance, fee)
+    if not all(__import__("math").isfinite(float(v)) for v in values):
+        return 0.0
+    if equity <= 0 or cash <= 0 or entry_price <= 0 or stop_distance <= 0 or fee < 0 or fee >= 1:
+        return 0.0
+    stop_price = entry_price - stop_distance
+    if stop_price <= 0:
+        return 0.0
+    risk_budget = equity * CONFIG["risk_per_trade"]
+    per_share_risk = stop_distance + entry_price * fee + stop_price * fee
+    if per_share_risk <= 0:
+        return 0.0
+    qty_risk = risk_budget / per_share_risk
+    qty_cap = (equity * CONFIG["max_position_fraction"]) / entry_price
+    qty_cash = cash / (entry_price * (1 + fee))
+    return max(0.0, min(qty_risk, qty_cap, qty_cash))
+
+
 class PaperBroker:
     def __init__(self, state):
         self.state = state
@@ -226,20 +246,9 @@ class PaperBroker:
                 or price_gbp <= 0 or stop_pct <= 0 or stop_pct >= 1):
             return False
         equity = self.equity()
-        risk_budget = equity * CONFIG["risk_per_trade"]
         stop_distance = price_gbp * stop_pct
-        stop_price = price_gbp - stop_distance
         fee = float(CONFIG["cost_per_side"])
-        if stop_distance <= 0 or stop_price <= 0 or fee < 0 or fee >= 1:
-            return False
-        # Budget for the planned price loss plus estimated entry and stop-exit fees.
-        risk_per_share_including_fees = (
-            stop_distance + price_gbp * fee + stop_price * fee
-        )
-        qty_risk = risk_budget / risk_per_share_including_fees
-        qty_cap = (equity * CONFIG["max_position_fraction"]) / price_gbp
-        qty_cash = self.cash / (price_gbp * (1 + CONFIG["cost_per_side"]))
-        quantity = min(qty_risk, qty_cap, qty_cash)
+        quantity = _risk_sized_quantity(equity, self.cash, price_gbp, stop_distance, fee)
         if quantity <= 0:
             return False
         gross = quantity * price_gbp
@@ -328,11 +337,9 @@ def _simulate_backtest(x):
             stop_distance = CONFIG["initial_atr_multiple"] * float(previous["atr"])
             if stop_distance > 0 and fill > 0:
                 equity_before = cash
-                risk_budget = equity_before * CONFIG["risk_per_trade"]
-                qty_risk = risk_budget / stop_distance
-                qty_cap = equity_before * CONFIG["max_position_fraction"] / fill
-                qty_cash = cash / (fill * (1 + fee))
-                quantity = min(qty_risk, qty_cap, qty_cash)
+                quantity = _risk_sized_quantity(
+                    equity_before, cash, fill, stop_distance, fee
+                )
                 if quantity > 0:
                     entry_cost = quantity * fill * (1 + fee)
                     cash -= entry_cost
