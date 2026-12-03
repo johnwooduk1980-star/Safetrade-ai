@@ -49,28 +49,24 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         bot.CONFIG.clear()
         bot.CONFIG.update(self.original)
 
-    def test_reproduces_entry_day_low_below_new_stop_is_not_checked(self):
-        # Day 0 close produces an entry signal. Day 1 opens at 100, trades to
-        # 80 (below the newly-created 90 stop), then closes at 100. Day 2
-        # opens at 110. Current simulator remains invested and exits at 110.
+    def test_entry_day_low_breaching_new_stop_exits_on_entry_day(self):
+        # Day 0 close produces an entry signal. Day 1 opens at 100, trades
+        # through the newly established 90 stop, and must exit at 90.
+        # The weakened day-1 signal prevents a fresh day-2 entry.
         x = frame([
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
-            {"Open": 100., "High": 101., "Low": 80., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 80., "Close": 100.,
+             "ema_fast": 80.},
             {"Open": 110., "High": 111., "Low": 109., "Close": 110.},
         ])
         curve, dd, trades = bot._simulate_backtest(x)
-        # This records the observed flaw: no stop trade on day 1; position
-        # survives to the later close-out. A corrected simulator should differ.
         self.assertEqual(len(trades), 1)
-        self.assertGreater(trades[0], 0.0)
-        self.assertGreater(float(curve.iloc[-1]), 10000.0)
+        self.assertLess(trades[0], 0.0)
+        self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + trades[0], places=6)
 
-    def test_reproduces_prior_close_exit_signal_loses_priority_to_intraday_stop(self):
-        # Existing position is entered at day 1 open. At day 1 close the
-        # strategy exit condition becomes true. Day 2 opens at 105 (above
-        # the 90 stop) but later trades below 90. The known-at-prior-close
-        # exit should execute at day 2 open; current code checks today's low
-        # first and records a stop fill at 90 instead.
+    def test_prior_close_exit_signal_executes_at_next_open_before_intraday_stop(self):
+        # Day 1 close confirms a strategy exit. Day 2 opens at 105, then
+        # trades below the old 90 stop. The known exit must fill at 105.
         x = frame([
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.,
@@ -78,10 +74,8 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
             {"Open": 105., "High": 106., "Low": 80., "Close": 100.},
         ])
         curve, dd, trades = bot._simulate_backtest(x)
-        # The observed trade loss is consistent with a 90 stop fill, not
-        # the 105 open exit. This test documents the sequencing issue.
         self.assertEqual(len(trades), 1)
-        self.assertLess(trades[0], 0.0)
+        self.assertGreater(trades[0], 0.0)
         self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + trades[0], places=6)
 
 
