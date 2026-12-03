@@ -160,6 +160,24 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
 
 
+    def test_gap_below_ratcheted_trailing_stop_fills_at_open_without_reentry(self):
+        # Day 2's high ratchets the stop from 90 to 110 after the bar.
+        # Day 3 opens at 95, below that stop, so the stop-market fill is 95.
+        # The position must not be reopened on the same session.
+        x = frame([
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.,
+             "ema_fast": 95., "ema_slow": 90., "ema_trend": 80.},
+            {"Open": 120., "High": 140., "Low": 115., "Close": 130.},
+            {"Open": 95., "High": 100., "Low": 90., "Close": 96.},
+        ])
+        curve, dd, trades = bot._simulate_backtest(x)
+        quantity = bot._risk_sized_quantity(10000.0, 10000.0, 100.0, 10.0, 0.0)
+        expected_pnl = quantity * 95.0 - quantity * 100.0
+        self.assertEqual(len(trades), 1)
+        self.assertAlmostEqual(trades[0], expected_pnl, places=8)
+        self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
+
     def test_intraday_stop_fills_at_stop_when_open_is_above_it(self):
         # The session opens above the 90 stop and trades through it. With
         # daily OHLC data, the conservative stop-market fill is the stop.
