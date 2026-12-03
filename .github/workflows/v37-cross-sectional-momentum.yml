@@ -1,0 +1,31 @@
+name: SAFETRADE AI V37 cross-sectional momentum
+on:
+  push:
+    branches: [v37-cross-sectional-momentum]
+    paths:
+      - "scripts/run_v37_research.py"
+      - ".github/workflows/v37-cross-sectional-momentum.yml"
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run V37 cross-sectional momentum
+        run: python scripts/run_v37_research.py
+      - name: Upload V37 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v37-report
+          path: test-results/v37-report.*
+          if-no-files-found: error
+          retention-days: 30
