@@ -1,4 +1,4 @@
-name: SAFETRADE V47 common-calendar and FX alignment audit
+name: SAFETRADE V47 common-calendar and FX alignment audit (import fix)
 on:
   push:
     branches: [v46-v24-independent-ledger-tests]
