@@ -68,6 +68,11 @@ class RevisionedJsonStore:
         document = json.loads(raw.decode("utf-8"))
         if not isinstance(document, dict):
             raise ValueError("Persisted state envelope must be a JSON object.")
+        # Backward compatibility: a pre-revision store was a plain JSON object.
+        # Revision zero is reserved for that legacy representation; its first
+        # successful compare-and-swap atomically upgrades it to the envelope.
+        if "_store_revision" not in document and "_store_state" not in document:
+            return document, 0
         revision = document.get("_store_revision")
         state = document.get("_store_state")
         if (
