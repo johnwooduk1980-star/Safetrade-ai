@@ -217,14 +217,25 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(self.state["locked"], before_locked)
                 bot.CONFIG["cost_per_side"] = 0.001
 
-    def test_buy_rejects_nonfinite_sizing_result_without_ledger_mutation(self):
-        bot.CONFIG["risk_per_trade"] = float("nan")
-        before_cash = self.broker.cash
-        before_positions = dict(self.state["positions"])
-        self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
-        self.assertEqual(self.state["positions"], before_positions)
-        self.assertEqual(self.broker.cash, before_cash)
-        self.assertEqual(self.state["cash"], before_cash)
+    def test_buy_rejects_invalid_risk_and_allocation_config_without_mutation(self):
+        for key, value in [
+            ("risk_per_trade", float("nan")),
+            ("risk_per_trade", float("inf")),
+            ("risk_per_trade", -0.01),
+            ("max_position_fraction", float("nan")),
+            ("max_position_fraction", float("inf")),
+            ("max_position_fraction", 0.0),
+        ]:
+            with self.subTest(key=key, value=value):
+                bot.CONFIG["risk_per_trade"] = 0.005
+                bot.CONFIG["max_position_fraction"] = 0.20
+                bot.CONFIG[key] = value
+                before_cash = self.broker.cash
+                before_positions = dict(self.state["positions"])
+                self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
+                self.assertEqual(self.state["positions"], before_positions)
+                self.assertEqual(self.broker.cash, before_cash)
+                self.assertEqual(self.state["cash"], before_cash)
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
