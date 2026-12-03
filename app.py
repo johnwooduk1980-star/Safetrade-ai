@@ -531,9 +531,8 @@ if st.button("Run V7 5-year profitability test"):
             )
 
         st.caption(
-            "Requirements: positive out-of-sample return, "
-            "positive training return with training profit factor above 1.00; "
-            "positive out-of-sample return, out-of-sample profit factor above 1.20, "
+            "Requirements: positive training return and training profit factor above 1.00; "
+            "positive out-of-sample return and out-of-sample profit factor above 1.20, "
             "at least 20 out-of-sample closed trades and maximum drawdown no worse than 5%. "
             "Historical performance cannot guarantee future profits."
         )
