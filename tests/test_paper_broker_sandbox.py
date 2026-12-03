@@ -218,7 +218,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 bot.CONFIG["cost_per_side"] = 0.001
 
     def test_buy_rejects_nonfinite_sizing_result_without_ledger_mutation(self):
-        bot.CONFIG["risk_per_trade"] = float("inf")
+        bot.CONFIG["risk_per_trade"] = float("nan")
         before_cash = self.broker.cash
         before_positions = dict(self.state["positions"])
         self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
