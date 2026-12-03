@@ -139,19 +139,24 @@ def main():
     (OUT / "v13-family-research.json").write_text(json.dumps(report, indent=2, default=str))
     lines = ["# SAFETRADE V13 — Strategy family screen", "", f"Generated UTC: {report['generated_utc']}", "",
              "Exploratory research only. No broker connection, no live orders, no paper-state writes.", "",
-             "| Ticker | Family | Cost/side | Mean return | Positive folds | Trades |", "|---|---|---:|---:|---:|---:|"]
+             "| Ticker | Family | Cost/side | Mean return | Mean buy/hold | Relative | Positive folds | Trades |", "|---|---|---:|---:|---:|---:|---:|---:|"]
     for item in results:
         if "error" in item:
             lines.append(f"| {item['ticker']} | — | — | ERROR | — | — |")
             continue
         for family, scenarios in item["families"].items():
             for scenario in scenarios:
-                lines.append(f"| {item['ticker']} | {family} | {scenario['cost_per_side_pct']:.2f}% | {scenario['mean_return_pct']:.3f}% | {scenario['positive_folds']}/3 | {scenario['total_trades']} |")
+                bh = sum(x["buy_hold_return_pct"] for x in scenario["folds"]) / len(scenario["folds"])
+                relative = scenario["mean_return_pct"] - bh
+                lines.append(f"| {item['ticker']} | {family} | {scenario['cost_per_side_pct']:.2f}% | {scenario['mean_return_pct']:.3f}% | {bh:.3f}% | {relative:+.3f}% | {scenario['positive_folds']}/3 | {scenario['total_trades']} |")
     lines += ["", "## Fixed strategy definitions"]
     lines += [f"- **{k}:** {v}" for k, v in report["families"].items()]
     lines += ["", "## Limitations"] + [f"- {x}" for x in report["limitations"]]
     (OUT / "v13-family-research.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
+    errors = [x for x in results if "error" in x]
+    if errors:
+        raise RuntimeError(f"V13 research incomplete; ticker errors: {errors}")
 
 
 if __name__ == "__main__":
