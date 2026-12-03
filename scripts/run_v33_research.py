@@ -207,3 +207,5 @@ def main():
     (OUT/"v32-report.md").write_text("\n".join(lines)+"\n")
     print("\n".join(lines))
 if __name__=="__main__": main()
+
+# Trigger isolated V33 benchmark accounting audit.
