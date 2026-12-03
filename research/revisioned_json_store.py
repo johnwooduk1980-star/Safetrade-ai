@@ -6,6 +6,7 @@ lock. A stale session is rejected rather than silently overwriting newer state.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -62,7 +63,7 @@ class RevisionedJsonStore:
         self.lock_path = self.path.with_name(self.path.name + ".lock")
 
     @staticmethod
-    def _decode(raw: bytes | None) -> tuple[dict[str, Any], int | None]:
+    def _decode(raw: bytes | None) -> tuple[dict[str, Any], int | str | None]:
         if raw is None:
             return {}, None
         document = json.loads(raw.decode("utf-8"))
@@ -72,7 +73,7 @@ class RevisionedJsonStore:
         # Revision zero is reserved for that legacy representation; its first
         # successful compare-and-swap atomically upgrades it to the envelope.
         if "_store_revision" not in document and "_store_state" not in document:
-            return document, 0
+            return document, "legacy:" + hashlib.sha256(raw).hexdigest()
         revision = document.get("_store_revision")
         state = document.get("_store_state")
         if (
@@ -84,13 +85,13 @@ class RevisionedJsonStore:
             raise ValueError("Persisted state envelope is malformed.")
         return state, revision
 
-    def read(self) -> tuple[dict[str, Any], int | None]:
+    def read(self) -> tuple[dict[str, Any], int | str | None]:
         with _exclusive_file_lock(self.lock_path):
             raw = self.path.read_bytes() if self.path.exists() else None
             return self._decode(raw)
 
     def compare_and_swap(
-        self, expected_revision: int | None, state: dict[str, Any]
+        self, expected_revision: int | str | None, state: dict[str, Any]
     ) -> int:
         if not isinstance(state, dict):
             raise ValueError("State must be a dictionary.")
@@ -104,7 +105,7 @@ class RevisionedJsonStore:
                     "Paper state changed since it was loaded; reload and "
                     "reconcile before retrying the update."
                 )
-            next_revision = 1 if actual_revision is None else actual_revision + 1
+            next_revision = 1 if not isinstance(actual_revision, int) else actual_revision + 1
             payload = json.dumps(
                 {"_store_revision": next_revision, "_store_state": state},
                 indent=2,
