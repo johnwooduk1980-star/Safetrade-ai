@@ -531,13 +531,16 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         observations = pd.DataFrame({
             "timestamp": [
                 pd.Timestamp("2026-03-30T15:00:00+01:00"),
-                pd.Timestamp("2026-03-30T10:00:00-04:00"),
+                pd.Timestamp("2026-03-30T09:30:00-04:00"),
             ],
             "rate": [1.32, 1.33],
         })
-        assets = pd.to_datetime(["2026-03-30T14:30:00+00:00"])
+        assets = pd.to_datetime([
+            "2026-03-30T14:30:00+00:00",
+            "2026-03-30T13:45:00+00:00",
+        ])
         result = align_fx_observations(assets, observations, max_age="1h")
-        self.assertEqual(result["rate"].tolist(), [1.33])
+        self.assertEqual(result["rate"].tolist(), [1.32, 1.33])
         self.assertEqual(str(result["timestamp"].dt.tz), "UTC")
 
     def test_fx_alignment_preserves_unsorted_asset_input_order(self):
