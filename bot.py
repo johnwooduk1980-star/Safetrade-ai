@@ -300,20 +300,52 @@ class PaperBroker:
         return total
 
     def _risk_locked(self):
+        # Validate every persisted/configured risk input before changing state.
+        import math
         today = str(date.today())
         equity = self.equity()
-        if self.state.get("day") != today:
-            self.state["day"] = today
-            self.state["day_start_equity"] = equity
-            self.state["locked"] = False
-        peak = max(float(self.state.get("peak_equity", equity)), equity)
+        if isinstance(equity, bool) or not math.isfinite(float(equity)) or float(equity) < 0:
+            raise ValueError("Risk check requires finite, non-negative account equity.")
+
+        try:
+            peak_raw = self.state.get("peak_equity", equity)
+            day_raw = self.state.get("day_start_equity", equity)
+            daily_limit_raw = CONFIG["daily_loss_limit"]
+            drawdown_limit_raw = CONFIG["max_drawdown"]
+            if any(isinstance(value, bool) for value in
+                   (peak_raw, day_raw, daily_limit_raw, drawdown_limit_raw)):
+                raise ValueError("Boolean risk values are invalid.")
+            peak_value = float(peak_raw)
+            day_value = float(day_raw)
+            daily_limit = float(daily_limit_raw)
+            drawdown_limit = float(drawdown_limit_raw)
+        except (TypeError, ValueError, OverflowError, KeyError) as exc:
+            raise ValueError("Invalid persisted or configured risk-check values.") from exc
+
+        if (not all(math.isfinite(value) for value in
+                    (peak_value, day_value, daily_limit, drawdown_limit))
+                or peak_value <= 0 or day_value <= 0
+                or not 0 <= daily_limit <= 1
+                or not 0 <= drawdown_limit <= 1):
+            raise ValueError("Risk-check values must be finite and within valid bounds.")
+        if not isinstance(self.state.get("locked", False), bool):
+            raise ValueError("Persisted risk-lock flag must be boolean.")
+
+        current_equity = float(equity)
+        new_day = self.state.get("day") != today
+        day_start = current_equity if new_day else day_value
+        peak = max(peak_value, current_equity)
+        daily_loss = (day_start - current_equity) / max(day_start, 1.0)
+        drawdown = (peak - current_equity) / max(peak, 1.0)
+        locked = False if new_day else self.state.get("locked", False)
+        if daily_loss >= daily_limit or drawdown >= drawdown_limit:
+            locked = True
+
+        self.state["day"] = today
+        self.state["day_start_equity"] = day_start
         self.state["peak_equity"] = peak
-        day_start = max(float(self.state.get("day_start_equity", equity)), 1.0)
-        daily_loss = (day_start - equity) / day_start
-        drawdown = (peak - equity) / max(peak, 1.0)
-        if daily_loss >= CONFIG["daily_loss_limit"] or drawdown >= CONFIG["max_drawdown"]:
-            self.state["locked"] = True
-        return bool(self.state.get("locked"))
+        self.state["locked"] = locked
+        return locked
 
     def buy(self, ticker, price_gbp, stop_pct):
         # Validate every caller-controlled value and fee before risk checks or
