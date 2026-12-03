@@ -87,14 +87,17 @@ def price_in_gbp(ticker, quote_price):
             currency = "USD"
         else:
             raise ValueError(f"Could not determine quote currency for {ticker}.")
-    currency = str(currency).upper()
+    raw_currency = str(currency).strip()
+    currency = raw_currency.upper()
     price = float(quote_price)
-    if price <= 0:
+    if not pd.notna(price) or not __import__("math").isfinite(price) or price <= 0:
         raise ValueError(f"Invalid price for {ticker}.")
+    # Yahoo Finance uses the mixed-case code GBp for pence and GBP for pounds.
+    # Preserve that distinction before normalising other currency codes.
+    if raw_currency == "GBp" or currency in {"GBX", "GBXP"}:
+        return price / 100.0
     if currency == "GBP":
         return price
-    if currency == "GBX":
-        return price / 100.0
     fx_tickers = {"USD": "USDGBP=X", "EUR": "EURGBP=X",
                   "CAD": "CADGBP=X", "AUD": "AUDGBP=X"}
     if currency not in fx_tickers:
@@ -183,14 +186,21 @@ class PaperBroker:
         self.positions = state["positions"]
 
     def equity(self):
+        """Return marked-to-market GBP equity; never disguise stale prices as live values."""
         total = self.cash
         for ticker, position in self.positions.items():
             try:
                 quote = float(load_prices(ticker)["Close"].iloc[-1])
                 current_gbp = price_in_gbp(ticker, quote)
-                total += float(position["quantity"]) * current_gbp
-            except Exception:
-                total += float(position.get("cost", 0.0))
+                quantity = float(position["quantity"])
+                if not __import__("math").isfinite(current_gbp) or current_gbp <= 0:
+                    raise ValueError("Invalid converted market price.")
+                total += quantity * current_gbp
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Equity unavailable: cannot value {ticker} using current market/FX data. "
+                    "Risk checks and new entries must be blocked until data is restored."
+                ) from exc
         return total
 
     def _risk_locked(self):
@@ -210,14 +220,23 @@ class PaperBroker:
         return bool(self.state.get("locked"))
 
     def buy(self, ticker, price_gbp, stop_pct):
-        if self._risk_locked() or ticker in self.positions or price_gbp <= 0:
+        if (self._risk_locked() or ticker in self.positions
+                or not __import__("math").isfinite(float(price_gbp))
+                or not __import__("math").isfinite(float(stop_pct))
+                or price_gbp <= 0 or stop_pct <= 0 or stop_pct >= 1):
             return False
         equity = self.equity()
         risk_budget = equity * CONFIG["risk_per_trade"]
         stop_distance = price_gbp * stop_pct
-        if stop_distance <= 0:
+        stop_price = price_gbp - stop_distance
+        fee = float(CONFIG["cost_per_side"])
+        if stop_distance <= 0 or stop_price <= 0 or fee < 0 or fee >= 1:
             return False
-        qty_risk = risk_budget / stop_distance
+        # Budget for the planned price loss plus estimated entry and stop-exit fees.
+        risk_per_share_including_fees = (
+            stop_distance + price_gbp * fee + stop_price * fee
+        )
+        qty_risk = risk_budget / risk_per_share_including_fees
         qty_cap = (equity * CONFIG["max_position_fraction"]) / price_gbp
         qty_cash = self.cash / (price_gbp * (1 + CONFIG["cost_per_side"]))
         quantity = min(qty_risk, qty_cap, qty_cash)
