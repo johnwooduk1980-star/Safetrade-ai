@@ -5,7 +5,9 @@ on:
     branches: [v46-v24-independent-ledger-tests]
     paths:
       - "research/revisioned_json_store.py"
+      - "research/streamlit_state_adapter.py"
       - "tests/test_revisioned_json_store.py"
+      - "tests/test_streamlit_state_adapter.py"
       - ".github/workflows/revisioned-state-store-tests.yml"
 permissions:
   contents: read
@@ -23,4 +25,6 @@ jobs:
         with:
           python-version: "3.11"
       - name: Run isolated state-store concurrency regressions
-        run: python tests/test_revisioned_json_store.py -v
+        run: |
+          python tests/test_revisioned_json_store.py -v
+          python tests/test_streamlit_state_adapter.py -v
