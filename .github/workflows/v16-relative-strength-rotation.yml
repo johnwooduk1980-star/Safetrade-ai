@@ -1,0 +1,33 @@
+name: SAFETRADE AI V16 relative-strength rotation research
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v16-relative-strength-rotation
+    paths:
+      - "scripts/run_v16_rotation_research.py"
+      - ".github/workflows/v16-relative-strength-rotation.yml"
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run fixed-rule relative-strength research
+        run: python scripts/run_v16_rotation_research.py
+      - name: Upload V16 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v16-rotation-report
+          path: test-results/v16-rotation-report.*
+          if-no-files-found: error
+          retention-days: 30
