@@ -7,6 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0,str(ROOT))
 import pandas as pd
+import numpy as np
 from bot import yf, _normalise_columns, _completed_daily_candles
 
 ASSETS=["VUSA.L","VWRL.L","MSFT","AAPL","SGLN.L","IGLT.L","SPY","QQQ","GLD","TLT"]
@@ -32,10 +33,12 @@ def main():
         d=d.dropna(subset=required).copy()
         for column in required:
             d[column]=pd.to_numeric(d[column],errors="coerce")
+        values=d[required].to_numpy(dtype=float)
         invalid=(
             (d["High"] < d[["Open","Close","Low"]].max(axis=1))
             | (d["Low"] > d[["Open","Close","High"]].min(axis=1))
-            | (~pd.DataFrame(d[required]).applymap(lambda value: pd.notna(value) and value > 0).all(axis=1))
+            | (~np.isfinite(values).all(axis=1))
+            | (values <= 0).any(axis=1)
         )
         ohlc_excluded[ticker]=int(invalid.sum())
         d=d.loc[~invalid].copy()
