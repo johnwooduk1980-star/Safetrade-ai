@@ -70,6 +70,23 @@ def load_prices(ticker, period="2y"):
     if missing:
         raise ValueError(f"Missing price columns for {ticker}: {', '.join(missing)}")
     df = df.dropna(subset=required).copy()
+    if df.empty:
+        raise ValueError("Price history contains no complete OHLC candles.")
+    for column in required:
+        df[column] = pd.to_numeric(df[column], errors="coerce")
+    values = df[required].to_numpy(dtype=float)
+    if not __import__("numpy").isfinite(values).all() or (values <= 0).any():
+        raise ValueError("Price history contains non-finite or non-positive OHLC values.")
+    invalid_ohlc = (
+        (df["High"] < df[["Open", "Close", "Low"]].max(axis=1))
+        | (df["Low"] > df[["Open", "Close", "High"]].min(axis=1))
+    )
+    if invalid_ohlc.any():
+        raise ValueError("Price history contains inconsistent OHLC candles.")
+    if df.index.has_duplicates:
+        raise ValueError("Price history contains duplicate candle timestamps.")
+    if not df.index.is_monotonic_increasing:
+        raise ValueError("Price history candle timestamps are not chronological.")
     if len(df) < CONFIG["trend_ema"] + 10:
         raise ValueError("At least 210 daily candles are required for the 200-day trend filter.")
     return df
