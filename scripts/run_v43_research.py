@@ -194,7 +194,7 @@ def main():
       "Ten instruments and one Yahoo Finance ten-year request; common history may be shorter; five chronological folds are exploratory.",
       "Squeeze thresholds and lookbacks are fixed rules, not evidence of universal market edge.",
       "USD assets converted to GBP using daily GBP/USD open and close rates; additional 0.10% per-side FX cost on USD turnover. No tax, slippage, market impact, cash interest or detailed dividend reconciliation.",
-      "Yahoo adjusted prices and open-to-open execution are simplifying assumptions.",
+      "Yahoo adjusted prices and open-to-open execution are simplifying assumptions. Daily GBP/USD bars are aligned by date; they are not timestamp-matched to each exchange's actual execution time, so FX conversion remains an approximation.",
       "The 80%-invested buy-and-hold benchmark matches the strategy's maximum exposure, but is not volatility-matched.",
       "Any promising result requires an untouched holdout and 8-12 weeks forward paper validation.",
       "Research only; production settings and paper balance are not modified."
@@ -209,7 +209,7 @@ def main():
             "results":scenarios,"single_asset_diagnostics":asset_diagnostics,"leave_one_out_diagnostics":leave_one_out,"limitations":limitations}
     (OUT/"v43-report.json").write_text(json.dumps(report,indent=2))
     lines=["# SAFETRADE V43 — GBP-converted ten-asset validation of frozen V24 breakout rules","",f"Generated UTC: {report['generated_utc']}","","Universe: "+", ".join(ASSETS),"",rule,"",
-    "| Cost/side | Fold | Dates | Strategy CAGR | Benchmark CAGR | Relative pp | Volatility | Max DD | Sharpe | Invested days | Mean exposure | Rebalances |",
+    "| Cost/side | Fold | Dates | Strategy CAGR | Benchmark CAGR | Relative pp | Strategy vol | Benchmark vol | Strategy max DD | Benchmark max DD | Strategy Sharpe | Benchmark Sharpe |",
     "|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for scenario in scenarios:
         for f in scenario["folds"]:
