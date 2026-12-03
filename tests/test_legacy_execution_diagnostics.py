@@ -1,8 +1,7 @@
-"""Read-only diagnostics for the legacy daily-bar simulator.
+"""Deterministic daily-bar execution regression tests.
 
-These tests deliberately assert the current observed behaviour so CI can preserve
-reproduction evidence. They do NOT endorse that behaviour as correct execution.
-No paper state, broker, or production settings are accessed.
+These tests exercise only the in-memory historical simulator. They do not access
+paper account state, broker connections, live orders, or production settings.
 """
 import sys
 import unittest
@@ -77,6 +76,35 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         self.assertEqual(len(trades), 1)
         self.assertGreater(trades[0], 0.0)
         self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + trades[0], places=6)
+
+
+    def test_gap_through_stop_fills_at_session_open(self):
+        # Entry at 100 establishes a 90 stop. The next session gaps to 85;
+        # a stop-market order cannot be filled at the unavailable 90 price.
+        x = frame([
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 85., "High": 87., "Low": 80., "Close": 84.},
+        ])
+        curve, dd, trades = bot._simulate_backtest(x)
+        self.assertEqual(len(trades), 1)
+        self.assertLess(trades[0], 0.0)
+        self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + trades[0], places=6)
+
+    def test_gap_stop_applies_entry_and_exit_fees(self):
+        # Confirm both sides of the round-trip fee are included in realised P&L.
+        bot.CONFIG["cost_per_side"] = 0.001
+        x = frame([
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 85., "High": 87., "Low": 80., "Close": 84.},
+        ])
+        curve, dd, trades = bot._simulate_backtest(x)
+        quantity = bot._risk_sized_quantity(10000.0, 10000.0, 100.0, 10.0, 0.001)
+        expected_pnl = quantity * 85.0 * (1 - 0.001) - quantity * 100.0 * (1 + 0.001)
+        self.assertEqual(len(trades), 1)
+        self.assertAlmostEqual(trades[0], expected_pnl, places=8)
+        self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
 
 
 if __name__ == "__main__":
