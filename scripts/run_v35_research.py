@@ -203,3 +203,5 @@ def main():
 if __name__=="__main__": main()
 
 # Trigger isolated V35 benchmark accounting audit.
+
+# Trigger isolated V35 dual moving-average test.
