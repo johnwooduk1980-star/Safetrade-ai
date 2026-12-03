@@ -39,7 +39,7 @@ def simulate(segment, entry_signal, exit_signal, fee, eval_start):
     cash, units, in_market = 10000.0, 0.0, False
     curve, trade_pnls = [], []
     entry_value = None
-    for i in range(1, len(segment)):
+    for i in range(eval_start, len(segment)):
         prev, row = segment.iloc[i - 1], segment.iloc[i]
         op, close = float(row["Open"]), float(row["Close"])
         if in_market and bool(exit_signal.loc[prev.name]):
@@ -75,8 +75,8 @@ def simulate(segment, entry_signal, exit_signal, fee, eval_start):
     }
 
 
-def buy_hold(segment, fee):
-    entry = float(segment.iloc[1]["Open"])
+def buy_hold(segment, fee, eval_start):
+    entry = float(segment.iloc[eval_start]["Open"])
     final = float(segment.iloc[-1]["Close"])
     return ((final * (1 - fee)) / (entry * (1 + fee)) - 1) * 100
 
@@ -99,8 +99,8 @@ def main():
                         lo = start + k * fold_size
                         hi = len(data) if k == FOLDS - 1 else start + (k + 1) * fold_size
                         segment = data.iloc[lo - WARMUP:hi]
-                        res = simulate(segment, entries, exits, fee)
-                        res["buy_hold_return_pct"] = buy_hold(segment, fee)
+                        res = simulate(segment, entries, exits, fee, WARMUP)
+                        res["buy_hold_return_pct"] = buy_hold(segment, fee, WARMUP)
                         res["start"] = str(segment.index[WARMUP].date())
                         res["end"] = str(segment.index[-1].date())
                         folds.append(res)
