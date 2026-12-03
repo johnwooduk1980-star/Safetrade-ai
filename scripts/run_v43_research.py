@@ -239,3 +239,5 @@ if __name__=="__main__": main()
 # Re-run after adding FX cost to final liquidation.
 
 # Trigger V43 after fixing diagnostic subsets.
+
+# Regenerate corrected V43 report with aligned table headings and FX timing caveat.
