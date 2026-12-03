@@ -133,7 +133,7 @@ if (
     state["starting_cash"] = float(capital)
     state["cash"] = float(capital)
     broker.cash = float(capital)
-    save_state(state)
+    persist_state(state)
 
 # --------------------------------------------------
 # ACCOUNT OVERVIEW
