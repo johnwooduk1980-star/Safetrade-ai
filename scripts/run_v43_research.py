@@ -65,7 +65,8 @@ def simulate(p,start,end,fee):
         now=pd.Series(0.,index=ASSETS)
         if active: now.loc[active]=MAX_EXPOSURE/len(active)
         turnover=float((now-prev).abs().sum())
-        usd_turnover=float((now.loc[list(USD_ASSETS)]-prev.loc[list(USD_ASSETS)]).abs().sum())
+        usd_tickers=[t for t in ASSETS if t in USD_ASSETS]
+        usd_turnover=float((now.loc[usd_tickers]-prev.loc[usd_tickers]).abs().sum()) if usd_tickers else 0.0
         events+=int(turnover>1e-10)
         eq*=max(0.,1-turnover*fee-usd_turnover*FX_COST_PER_SIDE)
         eq*=1+float((now*(o.loc[nxt,ASSETS]/o.loc[d,ASSETS]-1)).sum())
@@ -73,7 +74,8 @@ def simulate(p,start,end,fee):
         invested+=int(now.sum()>0)
         exps.append(float(now.sum()))
         prev=now.copy()
-    final_usd_exposure=float(prev.loc[list(USD_ASSETS)].sum())
+    usd_tickers=[t for t in ASSETS if t in USD_ASSETS]
+    final_usd_exposure=float(prev.loc[usd_tickers].sum()) if usd_tickers else 0.0
     eq*=max(0.,1-float(prev.sum())*fee-final_usd_exposure*FX_COST_PER_SIDE)
     curve[-1]=eq
     return curve,{"invested_days_pct":round(100*invested/max(1,end-start-1),2),
@@ -85,7 +87,8 @@ def benchmark(p,start,end,fee):
     o=p.xs("Open",axis=1,level=1)
     dates=p.index[start:end]
     initial=10000.0
-    usd_weight=len(USD_ASSETS)/len(ASSETS)
+    usd_tickers=[t for t in ASSETS if t in USD_ASSETS]
+    usd_weight=len(usd_tickers)/len(ASSETS)
     entry_cost=fee*MAX_EXPOSURE+FX_COST_PER_SIDE*MAX_EXPOSURE*usd_weight
     invested_capital=initial*MAX_EXPOSURE*(1-entry_cost)
     cash=initial*(1-MAX_EXPOSURE)
@@ -94,7 +97,7 @@ def benchmark(p,start,end,fee):
     for i in range(start,end-1):
         values.append(cash+float((units*o.loc[p.index[i+1],ASSETS]).sum()))
     gross=float((units*o.loc[dates[-1],ASSETS]).sum())
-    usd_value=float((units.loc[list(USD_ASSETS)]*o.loc[dates[-1],list(USD_ASSETS)]).sum())
+    usd_value=float((units.loc[usd_tickers]*o.loc[dates[-1],usd_tickers]).sum()) if usd_tickers else 0.0
     values[-1]=cash+gross-fee*gross-FX_COST_PER_SIDE*usd_value
     return values
 
@@ -197,15 +200,15 @@ def main():
       "Research only; production settings and paper balance are not modified."
     ]
     report={"version":"V43","reporting_currency":"GBP","usd_assets":sorted(USD_ASSETS),"fx_conversion_cost_per_side_pct":FX_COST_PER_SIDE*100,"generated_utc":datetime.now(timezone.utc).isoformat(),
-            "universe":ASSETS,"rule":rule,
-            "benchmark":"Exposure-matched benchmark: 80% equal-weight buy-and-hold across the ten-asset universe and 20% cash, held from each fold start.",
+            "universe":original_assets,"rule":rule,
+            "benchmark":"Exposure-matched benchmark: 80% equal-weight buy-and-hold across the same universe and 20% cash, held from each fold start.",
             "execution":"Prior-close signals applied to next open-to-open interval; proportional turnover costs and final liquidation.",
             "bollinger_period":20,"bandwidth_lookback":252,"squeeze_quantile":.20,
             "entry_breakout_sessions":20,"exit_low_sessions":10,"trend_filter_sma_sessions":200,
             "max_exposure_pct":80,"costs_per_side_pct":[x*100 for x in COSTS],
             "results":scenarios,"single_asset_diagnostics":asset_diagnostics,"leave_one_out_diagnostics":leave_one_out,"limitations":limitations}
     (OUT/"v43-report.json").write_text(json.dumps(report,indent=2))
-    lines=["# SAFETRADE V42 — Ten-asset independent universe validation of frozen V24 breakout rules","",f"Generated UTC: {report['generated_utc']}","","Universe: "+", ".join(ASSETS),"",rule,"",
+    lines=["# SAFETRADE V43 — GBP-converted ten-asset validation of frozen V24 breakout rules","",f"Generated UTC: {report['generated_utc']}","","Universe: "+", ".join(ASSETS),"",rule,"",
     "| Cost/side | Fold | Dates | Strategy CAGR | Benchmark CAGR | Relative pp | Volatility | Max DD | Sharpe | Invested days | Mean exposure | Rebalances |",
     "|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for scenario in scenarios:
