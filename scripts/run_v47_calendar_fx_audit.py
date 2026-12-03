@@ -17,6 +17,7 @@ OUT.mkdir(exist_ok=True)
 
 def main():
     frames={}
+    source_rows={}
     ohlc_excluded={}
     for ticker in ASSETS:
         # This is an audit of native source calendars, so collect raw bars and
@@ -30,7 +31,8 @@ def main():
         required=["Open","High","Low","Close"]
         if any(column not in d.columns for column in required):
             raise ValueError(f"Missing OHLC columns for {ticker}.")
-        d=d.dropna(subset=required).copy()
+        source_rows[ticker]=len(d)
+        d=d.copy()
         for column in required:
             d[column]=pd.to_numeric(d[column],errors="coerce")
         values=d[required].to_numpy(dtype=float)
@@ -102,8 +104,10 @@ def main():
         "audit":"V47 common-calendar and FX alignment diagnostics",
         "generated_utc":datetime.now(timezone.utc).isoformat(),
         "method":"Download each symbol's adjusted daily OHLC independently; compare each native session index with the common intersection used by V45. Count FX dates that require forward-fill. No strategy simulation or state writes.",
+        "source_row_counts":source_rows,
         "asset_row_counts":counts,
         "invalid_ohlc_rows_excluded":ohlc_excluded,
+        "invalid_ohlc_row_pct":{t:round(100*ohlc_excluded[t]/max(1,source_rows[t]),3) for t in ASSETS},
         "union_calendar_rows":len(union),
         "common_intersection_rows":len(common),
         "union_first_date":str(union[0].date()),
