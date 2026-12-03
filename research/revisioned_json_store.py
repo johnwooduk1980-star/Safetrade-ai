@@ -63,34 +63,50 @@ class RevisionedJsonStore:
         self.lock_path = self.path.with_name(self.path.name + ".lock")
 
     @staticmethod
-    def _revision(raw: bytes | None) -> str | None:
-        return hashlib.sha256(raw).hexdigest() if raw is not None else None
+    def _decode(raw: bytes | None) -> tuple[dict[str, Any], int | None]:
+        if raw is None:
+            return {}, None
+        document = json.loads(raw.decode("utf-8"))
+        if not isinstance(document, dict):
+            raise ValueError("Persisted state envelope must be a JSON object.")
+        revision = document.get("_store_revision")
+        state = document.get("_store_state")
+        if (
+            isinstance(revision, bool)
+            or not isinstance(revision, int)
+            or revision < 1
+            or not isinstance(state, dict)
+        ):
+            raise ValueError("Persisted state envelope is malformed.")
+        return state, revision
 
-    def read(self) -> tuple[dict[str, Any], str | None]:
+    def read(self) -> tuple[dict[str, Any], int | None]:
         with _exclusive_file_lock(self.lock_path):
             raw = self.path.read_bytes() if self.path.exists() else None
-            state = json.loads(raw.decode("utf-8")) if raw is not None else {}
-            if not isinstance(state, dict):
-                raise ValueError("Persisted state must be a JSON object.")
-            return state, self._revision(raw)
+            return self._decode(raw)
 
     def compare_and_swap(
-        self, expected_revision: str | None, state: dict[str, Any]
-    ) -> str:
+        self, expected_revision: int | None, state: dict[str, Any]
+    ) -> int:
         if not isinstance(state, dict):
             raise ValueError("State must be a dictionary.")
         # Validate serialisation before acquiring the lock or touching disk.
-        payload = json.dumps(
-            state, indent=2, allow_nan=False, sort_keys=True
-        ).encode("utf-8")
+        json.dumps(state, allow_nan=False, sort_keys=True)
         with _exclusive_file_lock(self.lock_path):
             current = self.path.read_bytes() if self.path.exists() else None
-            actual_revision = self._revision(current)
+            _, actual_revision = self._decode(current)
             if actual_revision != expected_revision:
                 raise ConcurrentStateUpdate(
                     "Paper state changed since it was loaded; reload and "
                     "reconcile before retrying the update."
                 )
+            next_revision = 1 if actual_revision is None else actual_revision + 1
+            payload = json.dumps(
+                {"_store_revision": next_revision, "_store_state": state},
+                indent=2,
+                allow_nan=False,
+                sort_keys=True,
+            ).encode("utf-8")
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temporary_path: Path | None = None
             try:
@@ -110,4 +126,4 @@ class RevisionedJsonStore:
             finally:
                 if temporary_path is not None:
                     temporary_path.unlink(missing_ok=True)
-            return self._revision(payload)  # type: ignore[return-value]
+            return next_revision
