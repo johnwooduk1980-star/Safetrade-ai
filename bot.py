@@ -124,7 +124,7 @@ def _completed_daily_candles(df, ticker, now=None):
     if not calendar.is_session(pd.Timestamp(last_date)):
         raise ValueError(f"Latest daily candle for {ticker} is not an exchange session.")
     last_session = calendar.date_to_session(pd.Timestamp(last_date), direction="none")
-    age_sessions = calendar.sessions_distance(last_session, latest_completed)
+    age_sessions = max(0, len(calendar.sessions_in_range(last_session, latest_completed)) - 1)
     if age_sessions > 1:
         raise ValueError(
             f"Daily price history for {ticker} is stale by {age_sessions} completed sessions."
