@@ -15,8 +15,8 @@ from bot import (
     save_state,
 )
 
-st.set_page_config(page_title="SAFETRADE AI V4", page_icon="📈", layout="wide")
-st.title("📈 SAFETRADE AI — Version 4")
+st.set_page_config(page_title="SAFETRADE AI V5", page_icon="📈", layout="wide")
+st.title("📈 SAFETRADE AI — Version 5")
 st.caption("Daily swing-strategy research dashboard | V4 analytics | Paper trading only")
 st.warning(
     "DEMO MODE ONLY — this application cannot access Trading 212 or place real orders. "
