@@ -5,6 +5,7 @@ read or write paper_state.json or connect to a broker.
 """
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
@@ -26,7 +27,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.state={
             "starting_cash":50.0,"cash":50.0,"positions":{},"trades":[],
             "watchlist":["VUSA.L"],"day_start_equity":50.0,
-            "day":"2099-01-01","peak_equity":50.0,"locked":False,
+            "day":str(date.today()),"peak_equity":50.0,"locked":False,
         }
         self.broker=bot.PaperBroker(self.state)
 
@@ -55,7 +56,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
     def test_daily_loss_limit_blocks_new_entry(self):
         self.state["cash"]=49.4
         self.broker.cash=49.4
-        self.state["day"]="2099-01-01"
+        self.state["day"]=str(date.today())
         self.state["day_start_equity"]=50.0
         self.assertFalse(self.broker.buy("VUSA.L",10.0,0.10))
         self.assertTrue(self.state["locked"])
