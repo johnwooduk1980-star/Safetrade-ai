@@ -10,6 +10,7 @@ on:
       - "tests/test_revisioned_json_store.py"
       - "tests/test_streamlit_state_adapter.py"
       - "tests/test_dashboard_revision_integration.py"
+      - "tests/test_dashboard_startup.py"
       - ".github/workflows/revisioned-state-store-tests.yml"
 permissions:
   contents: read
@@ -26,9 +27,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install dashboard runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
       - name: Run isolated state-store concurrency regressions
         run: |
           python tests/test_revisioned_json_store.py -v
           python tests/test_streamlit_state_adapter.py -v
           python tests/test_dashboard_revision_integration.py -v
+          python tests/test_dashboard_startup.py -v
           python -m py_compile app.py
