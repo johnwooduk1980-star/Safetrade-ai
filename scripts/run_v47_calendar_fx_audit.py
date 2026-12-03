@@ -42,21 +42,27 @@ def main():
         nonpositive=(values <= 0).any(axis=1)
         high_inconsistent=d["High"] < d[["Open","Close","Low"]].max(axis=1)
         low_inconsistent=d["Low"] > d[["Open","Close","High"]].min(axis=1)
-        invalid=missing|nonfinite|nonpositive|high_inconsistent|low_inconsistent
-        ohlc_excluded[ticker]=int(invalid.sum())
-        bad=d.loc[invalid,required].head(5)
+        # The calendar comparison and the V45 strategy use Open/Close only.
+        # Flag High/Low inconsistencies, but do not silently drop an otherwise
+        # usable Open/Close session from this calendar-only audit.
+        oc=d[["Open","Close"]].to_numpy(dtype=float)
+        unusable_oc=(~np.isfinite(oc).all(axis=1))|(oc<=0).any(axis=1)|d[["Open","Close"]].isna().any(axis=1)
+        ohlc_excluded[ticker]=int(unusable_oc.sum())
+        bad=d.loc[missing|nonfinite|nonpositive|high_inconsistent|low_inconsistent,required].head(5)
         ohlc_quality_detail[ticker]={
             "missing_ohlc_rows":int(missing.sum()),
             "nonfinite_ohlc_rows":int(nonfinite.sum()),
             "nonpositive_ohlc_rows":int(nonpositive.sum()),
             "high_inconsistent_rows":int(high_inconsistent.sum()),
             "low_inconsistent_rows":int(low_inconsistent.sum()),
-            "sample_invalid_rows":[
+            "unusable_open_close_rows_excluded":int(unusable_oc.sum()),
+            "high_low_anomalies_flagged_not_excluded":int((high_inconsistent|low_inconsistent).sum()),
+            "sample_flagged_rows":[
                 {"date":str(index.date()),**{col:(float(row[col]) if pd.notna(row[col]) else None) for col in required}}
                 for index,row in bad.iterrows()
             ]
         }
-        d=d.loc[~invalid].copy()
+        d=d.loc[~unusable_oc].copy()
         if d.index.has_duplicates or not d.index.is_monotonic_increasing:
             raise ValueError(f"Duplicate or unsorted source timestamps for {ticker}.")
         d=_completed_daily_candles(d,ticker)
@@ -119,9 +125,9 @@ def main():
         "method":"Download each symbol's adjusted daily OHLC independently; compare each native session index with the common intersection used by V45. Count FX dates that require forward-fill. No strategy simulation or state writes.",
         "source_row_counts":source_rows,
         "asset_row_counts":counts,
-        "invalid_ohlc_rows_excluded":ohlc_excluded,
+        "unusable_open_close_rows_excluded":ohlc_excluded,
         "ohlc_quality_detail":ohlc_quality_detail,
-        "invalid_ohlc_row_pct":{t:round(100*ohlc_excluded[t]/max(1,source_rows[t]),3) for t in ASSETS},
+        "unusable_open_close_row_pct":{t:round(100*ohlc_excluded[t]/max(1,source_rows[t]),3) for t in ASSETS},
         "union_calendar_rows":len(union),
         "common_intersection_rows":len(common),
         "union_first_date":str(union[0].date()),
