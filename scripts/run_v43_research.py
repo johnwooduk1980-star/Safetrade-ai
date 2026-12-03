@@ -73,7 +73,8 @@ def simulate(p,start,end,fee):
         invested+=int(now.sum()>0)
         exps.append(float(now.sum()))
         prev=now.copy()
-    eq*=max(0.,1-float(prev.sum())*fee)
+    final_usd_exposure=float(prev.loc[list(USD_ASSETS)].sum())
+    eq*=max(0.,1-float(prev.sum())*fee-final_usd_exposure*FX_COST_PER_SIDE)
     curve[-1]=eq
     return curve,{"invested_days_pct":round(100*invested/max(1,end-start-1),2),
                   "mean_exposure_pct":round(100*sum(exps)/max(1,len(exps)),2),
