@@ -90,6 +90,7 @@ def benchmark(p,start,end,fee):
     return values
 
 def main():
+    global ASSETS
     frames={}; errors=[]
     for ticker in ASSETS:
         try:
@@ -119,7 +120,6 @@ def main():
         scenarios.append({"cost_per_side_pct":fee*100,"folds":rows})
     # Leave-one-asset-out and single-asset diagnostics: identify whether results
     # depend on one instrument or only work as a diversified basket.
-    global ASSETS
     original_assets=list(ASSETS)
     asset_diagnostics=[]
     for ticker in original_assets:
