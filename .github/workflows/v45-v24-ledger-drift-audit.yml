@@ -1,0 +1,34 @@
+name: SAFETRADE AI V45 ledger and robustness validation
+on:
+  push:
+    branches: [v45-v24-ledger-drift-audit]
+    paths:
+      - "scripts/run_v45_research.py"
+      - "tests/test_v45_ledger.py"
+      - ".github/workflows/v45-v24-ledger-drift-audit.yml"
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Synthetic ledger and timing tests
+        run: python -m unittest discover -s tests -p "test_v45_ledger.py" -v
+      - name: Run V45 GBP historical validation
+        run: python scripts/run_v45_research.py
+      - name: Upload V45 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v45-ledger-report
+          path: test-results/v45-report.*
+          if-no-files-found: warn
+          retention-days: 30
