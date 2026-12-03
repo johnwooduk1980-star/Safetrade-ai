@@ -1,0 +1,31 @@
+name: SAFETRADE AI V31 ten-year frozen-rules validation
+on:
+  push:
+    branches: [v31-ten-year-frozen-rules-validation]
+    paths:
+      - "scripts/run_v31_research.py"
+      - ".github/workflows/v31-ten-year-frozen-rules-validation.yml"
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run V31 ten-year frozen-rules research
+        run: python scripts/run_v31_research.py
+      - name: Upload V31 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v31-report
+          path: test-results/v31-report.*
+          if-no-files-found: error
+          retention-days: 30
