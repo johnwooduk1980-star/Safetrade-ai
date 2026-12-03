@@ -455,6 +455,65 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(bot.json.loads(target.read_text()), state)
                 self.assertEqual(list(Path(directory).iterdir()), [target])
 
+    def test_fx_timestamp_alignment_never_uses_future_observation(self):
+        import pandas as pd
+        from research.fx_timestamp_alignment import align_fx_observations
+        observations = pd.DataFrame({
+            "timestamp": pd.to_datetime([
+                "2026-12-01T15:00:00Z", "2026-12-01T17:00:00Z",
+            ]),
+            "rate": [1.30, 1.31],
+        })
+        result = align_fx_observations(
+            pd.to_datetime(["2026-12-01T16:00:00Z"]), observations
+        )
+        self.assertEqual(result.loc[0, "rate"], 1.30)
+        self.assertEqual(result.loc[0, "timestamp"], pd.Timestamp("2026-12-01T15:00:00Z"))
+
+    def test_fx_timestamp_alignment_accepts_exact_timestamp(self):
+        import pandas as pd
+        from research.fx_timestamp_alignment import align_fx_observations
+        observations = pd.DataFrame({
+            "timestamp": pd.to_datetime(["2026-12-01T15:00:00Z"]),
+            "rate": [1.30],
+        })
+        result = align_fx_observations(
+            pd.to_datetime(["2026-12-01T15:00:00Z"]), observations
+        )
+        self.assertEqual(result.loc[0, "rate"], 1.30)
+        self.assertEqual(result.loc[0, "age"], pd.Timedelta(0))
+
+    def test_fx_timestamp_alignment_rejects_stale_observation(self):
+        import pandas as pd
+        from research.fx_timestamp_alignment import align_fx_observations
+        observations = pd.DataFrame({
+            "timestamp": pd.to_datetime(["2026-12-01T15:00:00Z"]),
+            "rate": [1.30],
+        })
+        with self.assertRaisesRegex(ValueError, "sufficiently recent"):
+            align_fx_observations(
+                pd.to_datetime(["2026-12-05T15:00:00Z"]), observations,
+                max_age="2D",
+            )
+
+    def test_fx_timestamp_alignment_rejects_naive_asset_timestamps(self):
+        import pandas as pd
+        from research.fx_timestamp_alignment import align_fx_observations
+        observations = pd.DataFrame({
+            "timestamp": pd.to_datetime(["2026-12-01T15:00:00Z"]),
+            "rate": [1.30],
+        })
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            align_fx_observations(pd.to_datetime(["2026-12-01 15:00:00"]), observations)
+
+    def test_fx_timestamp_alignment_rejects_duplicate_observations(self):
+        import pandas as pd
+        from research.fx_timestamp_alignment import align_fx_observations
+        stamp = pd.Timestamp("2026-12-01T15:00:00Z")
+        observations = pd.DataFrame({"timestamp": [stamp, stamp], "rate": [1.30, 1.31]})
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            align_fx_observations(pd.DatetimeIndex([stamp]), observations)
+
     def test_save_state_replace_failure_preserves_previous_file_and_cleans_temp(self):
         import tempfile
         from pathlib import Path
