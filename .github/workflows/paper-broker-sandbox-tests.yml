@@ -6,6 +6,7 @@ on:
     paths:
       - "tests/test_paper_broker_sandbox.py"
       - "bot.py"
+      - "app.py"
       - ".github/workflows/paper-broker-sandbox-tests.yml"
 permissions:
   contents: read
