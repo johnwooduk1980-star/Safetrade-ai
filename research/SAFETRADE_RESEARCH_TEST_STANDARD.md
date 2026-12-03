@@ -31,3 +31,18 @@ Reject or mark inconclusive if:
 ## Current V45 scope and limits
 
 V45 introduces actual units, cash, mark-to-market drift, turnover calculated from actual trades, explicit entry/exit costs, and a benchmark whose entry costs are funded from cash. Synthetic unit tests are included. The historical run remains exploratory until CI passes and its report is independently audited. This standard does not cure survivorship bias, guarantee timestamp-matched FX execution, or establish profitability.
+
+## V45 result review — 3 December 2026
+
+The V45 timing-corrected, drift-aware cash-and-units ledger run completed successfully, and its four synthetic regression tests passed. The V46 independent regression suite adds exact expected open-to-open return and drift-turnover assertions plus invalid-price rejection.
+
+The frozen V24 strategy underperformed the 80%-invested equal-weight buy-and-hold benchmark in every chronological fold at every tested cost. V45 mean relative CAGR by trading cost per side was:
+- 0.10%: -5.4845 percentage points (0/5 folds beat benchmark)
+- 0.25%: -9.9194 pp (0/5)
+- 0.50%: -16.8904 pp (0/5)
+- 0.75%: -23.3673 pp (0/5)
+- 1.00%: -29.3832 pp (0/5)
+
+Decision: reject V24 as a candidate under this historical test. Do not tune parameters, change the universe, or start forward validation to try to reverse this result. The result is a rejection of this implementation on this test, not proof that all trading strategies are unprofitable.
+
+The V45 report records Yahoo Finance daily adjusted prices, date-aligned rather than timestamp-matched FX, no detailed dividend reconciliation, no tax/slippage/market-impact/cash-interest modelling, and a ten-instrument universe. These limitations prevent treating the report as execution-grade evidence. V45 success means the workflow and current synthetic checks passed; it does not mean the research engine has passed every research-standard gate.
