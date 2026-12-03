@@ -323,5 +323,32 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                     bot.PaperBroker(state)
                 self.assertEqual(state, before)
 
+
+    def test_lse_currency_metadata_missing_fails_closed(self):
+        with patch.object(bot.yf, "Ticker", return_value=type("T", (), {"fast_info": {}})()):
+            with self.assertRaisesRegex(ValueError, "Could not determine quote currency"):
+                bot.price_in_gbp("VUSA.L", 10000.0)
+
+    def test_gbp_pence_quote_is_converted_to_pounds(self):
+        with patch.object(bot.yf, "Ticker", return_value=type("T", (), {"fast_info": {"currency": "GBp"}})()):
+            self.assertAlmostEqual(bot.price_in_gbp("VUSA.L", 12345.0), 123.45, places=8)
+
+    def test_fx_rate_must_be_fresh_and_finite(self):
+        import pandas as pd
+        ticker = type("T", (), {"fast_info": {"currency": "USD"}})()
+        with patch.object(bot.yf, "Ticker", return_value=ticker):
+            stale = pd.DataFrame({"Close": [0.79]}, index=[pd.Timestamp.now().normalize() - pd.Timedelta(days=10)])
+            with patch.object(bot.yf, "download", return_value=stale):
+                with self.assertRaisesRegex(ValueError, "stale or future-dated"):
+                    bot.price_in_gbp("MSFT", 100.0)
+            fresh_nan = pd.DataFrame({"Close": [float("nan")]}, index=[pd.Timestamp.now().normalize()])
+            with patch.object(bot.yf, "download", return_value=fresh_nan):
+                with self.assertRaisesRegex(ValueError, "no valid closing rate"):
+                    bot.price_in_gbp("MSFT", 100.0)
+            fresh_inf = pd.DataFrame({"Close": [float("inf")]}, index=[pd.Timestamp.now().normalize()])
+            with patch.object(bot.yf, "download", return_value=fresh_inf):
+                with self.assertRaisesRegex(ValueError, "Invalid foreign-exchange rate"):
+                    bot.price_in_gbp("MSFT", 100.0)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
