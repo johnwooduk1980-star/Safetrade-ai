@@ -1,0 +1,31 @@
+name: SAFETRADE AI V38 short-term mean reversion
+on:
+  push:
+    branches: [v38-short-term-mean-reversion]
+    paths:
+      - "scripts/run_v38_research.py"
+      - ".github/workflows/v38-short-term-mean-reversion.yml"
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run V38 short-term mean reversion
+        run: python scripts/run_v38_research.py
+      - name: Upload V38 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v38-report
+          path: test-results/v38-report.*
+          if-no-files-found: error
+          retention-days: 30
