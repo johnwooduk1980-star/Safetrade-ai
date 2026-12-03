@@ -1,8 +1,8 @@
 """Research-only revisioned JSON state store.
 
-This module is deliberately not integrated into the Streamlit app or PaperBroker.
-It demonstrates cross-process compare-and-swap persistence with an OS advisory
-lock. A stale session is rejected rather than silently overwriting newer state.
+This research-only module provides cross-process compare-and-swap persistence
+with an OS advisory lock. A stale session is rejected rather than silently
+overwriting newer state.
 """
 from __future__ import annotations
 
@@ -27,11 +27,9 @@ def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
         if os.name == "nt":
             import msvcrt
 
-            lock_file.seek(0)
-            if lock_file.read(1) == b"":
-                lock_file.seek(0)
-                lock_file.write(b"0")
-                lock_file.flush()
+            # Lock byte zero directly. Do not read or initialise that byte:
+            # another process holding the byte-range lock may cause Windows
+            # to reject even a read of the locked byte with PermissionError.
             lock_file.seek(0)
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
             try:
