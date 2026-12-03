@@ -577,6 +577,17 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                     bot.CONFIG[key] = original_config
 
 
+    def test_completed_daily_candles_rejects_unmapped_exchange(self):
+        import pandas as pd
+        frame = pd.DataFrame(
+            {"Close": [100.0]},
+            index=pd.to_datetime(["2026-12-04"]),
+        )
+        with self.assertRaisesRegex(ValueError, "No verified exchange-calendar mapping"):
+            bot._completed_daily_candles(
+                frame, "UNKNOWN.X", now="2026-12-07T20:00:00Z"
+            )
+
     def test_completed_daily_candles_excludes_in_progress_london_bar(self):
         frame = bot.pd.DataFrame(
             {"Close": [100.0, 101.0]},
