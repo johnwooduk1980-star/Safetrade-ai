@@ -389,5 +389,33 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "duplicate|not chronological"):
                         bot.load_prices("VUSA.L")
 
+
+    def test_daily_loss_lock_resets_on_new_risk_date(self):
+        class FixedDate:
+            @staticmethod
+            def today():
+                return date(2026, 12, 4)
+        self.state["day"] = "2026-12-03"
+        self.state["locked"] = True
+        self.state["day_start_equity"] = 45.0
+        self.state["cash"] = 50.0
+        self.broker.cash = 50.0
+        with patch.object(bot, "date", FixedDate):
+            self.assertFalse(self.broker._risk_locked())
+        self.assertEqual(self.state["day"], "2026-12-04")
+        self.assertEqual(self.state["day_start_equity"], 50.0)
+        self.assertFalse(self.state["locked"])
+
+    def test_daily_loss_lock_does_not_reset_within_same_risk_date(self):
+        self.state["day"] = "2026-12-03"
+        self.state["locked"] = True
+        self.state["day_start_equity"] = 50.0
+        with patch.object(bot, "date", type("FixedDate", (), {
+            "today": staticmethod(lambda: date(2026, 12, 3))
+        })):
+            self.assertTrue(self.broker._risk_locked())
+        self.assertTrue(self.state["locked"])
+        self.assertEqual(self.state["day_start_equity"], 50.0)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
