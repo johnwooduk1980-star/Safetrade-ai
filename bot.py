@@ -305,14 +305,45 @@ class PaperBroker:
         return True
 
     def update_trailing_stop(self, ticker, current_price_gbp, atr_pct):
-        position = self.positions.get(ticker)
-        if not position or current_price_gbp <= 0 or atr_pct <= 0:
+        # Validate inputs and the complete position before changing either
+        # high-water or stop. Corrupt state must not be partially repaired.
+        if isinstance(current_price_gbp, bool) or isinstance(atr_pct, bool):
             return None
-        position["high_water"] = max(float(position.get("high_water", position["entry"])),
-                                     current_price_gbp)
-        candidate = position["high_water"] * (1 - CONFIG["trailing_atr_multiple"] * atr_pct)
-        position["stop"] = max(float(position["stop"]), candidate)
-        return float(position["stop"])
+        try:
+            current_price = float(current_price_gbp)
+            atr_fraction = float(atr_pct)
+            multiple = float(CONFIG["trailing_atr_multiple"])
+        except (TypeError, ValueError, OverflowError, KeyError):
+            return None
+        if (not all(__import__("math").isfinite(v)
+                    for v in (current_price, atr_fraction, multiple))
+                or current_price <= 0 or atr_fraction <= 0
+                or multiple <= 0 or multiple * atr_fraction >= 1
+                or not isinstance(self.positions, dict)):
+            return None
+        position = self.positions.get(ticker)
+        if not isinstance(position, dict):
+            return None
+        try:
+            entry = float(position["entry"])
+            old_high = float(position.get("high_water", entry))
+            old_stop = float(position["stop"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+        if (any(isinstance(position.get(k), bool) for k in ("entry", "high_water", "stop")
+                if k in position)
+                or not all(__import__("math").isfinite(v)
+                           for v in (entry, old_high, old_stop))
+                or entry <= 0 or old_high < entry or old_stop <= 0):
+            return None
+        new_high = max(old_high, current_price)
+        candidate = new_high * (1 - multiple * atr_fraction)
+        new_stop = max(old_stop, candidate)
+        if not all(__import__("math").isfinite(v) for v in (new_high, candidate, new_stop)):
+            return None
+        position["high_water"] = new_high
+        position["stop"] = new_stop
+        return new_stop
 
     def sell(self, ticker, price_gbp, reason):
         # Validate the exit quote before touching the ledger. An invalid quote
