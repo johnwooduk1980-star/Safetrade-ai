@@ -1,0 +1,24 @@
+name: SAFETRADE daily-bar position decision research tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "research/daily_bar_position.py"
+      - "research/daily_bar_execution.py"
+      - "research/scan_idempotency.py"
+      - "tests/test_daily_bar_position.py"
+      - ".github/workflows/daily-bar-position-tests.yml"
+permissions:
+  contents: read
+jobs:
+  position-decision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run position decision regression tests
+        run: python tests/test_daily_bar_position.py -v
