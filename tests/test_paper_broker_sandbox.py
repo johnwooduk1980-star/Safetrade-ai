@@ -1,5 +1,7 @@
 """Sandbox-only PaperBroker accounting and risk regression tests.
 
+CI trigger refreshed 2026-12-03; test logic unchanged.
+
 All tests use in-memory state. They never call load_state/save_state and never
 read or write paper_state.json or connect to a broker.
 """
