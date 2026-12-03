@@ -1,5 +1,6 @@
 name: SAFETRADE legacy execution diagnostics
 on:
+  workflow_dispatch:
   push:
     branches: [v46-v24-independent-ledger-tests]
     paths:
