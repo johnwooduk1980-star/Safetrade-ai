@@ -3,6 +3,7 @@ import multiprocessing
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -143,6 +144,26 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.path.write_text(__import__("json").dumps({"cash": 48.0}), encoding="utf-8")
         with self.assertRaises(ConcurrentStateUpdate):
             self.store.compare_and_swap(stale_revision, stale_state)
+
+    def test_replace_failure_preserves_committed_state_and_cleans_temp(self):
+        import json
+
+        first_revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        committed = self.path.read_bytes()
+        with patch(
+            "research.revisioned_json_store.os.replace",
+            side_effect=OSError("synthetic replace failure"),
+        ):
+            with self.assertRaisesRegex(OSError, "synthetic replace failure"):
+                self.store.compare_and_swap(first_revision, {"cash": 45.0})
+
+        self.assertEqual(self.path.read_bytes(), committed)
+        self.assertEqual(self.store.read(), ({"cash": 50.0}, first_revision))
+        self.assertEqual(
+            sorted(item.name for item in self.path.parent.iterdir()),
+            ["sandbox-state.json", "sandbox-state.json.lock"],
+        )
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["_store_state"]["cash"], 50.0)
 
     def test_malformed_revision_envelope_is_rejected(self):
         self.path.write_text('{"_store_revision": true, "_store_state": {}}', encoding="utf-8")
