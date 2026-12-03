@@ -273,17 +273,25 @@ class PaperBroker:
         return float(position["stop"])
 
     def sell(self, ticker, price_gbp, reason):
-        position = self.positions.pop(ticker, None)
+        # Validate the exit quote before touching the ledger. An invalid quote
+        # must never remove a position or create a cash/trade mutation.
+        try:
+            exit_price = float(price_gbp)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if not __import__("math").isfinite(exit_price) or exit_price <= 0:
+            return False
+        position = self.positions.get(ticker)
         if not position:
             return False
-        gross = float(position["quantity"]) * price_gbp
+        gross = float(position["quantity"]) * exit_price
         proceeds = gross * (1 - CONFIG["cost_per_side"])
         pnl = proceeds - float(position["cost"])
         self.cash += proceeds
         self.state.setdefault("trades", []).append({
             "date": str(date.today()), "ticker": ticker,
             "entry": round(float(position["entry"]), 4),
-            "exit": round(price_gbp, 4),
+            "exit": round(exit_price, 4),
             "quantity": round(float(position["quantity"]), 6),
             "pnl": round(pnl, 2), "reason": reason,
         })
