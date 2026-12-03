@@ -103,14 +103,19 @@ def _completed_daily_candles(df, ticker, now=None):
     if not completed:
         raise ValueError(f"No completed {calendar_name} exchange session is available.")
 
-    completed_labels = {pd.Timestamp(session).date() for session in completed}
     latest_completed = completed[-1]
-    latest_completed_date = pd.Timestamp(latest_completed).date()
 
-    # Daily bars stamped with today's date while the exchange is still open
-    # are partial candles, not completed closing prices. Exclude them.
+    # Keep the full historical series, but only retain rows that correspond to
+    # actual exchange sessions whose close has passed. A short lookback is used
+    # only to identify the latest completed session, never to truncate history.
     candle_dates = [pd.Timestamp(value).date() for value in df.index]
-    keep = [day in completed_labels for day in candle_dates]
+    keep = []
+    for day in candle_dates:
+        session = pd.Timestamp(day)
+        if not calendar.is_session(session):
+            keep.append(False)
+        else:
+            keep.append(calendar.session_close(session) <= now_utc)
     filtered = df.loc[keep].copy()
     if filtered.empty:
         raise ValueError(f"No completed daily candles available for {ticker}.")
