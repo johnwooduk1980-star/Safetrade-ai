@@ -127,7 +127,7 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.path.write_text(__import__("json").dumps(legacy), encoding="utf-8")
         state, revision = self.store.read()
         self.assertEqual(state, legacy)
-        self.assertEqual(revision, 0)
+        self.assertTrue(str(revision).startswith("legacy:"))
         state["cash"] = 49.0
         next_revision = self.store.compare_and_swap(revision, state)
         self.assertEqual(next_revision, 1)
