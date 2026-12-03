@@ -30,7 +30,8 @@ def make_weights(p,start,end):
   if i>start and d.month!=p.index[i-1].month:
    prev=p.index[i-1]
    eligible=[t for t in ASSETS if pd.notna(mom.loc[prev,t]) and pd.notna(covvol.loc[prev,t]) and mom.loc[prev,t]>0 and c.loc[prev,t]>sma.loc[prev,t] and covvol.loc[prev,t]>0]
-   if not (mom.loc[prev,"VWRL.L"]>0 and c.loc[prev,"VWRL.L"]>sma.loc[prev,"VWRL.L"]): eligible=[]\n   current[:]=0.
+   if not (mom.loc[prev,"VWRL.L"]>0 and c.loc[prev,"VWRL.L"]>sma.loc[prev,"VWRL.L"]): eligible=[]
+   current[:]=0.
    if eligible:
     inv=pd.Series({t:1./float(covvol.loc[prev,t]) for t in eligible})
     alloc=inv/inv.sum()
