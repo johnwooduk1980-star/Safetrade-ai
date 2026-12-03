@@ -125,5 +125,24 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertAlmostEqual(self.broker.cash,cash,places=8)
                 self.assertEqual(self.state["trades"],[])
 
+    def test_boolean_sell_price_is_rejected_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
+        original=dict(self.state["positions"]["VUSA.L"])
+        cash=self.broker.cash
+        self.assertFalse(self.broker.sell("VUSA.L",True,"boolean price"))
+        self.assertEqual(self.state["positions"]["VUSA.L"],original)
+        self.assertAlmostEqual(self.broker.cash,cash,places=8)
+        self.assertEqual(self.state["trades"],[])
+
+    def test_malformed_trade_history_blocks_sell_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
+        original=dict(self.state["positions"]["VUSA.L"])
+        cash=self.broker.cash
+        self.state["trades"]="corrupt"
+        self.assertFalse(self.broker.sell("VUSA.L",11.0,"corrupt history"))
+        self.assertEqual(self.state["positions"]["VUSA.L"],original)
+        self.assertAlmostEqual(self.broker.cash,cash,places=8)
+        self.assertEqual(self.state["trades"],"corrupt")
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
