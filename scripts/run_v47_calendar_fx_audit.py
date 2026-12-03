@@ -80,7 +80,6 @@ def main():
     if fx.empty or not fx.index.is_monotonic_increasing or fx.index.has_duplicates:
         raise ValueError("FX history is empty, duplicated, or not chronological.")
     fx_values=fx.to_numpy(dtype=float)
-    import numpy as np
     if not np.isfinite(fx_values).all() or (fx_values <= 0).any():
         raise ValueError("FX history contains non-finite or non-positive values.")
     fx_rows=[]
