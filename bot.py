@@ -337,7 +337,19 @@ def _simulate_backtest(x):
         exited_this_bar = False
 
         if quantity > 0:
-            if lo <= stop:
+            # A strategy exit derived from the previous completed candle is
+            # known before today's session, so it executes at today's open.
+            exit_condition = (float(previous["ema_fast"]) < float(previous["ema_slow"])
+                              or float(previous["Close"]) < float(previous["ema_fast"])
+                              or float(previous["rsi"]) < CONFIG["rsi_exit"])
+            if exit_condition:
+                proceeds = quantity * op * (1 - fee)
+                closed_trades.append(proceeds - float(entry_cost))
+                cash += proceeds
+                quantity, stop, high_water, entry_cost = 0.0, None, None, None
+                exited_this_bar = True
+            elif lo <= stop:
+                # A gap below the stop receives the open; otherwise the stop.
                 fill = min(op, float(stop))
                 proceeds = quantity * fill * (1 - fee)
                 closed_trades.append(proceeds - float(entry_cost))
@@ -348,15 +360,6 @@ def _simulate_backtest(x):
                 high_water = max(float(high_water), hi)
                 candidate = high_water - CONFIG["trailing_atr_multiple"] * float(previous["atr"])
                 stop = max(float(stop), candidate)
-                exit_condition = (float(previous["ema_fast"]) < float(previous["ema_slow"])
-                                  or float(previous["Close"]) < float(previous["ema_fast"])
-                                  or float(previous["rsi"]) < CONFIG["rsi_exit"])
-                if exit_condition:
-                    proceeds = quantity * op * (1 - fee)
-                    closed_trades.append(proceeds - float(entry_cost))
-                    cash += proceeds
-                    quantity, stop, high_water, entry_cost = 0.0, None, None, None
-                    exited_this_bar = True
 
         aligned = (float(previous["ema_slow"]) > float(previous["ema_trend"])
                    and float(previous["ema_fast"]) > float(previous["ema_slow"])
@@ -378,6 +381,15 @@ def _simulate_backtest(x):
                     cash -= entry_cost
                     stop = fill - stop_distance
                     high_water = fill
+                    # The entry-day low is observable after the open fill.
+                    # Enforce the newly established stop on that same bar.
+                    if lo <= stop:
+                        stop_fill = min(op, float(stop))
+                        proceeds = quantity * stop_fill * (1 - fee)
+                        closed_trades.append(proceeds - float(entry_cost))
+                        cash += proceeds
+                        quantity, stop, high_water, entry_cost = 0.0, None, None, None
+                        exited_this_bar = True
 
         values.append(cash + quantity * cl)
 
