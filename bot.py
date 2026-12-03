@@ -67,6 +67,18 @@ def save_state(state):
     if not isinstance(state, dict):
         raise ValueError("Paper state must be a dictionary.")
     destination = Path(STATE_FILE)
+    # The dashboard's revisioned envelope must never be overwritten by this
+    # legacy unversioned writer. Refuse it rather than silently discarding the
+    # revision and concurrency protection.
+    if destination.exists():
+        existing = json.loads(destination.read_text(encoding="utf-8"))
+        if isinstance(existing, dict) and (
+            "_store_revision" in existing or "_store_state" in existing
+        ):
+            raise RuntimeError(
+                "Refusing legacy save_state write to a revisioned paper account; "
+                "use the revisioned session adapter."
+            )
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
     try:
