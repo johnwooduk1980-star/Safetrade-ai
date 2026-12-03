@@ -240,25 +240,53 @@ class PaperBroker:
         return bool(self.state.get("locked"))
 
     def buy(self, ticker, price_gbp, stop_pct):
-        if (self._risk_locked() or ticker in self.positions
-                or not __import__("math").isfinite(float(price_gbp))
-                or not __import__("math").isfinite(float(stop_pct))
-                or price_gbp <= 0 or stop_pct <= 0 or stop_pct >= 1):
+        # Validate every caller-controlled value and fee before risk checks or
+        # account mutation. bool is rejected explicitly (bool is an int in Python).
+        if isinstance(price_gbp, bool) or isinstance(stop_pct, bool):
+            return False
+        try:
+            price = float(price_gbp)
+            stop_fraction = float(stop_pct)
+            fee = float(CONFIG["cost_per_side"])
+        except (TypeError, ValueError, OverflowError, KeyError):
+            return False
+        if (not isinstance(ticker, str) or not ticker.strip()
+                or not __import__("math").isfinite(price)
+                or not __import__("math").isfinite(stop_fraction)
+                or not __import__("math").isfinite(fee)
+                or price <= 0 or stop_fraction <= 0 or stop_fraction >= 1
+                or fee < 0 or fee >= 1
+                or not isinstance(self.positions, dict)
+                or ticker in self.positions):
+            return False
+
+        if self._risk_locked():
             return False
         equity = self.equity()
-        stop_distance = price_gbp * stop_pct
-        fee = float(CONFIG["cost_per_side"])
-        quantity = _risk_sized_quantity(equity, self.cash, price_gbp, stop_distance, fee)
-        if quantity <= 0:
+        if not __import__("math").isfinite(float(equity)) or equity <= 0:
             return False
-        gross = quantity * price_gbp
-        total_cost = gross * (1 + CONFIG["cost_per_side"])
-        self.cash -= total_cost
-        self.positions[ticker] = {
-            "quantity": quantity, "entry": price_gbp, "cost": total_cost,
-            "stop": price_gbp * (1 - stop_pct), "high_water": price_gbp,
+        stop_distance = price * stop_fraction
+        quantity = _risk_sized_quantity(equity, self.cash, price, stop_distance, fee)
+        if not __import__("math").isfinite(float(quantity)) or quantity <= 0:
+            return False
+        gross = quantity * price
+        total_cost = gross * (1 + fee)
+        new_cash = self.cash - total_cost
+        stop_price = price * (1 - stop_fraction)
+        if (not all(__import__("math").isfinite(float(v))
+                    for v in (gross, total_cost, new_cash, stop_price))
+                or gross <= 0 or total_cost <= 0 or new_cash < -1e-9
+                or stop_price <= 0):
+            return False
+
+        # Commit the complete position and cash ledger only after all checks.
+        position = {
+            "quantity": quantity, "entry": price, "cost": total_cost,
+            "stop": stop_price, "high_water": price,
             "opened": str(date.today()),
         }
+        self.positions[ticker] = position
+        self.cash = max(0.0, new_cash)
         self.state["cash"] = self.cash
         return True
 
