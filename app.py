@@ -13,6 +13,7 @@ from research.revisioned_json_store import (
 )
 from research.scan_idempotency import has_processed_candle, mark_candle_processed
 from research.dashboard_execution import process_dashboard_session
+from research.dashboard_scan_commit import commit_dashboard_scan
 from research.streamlit_state_adapter import (
     load_session_state,
     save_session_state,
@@ -261,17 +262,14 @@ if st.button(
                 "Reason": str(exc)[:180],
             })
 
-    state["cash"] = broker.cash
-    state["watchlist"] = watchlist
-    state["last_scan"] = scan_rows
-
-    state["last_scan_date"] = str(
+    scan_timestamp = str(
         pd.Timestamp.now(tz="Europe/London").strftime(
             "%d %b %Y, %H:%M"
         )
     )
-
-    persist_state(state)
+    commit_dashboard_scan(
+        state, broker, scan_rows, watchlist, scan_timestamp, persist_state
+    )
     st.rerun()
 
 st.caption(
