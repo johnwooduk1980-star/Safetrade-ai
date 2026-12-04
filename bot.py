@@ -861,3 +861,4 @@ def run_backtest(df):
     }
 
 # Research-only regression trigger: validate latest paper-ledger test suite.
+# Research-only CI sync: include the latest equity cash validation regression.
