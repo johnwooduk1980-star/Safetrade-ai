@@ -24,6 +24,7 @@ from research.dashboard_scan_commit import (
     rollback_dashboard_scan,
 )
 from research.streamlit_state_adapter import (
+    SessionRevisionAcknowledgementUnknown,
     load_session_state,
     save_session_state,
 )
@@ -101,6 +102,15 @@ def persist_state(snapshot):
             "be committed. Do NOT repeat the scan yet. Refresh the dashboard "
             "to reload the latest account revision and check the trade history "
             f"before taking any further action. Details: {exc}"
+        )
+        st.stop()
+    except SessionRevisionAcknowledgementUnknown as exc:
+        st.error(
+            "PAPER SAVE OUTCOME UNCERTAIN: the account revision was committed "
+            "to disk, but this browser session could not record the new revision. "
+            "Do NOT repeat the scan. Refresh the dashboard to reload the latest "
+            "account and inspect the trade history before taking further action. "
+            f"Details: {exc}"
         )
         st.stop()
     except Exception as exc:
