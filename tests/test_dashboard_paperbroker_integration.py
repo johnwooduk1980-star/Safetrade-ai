@@ -140,6 +140,31 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertAlmostEqual(broker.cash + total_cost, 50.0, places=8)
         self.assertEqual(len(state["trades"]), 0)
 
+    def test_concurrent_entries_all_respect_an_active_risk_lock(self):
+        state = fresh_state()
+        state["locked"] = True
+        broker = PaperBroker(state)
+        tickers = [f"ASSET{i:02d}" for i in range(20)]
+        barrier = Barrier(len(tickers))
+
+        def enter(ticker):
+            barrier.wait(timeout=10)
+            return broker.buy(ticker, 10.0, 0.10)
+
+        with patch("bot._risk_sized_quantity") as sizing, patch(
+            "bot.load_prices", return_value=pd.DataFrame({"Close": [10.0]})
+        ), patch("bot.price_in_gbp", return_value=10.0):
+            with ThreadPoolExecutor(max_workers=len(tickers)) as pool:
+                results = list(pool.map(enter, tickers))
+
+        self.assertFalse(any(results))
+        sizing.assert_not_called()
+        self.assertEqual(state["positions"], {})
+        self.assertEqual(state["trades"], [])
+        self.assertEqual(broker.cash, 50.0)
+        self.assertEqual(state["cash"], 50.0)
+        self.assertTrue(state["locked"])
+
     def test_multiple_tickers_share_one_real_cash_and_position_ledger(self):
         bars = pd.DataFrame({"Close": [10.0]})
         with patch("bot.load_prices", return_value=bars), patch(
