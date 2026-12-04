@@ -285,12 +285,33 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertFalse(process.is_alive())
         self.assertNotEqual(process.exitcode, 0)
 
+        # The killed writer cannot run its finally block, so its temp file
+        # remains until the next store operation obtains the released lock.
+        orphaned = list(self.path.parent.glob(f".{self.path.name}.*.tmp"))
+        self.assertEqual(len(orphaned), 1)
+        self.assertTrue(orphaned[0].is_file())
+
         recovered, recovered_revision = self.store.read()
         self.assertEqual(recovered, {"cash": 50.0})
         self.assertEqual(recovered_revision, revision)
-        # SIGTERM bypasses the writer's finally block; an orphan temp file is
-        # expected and is recorded as a cleanup limitation, not committed state.
-        self.assertTrue(any(p.name.endswith(".tmp") for p in self.path.parent.iterdir()))
+        self.assertEqual(list(self.path.parent.glob(f".{self.path.name}.*.tmp")), [])
+
+    def test_read_cleans_only_regular_orphan_temp_files_for_this_store(self):
+        self.store.compare_and_swap(None, {"cash": 50.0})
+        orphan = self.path.parent / f".{self.path.name}.abandoned.tmp"
+        unrelated = self.path.parent / ".another-store.abandoned.tmp"
+        matching_directory = self.path.parent / f".{self.path.name}.directory.tmp"
+        orphan.write_text("incomplete", encoding="utf-8")
+        unrelated.write_text("leave alone", encoding="utf-8")
+        matching_directory.mkdir()
+
+        state, revision = self.store.read()
+
+        self.assertEqual(state, {"cash": 50.0})
+        self.assertEqual(revision, 1)
+        self.assertFalse(orphan.exists())
+        self.assertTrue(unrelated.is_file())
+        self.assertTrue(matching_directory.is_dir())
 
     def test_process_termination_immediately_after_replace_recovers_new_snapshot(self):
         revision = self.store.compare_and_swap(None, {"cash": 50.0})
