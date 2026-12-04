@@ -165,6 +165,23 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertEqual(broker.cash, 50.0)
         self.assertEqual(state["cash"], 49.0)
 
+    def test_equity_rejects_corrupt_position_quantity_before_risk_sizing(self):
+        for invalid_quantity in (True, float("nan"), float("inf"), 0.0, -1.0):
+            with self.subTest(invalid_quantity=invalid_quantity):
+                state = fresh_state()
+                state["positions"]["MSFT"] = {
+                    "quantity": invalid_quantity, "entry": 10.0, "cost": 10.0,
+                    "stop": 9.0, "high_water": 10.0,
+                }
+                broker = PaperBroker(state)
+                before_cash = broker.cash
+                before_positions = {k: dict(v) for k, v in broker.positions.items()}
+                with self.assertRaises(RuntimeError):
+                    broker.equity()
+                self.assertEqual(broker.cash, before_cash)
+                self.assertEqual(broker.positions, before_positions)
+                self.assertEqual(state["trades"], [])
+
     def test_rejected_real_broker_exit_rolls_back_session_and_keeps_position(self):
         bars = pd.DataFrame({"Close": [10.0]})
         with patch("bot.load_prices", return_value=bars), patch(
