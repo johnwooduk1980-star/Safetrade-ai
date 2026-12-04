@@ -1147,6 +1147,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         from threading import Barrier
         bot.CONFIG["risk_per_trade"] = 1.0
         bot.CONFIG["max_position_fraction"] = 1.0
+        bot.CONFIG["cost_per_side"] = 0.0
         gate = Barrier(2)
         def attempt(ticker):
             gate.wait()
