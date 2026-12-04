@@ -1469,7 +1469,8 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertTrue(self.broker.sell("VUSA.L", 9.0, "risk reduction while locked"))
         self.assertNotIn("VUSA.L", self.state["positions"])
         self.assertEqual(len(self.state["trades"]), 1)
-        self.assertLess(self.broker.cash, cash_before)
+        self.assertGreater(self.broker.cash, cash_before)
+        self.assertLess(self.state["trades"][-1]["pnl"], 0)
         self.assertTrue(self.state["locked"])
 
     def test_zero_fee_buy_and_sell_reconcile_without_hidden_charges(self):
