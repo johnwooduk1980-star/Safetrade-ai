@@ -49,6 +49,23 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.broker.cash+p["cost"],50.0,places=8)
         self.assertAlmostEqual(p["stop"],9.0,places=8)
 
+    def test_broker_buy_uses_shared_fee_aware_sizing_and_exact_cost_ledger(self):
+        bot.CONFIG["risk_per_trade"] = 0.01
+        bot.CONFIG["max_position_fraction"] = 0.20
+        price = 10.0
+        stop_fraction = 0.10
+        fee = bot.CONFIG["cost_per_side"]
+        expected_quantity = bot._risk_sized_quantity(
+            50.0, 50.0, price, price * stop_fraction, fee
+        )
+        self.assertTrue(self.broker.buy("VUSA.L", price, stop_fraction))
+        position = self.state["positions"]["VUSA.L"]
+        expected_cost = expected_quantity * price * (1 + fee)
+        self.assertAlmostEqual(position["quantity"], expected_quantity, places=12)
+        self.assertAlmostEqual(position["cost"], expected_cost, places=12)
+        self.assertAlmostEqual(self.broker.cash, 50.0 - expected_cost, places=12)
+        self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
+
     def test_restart_after_committed_buy_does_not_duplicate_entry(self):
         from research.revisioned_json_store import RevisionedJsonStore
 
