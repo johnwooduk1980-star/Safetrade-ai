@@ -1083,4 +1083,49 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(recovered_session[REVISION_SESSION_KEY], durable_revision)
 
 
+    def test_later_ticker_failure_can_restore_prior_ticker_changes_to_scan_snapshot(self):
+        from copy import deepcopy
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, rollback_dashboard_scan,
+        )
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT", "AAPL"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [{"old": "scan"}],
+            "last_scan_date": "previous scan",
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+        before_state = deepcopy(state)
+        before_cash = broker.cash
+        snapshot = capture_dashboard_scan_state(state, broker)
+
+        # First ticker succeeds and mutates the shared account.
+        sold = process_dashboard_session(
+            broker, state, "MSFT", "2026-12-03", self.ohlc,
+            dict(self.buy, signal="SELL", reason="first ticker exit"),
+        )
+        self.assertEqual(sold["signal"], "SELL")
+        self.assertNotIn("MSFT", broker.positions)
+        self.assertEqual(len(state["trades"]), 1)
+
+        # A later ticker fails validation before it can make its own mutation.
+        with self.assertRaisesRegex(ValueError, "stop_pct"):
+            process_dashboard_session(
+                broker, state, "AAPL", "2026-12-03", self.ohlc,
+                dict(self.buy, stop_pct=float("nan")),
+            )
+
+        # The dashboard's scan-level abort restores even the earlier success.
+        rollback_dashboard_scan(state, broker, snapshot)
+        self.assertEqual(state, before_state)
+        self.assertAlmostEqual(broker.cash, before_cash)
+        self.assertIn("MSFT", broker.positions)
+        self.assertEqual(state["trades"], before_state["trades"])
+        self.assertEqual(state["processed_candles"], before_state["processed_candles"])
+        self.assertIs(broker.positions, state["positions"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
