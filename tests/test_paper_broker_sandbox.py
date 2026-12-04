@@ -924,6 +924,36 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state["cash"], before_cash)
         self.assertEqual(self.state["trades"], {"corrupt": "ledger"})
 
+    def test_buy_rejects_boolean_or_negative_runtime_cash_without_mutation(self):
+        for bad_runtime_cash in (True, -1.0):
+            with self.subTest(runtime_cash=repr(bad_runtime_cash)):
+                self.state["positions"].clear()
+                self.state["trades"] = []
+                self.state["cash"] = 1.0 if bad_runtime_cash is True else -1.0
+                self.broker.cash = bad_runtime_cash
+                before_positions = dict(self.state["positions"])
+                before_trades = list(self.state["trades"])
+                before_cash = self.state["cash"]
+                self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
+                self.assertEqual(self.state["positions"], before_positions)
+                self.assertEqual(self.state["trades"], before_trades)
+                self.assertEqual(self.state["cash"], before_cash)
+                self.assertEqual(self.broker.cash, bad_runtime_cash)
+
+    def test_sell_rejects_boolean_or_negative_runtime_cash_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        for bad_runtime_cash in (True, -1.0):
+            with self.subTest(runtime_cash=repr(bad_runtime_cash)):
+                position = dict(self.state["positions"]["VUSA.L"])
+                self.state["cash"] = 1.0 if bad_runtime_cash is True else -1.0
+                self.broker.cash = bad_runtime_cash
+                before_trades = list(self.state["trades"])
+                self.assertFalse(self.broker.sell("VUSA.L", 11.0, "bad runtime cash"))
+                self.assertEqual(self.state["positions"]["VUSA.L"], position)
+                self.assertEqual(self.state["trades"], before_trades)
+                self.assertEqual(self.state["cash"], 1.0 if bad_runtime_cash is True else -1.0)
+                self.assertEqual(self.broker.cash, bad_runtime_cash)
+
     def test_buy_rejects_diverged_or_corrupt_persisted_cash_without_mutation(self):
         for bad_cash in (True, None, "broken", float("nan"), float("inf"), 49.0):
             with self.subTest(persisted_cash=repr(bad_cash)):

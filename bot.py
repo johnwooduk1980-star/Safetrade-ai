@@ -464,12 +464,13 @@ class PaperBroker:
         # A new entry must not overwrite a corrupted or externally changed balance.
         try:
             state_cash_raw = self.state.get("cash")
-            if isinstance(state_cash_raw, bool):
+            if isinstance(state_cash_raw, bool) or isinstance(self.cash, bool):
                 return False
             state_cash = float(state_cash_raw)
             runtime_cash = float(self.cash)
             if (not __import__("math").isfinite(state_cash)
                     or not __import__("math").isfinite(runtime_cash)
+                    or state_cash < 0 or runtime_cash < 0
                     or state_cash != runtime_cash):
                 return False
         except (AttributeError, TypeError, ValueError, OverflowError):
@@ -566,12 +567,14 @@ class PaperBroker:
         # Refuse to sell if they have diverged or the persisted value is corrupt.
         try:
             state_cash_raw = self.state.get("cash")
-            if isinstance(state_cash_raw, bool):
+            if isinstance(state_cash_raw, bool) or isinstance(self.cash, bool):
                 return False
             state_cash = float(state_cash_raw)
+            runtime_cash = float(self.cash)
             if (not __import__("math").isfinite(state_cash)
-                    or not __import__("math").isfinite(float(self.cash))
-                    or state_cash != float(self.cash)):
+                    or not __import__("math").isfinite(runtime_cash)
+                    or state_cash < 0 or runtime_cash < 0
+                    or state_cash != runtime_cash):
                 return False
         except (AttributeError, TypeError, ValueError, OverflowError):
             return False
