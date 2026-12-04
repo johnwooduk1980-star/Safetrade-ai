@@ -1595,6 +1595,32 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertLessEqual(position["cost"], 50.0)
         self.assertAlmostEqual(self.broker.cash + position["cost"], 50.0, places=12)
 
+    def test_fee_extremes_keep_sizing_finite_and_within_cash_ceiling(self):
+        for fee in (0.0, 1e-12, 0.5, 0.999999):
+            with self.subTest(fee=fee):
+                quantity = bot._risk_sized_quantity(50.0, 50.0, 10.0, 1.0, fee)
+                self.assertTrue(__import__("math").isfinite(quantity))
+                self.assertGreater(quantity, 0.0)
+                self.assertLessEqual(quantity * 10.0 * (1.0 + fee), 50.0 + 1e-10)
+
+    def test_daily_loss_lock_stays_clear_just_below_threshold(self):
+        self.state["day"] = str(date.today())
+        self.state["day_start_equity"] = 50.0
+        self.state["cash"] = 49.500001
+        self.broker.cash = 49.500001
+        bot.CONFIG["daily_loss_limit"] = 0.01
+        self.assertFalse(self.broker._risk_locked())
+        self.assertFalse(self.state["locked"])
+
+    def test_daily_loss_lock_triggers_just_above_threshold(self):
+        self.state["day"] = str(date.today())
+        self.state["day_start_equity"] = 50.0
+        self.state["cash"] = 49.499999
+        self.broker.cash = 49.499999
+        bot.CONFIG["daily_loss_limit"] = 0.01
+        self.assertTrue(self.broker._risk_locked())
+        self.assertTrue(self.state["locked"])
+
     def test_shared_sizing_respects_each_independent_quantity_ceiling(self):
         cases = [
             ("risk", 0.005, 0.20, 50.0, 10.0, 1.0),
