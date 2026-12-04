@@ -1073,6 +1073,38 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), corrupt)
 
 
+
+    def test_legacy_plain_json_snapshot_upgrades_with_content_bound_revision(self):
+        import json
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "research-paper-state.json"
+            legacy_state = {"cash": 50.0, "positions": {}, "trades": []}
+            target.write_text(json.dumps(legacy_state, sort_keys=True), encoding="utf-8")
+            store = RevisionedJsonStore(target)
+            recovered, legacy_revision = store.read()
+            self.assertEqual(recovered, legacy_state)
+            self.assertTrue(str(legacy_revision).startswith("legacy:"))
+            next_revision = store.compare_and_swap(legacy_revision, {"cash": 49.0, "positions": {}, "trades": []})
+            self.assertEqual(next_revision, 1)
+            upgraded, actual_revision = store.read()
+            self.assertEqual(upgraded["cash"], 49.0)
+            self.assertEqual(actual_revision, 1)
+
+    def test_invalid_utf8_revisioned_file_is_rejected_without_rewriting_bytes(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "research-paper-state.json"
+            corrupt = b'{"_store_revision": 1, "_store_state": {"cash": 50}}\xff'
+            target.write_bytes(corrupt)
+            store = RevisionedJsonStore(target)
+            with self.assertRaises(UnicodeDecodeError):
+                store.read()
+            self.assertEqual(target.read_bytes(), corrupt)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
