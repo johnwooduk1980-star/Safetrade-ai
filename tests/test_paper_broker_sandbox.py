@@ -222,8 +222,10 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             second_session = {}
             first_state = load_session_state(store, first_session, defaults)
             second_state = load_session_state(store, second_session, defaults)
-            self.assertEqual(first_session["_safetrade_paper_state_revision"], 0)
-            self.assertEqual(second_session["_safetrade_paper_state_revision"], 0)
+            # A missing store starts at revision None; the first CAS
+            # upgrades it to revision one.
+            self.assertIsNone(first_session["_safetrade_paper_state_revision"])
+            self.assertIsNone(second_session["_safetrade_paper_state_revision"])
 
             first_state["cash"] = 47.5
             first_state["watchlist"] = ["VUSA.L", "MSFT"]
@@ -241,7 +243,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             self.assertEqual(persisted["cash"], 47.5)
             self.assertEqual(persisted["watchlist"], ["VUSA.L", "MSFT"])
             self.assertEqual(
-                second_session["_safetrade_paper_state_revision"], 0
+                second_session["_safetrade_paper_state_revision"], None
             )
 
     def test_dashboard_account_survives_real_process_restart(self):
