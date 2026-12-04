@@ -638,9 +638,17 @@ class PaperBroker:
             "stop": stop_price, "high_water": price,
             "opened": str(date.today()),
         }
-        self.positions[ticker] = position
-        self.cash = max(0.0, new_cash)
-        self.state["cash"] = self.cash
+        previous_cash = self.cash
+        try:
+            self.positions[ticker] = position
+            self.cash = max(0.0, new_cash)
+            self.state["cash"] = self.cash
+        except BaseException:
+            # A failed state-adapter write must not leave a half-committed buy.
+            self.positions.pop(ticker, None)
+            self.cash = previous_cash
+            self.state["cash"] = previous_cash
+            raise
         return True
 
     def update_trailing_stop(self, ticker, current_price_gbp, atr_pct):
@@ -756,11 +764,27 @@ class PaperBroker:
         except (KeyError, TypeError, ValueError, OverflowError):
             return False
         # Commit only after every ledger destination has been validated.
-        self.positions.pop(ticker)
-        self.cash = new_cash
-        trades.append(trade)
-        self.state["trades"] = trades
-        self.state["cash"] = self.cash
+        previous_cash = self.cash
+        previous_trades = self.state.get("trades")
+        previous_trade_rows = list(trades)
+        try:
+            self.positions.pop(ticker)
+            self.cash = new_cash
+            trades.append(trade)
+            self.state["trades"] = trades
+            self.state["cash"] = self.cash
+        except BaseException:
+            # Restore every in-memory ledger view if a destination rejects
+            # the commit (for example, an interrupted state-adapter write).
+            self.positions[ticker] = position
+            self.cash = previous_cash
+            trades[:] = previous_trade_rows
+            if previous_trades is None:
+                self.state.pop("trades", None)
+            else:
+                self.state["trades"] = previous_trades
+            self.state["cash"] = previous_cash
+            raise
         return True
 
 
