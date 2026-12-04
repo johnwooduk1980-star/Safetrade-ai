@@ -261,5 +261,48 @@ class RevisionedJsonStoreTests(unittest.TestCase):
             self.assertEqual(recovered_revision, revision)
 
 
+
+    def test_temporary_file_write_failure_preserves_snapshot_and_cleans_up(self):
+        real_named_temporary_file = tempfile.NamedTemporaryFile
+
+        class InterruptedWrite:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                self.handle.__enter__()
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                return self.handle.__exit__(exc_type, exc, traceback)
+
+            def write(self, payload):
+                raise OSError("synthetic temporary-file write interruption")
+
+            def __getattr__(self, name):
+                return getattr(self.handle, name)
+
+        def interrupted_tempfile(*args, **kwargs):
+            return InterruptedWrite(real_named_temporary_file(*args, **kwargs))
+
+        revision = self.store.compare_and_swap(None, {"cash": 50.0, "positions": {}})
+        original_bytes = self.path.read_bytes()
+        with patch("research.revisioned_json_store.tempfile.NamedTemporaryFile",
+                   side_effect=interrupted_tempfile):
+            with self.assertRaisesRegex(OSError, "temporary-file write interruption"):
+                self.store.compare_and_swap(
+                    revision, {"cash": 49.0, "positions": {}}
+                )
+
+        self.assertEqual(self.path.read_bytes(), original_bytes)
+        self.assertEqual(
+            {path.name for path in self.path.parent.iterdir()},
+            {self.path.name, self.path.name + ".lock"},
+        )
+        recovered, recovered_revision = self.store.read()
+        self.assertEqual(recovered, {"cash": 50.0, "positions": {}})
+        self.assertEqual(recovered_revision, revision)
+
+
 if __name__ == "__main__":
     unittest.main()
