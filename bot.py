@@ -378,9 +378,16 @@ class PaperBroker:
         total = self.cash
         for ticker, position in self.positions.items():
             try:
+                if not isinstance(position, dict):
+                    raise ValueError("Position record must be a dictionary.")
+                raw_quantity = position.get("quantity")
+                if isinstance(raw_quantity, bool):
+                    raise ValueError("Position quantity must be a finite positive number.")
+                quantity = float(raw_quantity)
+                if not __import__("math").isfinite(quantity) or quantity <= 0:
+                    raise ValueError("Position quantity must be a finite positive number.")
                 quote = float(load_prices(ticker)["Close"].iloc[-1])
                 current_gbp = price_in_gbp(ticker, quote)
-                quantity = float(position["quantity"])
                 if not __import__("math").isfinite(current_gbp) or current_gbp <= 0:
                     raise ValueError("Invalid converted market price.")
                 total += quantity * current_gbp

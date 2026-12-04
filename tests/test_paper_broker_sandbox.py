@@ -123,6 +123,29 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.broker.equity()
 
 
+    def test_equity_rejects_corrupt_position_records_and_quantities(self):
+        import pandas as pd
+        invalid_positions = [
+            [], None,
+        ]
+        for malformed in invalid_positions:
+            with self.subTest(position=repr(malformed)):
+                self.state["positions"]["VUSA.L"] = malformed
+                with patch.object(bot, "load_prices", return_value=pd.DataFrame({"Close": [10.0]})):
+                    with patch.object(bot, "price_in_gbp", return_value=10.0):
+                        with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                            self.broker.equity()
+        for quantity in (True, False, 0, -1, None, "broken", float("nan"), float("inf"), float("-inf")):
+            with self.subTest(quantity=repr(quantity)):
+                self.state["positions"]["VUSA.L"] = {
+                    "quantity": quantity, "entry": 10.0, "cost": 10.0,
+                    "stop": 9.0, "high_water": 10.0,
+                }
+                with patch.object(bot, "load_prices", return_value=pd.DataFrame({"Close": [10.0]})):
+                    with patch.object(bot, "price_in_gbp", return_value=10.0):
+                        with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                            self.broker.equity()
+
     def test_buy_rejects_nonpositive_and_nonfinite_prices_and_stops(self):
         for price,stop in [(0.0,0.10),(-1.0,0.10),(float("nan"),0.10),
                            (float("inf"),0.10),(10.0,0.0),(10.0,-0.1),
