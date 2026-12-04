@@ -503,7 +503,12 @@ class PaperBroker:
         )
 
     def equity(self):
-        """Return marked-to-market GBP equity; never disguise stale prices as live values."""
+        """Return a consistent marked-to-market snapshot under the shared ledger lock."""
+        with self._ledger_lock:
+            return self._equity_unlocked()
+
+    def _equity_unlocked(self):
+        """Value the paper ledger; caller must hold the shared ledger lock."""
         import math
         if not self._cash_ledger_valid():
             raise RuntimeError(
