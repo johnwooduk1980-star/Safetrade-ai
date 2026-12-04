@@ -73,5 +73,45 @@ class V48LedgerTests(unittest.TestCase):
         self.assertGreater(result["trading_cost_gbp"], 0)
 
 
+    def test_daily_fx_alignment_allows_weekend_gap_within_four_days(self):
+        asset_dates = pd.DatetimeIndex(["2026-12-07", "2026-12-08"])
+        fx = pd.DataFrame(
+            {"Open": [1.25], "Close": [1.26]},
+            index=pd.DatetimeIndex(["2026-12-04"]),
+        )
+        aligned, meta = v48.align_daily_fx_with_age_limit(asset_dates, fx, max_age_days=4)
+        self.assertEqual(aligned["Open"].tolist(), [1.25, 1.25])
+        self.assertEqual(meta["max_forward_fill_calendar_days"], 4)
+
+    def test_daily_fx_alignment_rejects_rate_older_than_four_days(self):
+        asset_dates = pd.DatetimeIndex(["2026-12-10"])
+        fx = pd.DataFrame(
+            {"Open": [1.25], "Close": [1.26]},
+            index=pd.DatetimeIndex(["2026-12-04"]),
+        )
+        with self.assertRaisesRegex(ValueError, "maximum forward-fill age"):
+            v48.align_daily_fx_with_age_limit(asset_dates, fx, max_age_days=4)
+
+    def test_daily_fx_alignment_rejects_missing_prior_fx_history(self):
+        asset_dates = pd.DatetimeIndex(["2026-12-03"])
+        fx = pd.DataFrame(
+            {"Open": [1.25], "Close": [1.26]},
+            index=pd.DatetimeIndex(["2026-12-04"]),
+        )
+        with self.assertRaisesRegex(ValueError, "cannot cover asset dates"):
+            v48.align_daily_fx_with_age_limit(asset_dates, fx, max_age_days=4)
+
+    def test_daily_fx_alignment_keeps_exact_date_rates(self):
+        asset_dates = pd.DatetimeIndex(["2026-12-04"])
+        fx = pd.DataFrame(
+            {"Open": [1.25], "Close": [1.26]},
+            index=pd.DatetimeIndex(["2026-12-04"]),
+        )
+        aligned, meta = v48.align_daily_fx_with_age_limit(asset_dates, fx, max_age_days=4)
+        self.assertEqual(aligned.iloc[0].tolist(), [1.25, 1.26])
+        self.assertEqual(meta["exact_date_gaps"], 0)
+        self.assertEqual(meta["max_forward_fill_calendar_days"], 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
