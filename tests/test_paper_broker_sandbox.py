@@ -1533,6 +1533,35 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertLess(self.state["trades"][-1]["pnl"], 0)
         self.assertTrue(self.state["locked"])
 
+    def test_active_risk_lock_survives_rejected_entry_without_state_drift(self):
+        from copy import deepcopy
+        self.state["locked"] = True
+        before = deepcopy(self.state)
+        self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
+        self.assertEqual(self.state, before)
+        self.assertTrue(self.state["locked"])
+        self.assertEqual(self.broker.cash, 50.0)
+        self.assertEqual(self.state["positions"], {})
+        self.assertEqual(self.state["trades"], [])
+
+    def test_cash_ledger_divergence_blocks_buy_and_sell_without_mutation(self):
+        from copy import deepcopy
+        self.state["cash"] = 49.99
+        before = deepcopy(self.state)
+        self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
+        self.assertEqual(self.state, before)
+        self.assertEqual(self.broker.cash, 50.0)
+
+        self.state["cash"] = 50.0
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        self.state["cash"] = self.broker.cash - 0.01
+        before = deepcopy(self.state)
+        cash_before = self.broker.cash
+        self.assertFalse(self.broker.sell("VUSA.L", 11.0, "cash ledger mismatch"))
+        self.assertEqual(self.state, before)
+        self.assertEqual(self.broker.cash, cash_before)
+        self.assertIn("VUSA.L", self.state["positions"])
+
     def test_zero_fee_buy_and_sell_reconcile_without_hidden_charges(self):
         bot.CONFIG["cost_per_side"] = 0.0
         self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
