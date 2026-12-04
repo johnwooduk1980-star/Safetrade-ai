@@ -469,7 +469,7 @@ class PaperBroker:
         return (
             math.isfinite(cash) and math.isfinite(state_cash)
             and cash >= 0 and state_cash >= 0
-            and math.isclose(cash, state_cash, rel_tol=1e-12, abs_tol=1e-9)
+            and math.isclose(cash, state_cash, rel_tol=1e-12, abs_tol=0.0)
         )
 
     def equity(self):
