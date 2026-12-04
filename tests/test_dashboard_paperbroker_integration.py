@@ -132,6 +132,35 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertTrue(self.state["locked"])
         self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-03"])
 
+    def test_broker_rejects_invalid_cash_ledger_before_buy_or_sell(self):
+        for invalid_cash in (True, float("nan"), float("inf"), -1.0):
+            with self.subTest(invalid_cash=invalid_cash):
+                state = fresh_state()
+                broker = PaperBroker(state)
+                state["cash"] = invalid_cash
+                broker.cash = invalid_cash
+                before_positions = dict(broker.positions)
+                before_trades = list(state["trades"])
+                self.assertFalse(broker.buy("MSFT", 10.0, 0.10))
+                self.assertFalse(broker.sell("MSFT", 10.0, "test"))
+                self.assertEqual(broker.positions, before_positions)
+                self.assertEqual(state["trades"], before_trades)
+                self.assertEqual(broker.cash, invalid_cash)
+                self.assertEqual(state["cash"], invalid_cash)
+
+    def test_broker_rejects_divergent_cash_views_without_mutation(self):
+        state = fresh_state()
+        broker = PaperBroker(state)
+        state["cash"] = 49.0
+        before_positions = dict(broker.positions)
+        before_trades = list(state["trades"])
+        self.assertFalse(broker.buy("MSFT", 10.0, 0.10))
+        self.assertFalse(broker.sell("MSFT", 10.0, "test"))
+        self.assertEqual(broker.positions, before_positions)
+        self.assertEqual(state["trades"], before_trades)
+        self.assertEqual(broker.cash, 50.0)
+        self.assertEqual(state["cash"], 49.0)
+
     def test_rejected_real_broker_exit_rolls_back_session_and_keeps_position(self):
         bars = pd.DataFrame({"Close": [10.0]})
         with patch("bot.load_prices", return_value=bars), patch(
