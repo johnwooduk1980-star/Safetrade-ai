@@ -718,6 +718,30 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             align_fx_observations(pd.DatetimeIndex([stamp]), observations)
 
+    def test_legacy_save_reports_uncertain_outcome_after_replace_directory_sync_failure(self):
+        import tempfile
+        from pathlib import Path
+        from research.revisioned_json_store import CommitOutcomeUnknown
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "paper_state.json"
+            original = {"cash": 50.0, "positions": {}, "trades": []}
+            replacement = {"cash": 47.0, "positions": {}, "trades": []}
+            with patch.object(bot, "STATE_FILE", target):
+                bot.save_state(original)
+                with patch.object(
+                    bot, "_fsync_parent_directory",
+                    side_effect=CommitOutcomeUnknown(target, 0),
+                ):
+                    with self.assertRaises(CommitOutcomeUnknown):
+                        bot.save_state(replacement)
+                # Replacement happened before the directory sync failed.
+                # Recovery must reload this visible state, never blindly retry.
+                self.assertEqual(bot.json.loads(target.read_text()), replacement)
+                self.assertEqual(
+                    set(Path(directory).iterdir()),
+                    {target, target.with_name(target.name + ".lock")},
+                )
+
     def test_save_state_rejects_non_dictionary_without_replacing_previous_file(self):
         import tempfile
         from pathlib import Path
