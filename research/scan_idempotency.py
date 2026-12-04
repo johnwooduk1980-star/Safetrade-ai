@@ -22,7 +22,10 @@ def candle_session_key(ticker: str, session_date: str | date) -> str:
 
 def has_processed_candle(state: dict, ticker: str, session_date: str | date) -> bool:
     ledger = state.get("processed_candles", {})
-    if not isinstance(ledger, dict):
+    if not isinstance(ledger, dict) or any(
+        not isinstance(key, str) or value is not True
+        for key, value in ledger.items()
+    ):
         raise ValueError("Processed-candle ledger is malformed.")
     return candle_session_key(ticker, session_date) in ledger
 
@@ -31,6 +34,9 @@ def mark_candle_processed(
     state: dict, ticker: str, session_date: str | date
 ) -> None:
     ledger = state.setdefault("processed_candles", {})
-    if not isinstance(ledger, dict):
+    if not isinstance(ledger, dict) or any(
+        not isinstance(key, str) or value is not True
+        for key, value in ledger.items()
+    ):
         raise ValueError("Processed-candle ledger is malformed.")
     ledger[candle_session_key(ticker, session_date)] = True
