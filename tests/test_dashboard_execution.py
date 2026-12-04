@@ -295,4 +295,47 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertIs(broker.positions, state["positions"])
 
 
+    def test_multi_ticker_scan_commits_once_and_keeps_both_candle_markers(self):
+        from copy import deepcopy
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT", "AAPL"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [],
+            "last_scan_date": "previous scan",
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+        snapshot = capture_dashboard_scan_state(state, broker)
+
+        process_dashboard_session(
+            broker, state, "MSFT", "2026-12-03", self.ohlc,
+            dict(self.buy, signal="SELL", reason="first ticker exit"),
+        )
+        process_dashboard_session(
+            broker, state, "AAPL", "2026-12-03", self.ohlc,
+            dict(self.buy, signal="BUY"),
+        )
+
+        writes = []
+        rows = [{"Ticker": "MSFT"}, {"Ticker": "AAPL"}]
+        commit_dashboard_scan(
+            state, broker, rows, ["MSFT", "AAPL"], "2026-12-03",
+            lambda committed: writes.append(deepcopy(committed)),
+            before_snapshot=snapshot,
+        )
+
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes[0]["last_scan"], rows)
+        self.assertEqual(writes[0]["last_scan_date"], "2026-12-03")
+        self.assertIn("MSFT|2026-12-03", writes[0]["processed_candles"])
+        self.assertIn("AAPL|2026-12-03", writes[0]["processed_candles"])
+        self.assertEqual(state["cash"], broker.cash)
+        self.assertIs(broker.positions, state["positions"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
