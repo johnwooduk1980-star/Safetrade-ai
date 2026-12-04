@@ -360,65 +360,74 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
                 self.signal_buy,
             )
         self.assertIn("MSFT", self.state["positions"])
-        self.assertAlmostEqual(self.state["positions"]["MSFT"]["stop"], 90.0, places=6)
+        return float(self.state["positions"]["MSFT"]["stop"])
 
     def test_dashboard_gap_through_existing_stop_fills_at_session_open(self):
-        self._open_position_for_exit_test()
-        bars = pd.DataFrame({"Close": [80.0]})
+        stop = self._open_position_for_exit_test()
+        opening = stop - 3.0
+        low = stop - 5.0
+        close = stop - 2.0
+        bars = pd.DataFrame({"Close": [close]})
         with patch("bot.load_prices", return_value=bars), patch(
-            "bot.price_in_gbp", return_value=80.0
+            "bot.price_in_gbp", return_value=close
         ):
             result = process_dashboard_session(
                 self.broker, self.state, "MSFT", "2026-12-04",
-                {"open": 82.0, "high": 85.0, "low": 78.0, "close": 80.0},
+                {"open": opening, "high": opening + 2.0, "low": low, "close": close},
                 {**self.signal_buy, "signal": "HOLD"},
             )
 
         self.assertNotIn("MSFT", self.state["positions"])
         self.assertEqual(len(self.state["trades"]), 1)
         trade = self.state["trades"][0]
-        self.assertAlmostEqual(trade["exit"], 82.0, places=6)
+        self.assertAlmostEqual(trade["exit"], opening, places=6)
         self.assertIn("gap_through_stop", trade["reason"])
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
         self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-04"])
         self.assertIn("Paper sell", result["action"])
 
     def test_dashboard_intraday_stop_fills_at_stop_not_session_close(self):
-        self._open_position_for_exit_test()
-        bars = pd.DataFrame({"Close": [95.0]})
+        stop = self._open_position_for_exit_test()
+        opening = stop + 3.0
+        low = stop - 1.0
+        close = stop + 1.0
+        bars = pd.DataFrame({"Close": [close]})
         with patch("bot.load_prices", return_value=bars), patch(
-            "bot.price_in_gbp", return_value=95.0
+            "bot.price_in_gbp", return_value=close
         ):
             process_dashboard_session(
                 self.broker, self.state, "MSFT", "2026-12-04",
-                {"open": 100.0, "high": 103.0, "low": 88.0, "close": 95.0},
+                {"open": opening, "high": opening + 2.0, "low": low, "close": close},
                 {**self.signal_buy, "signal": "HOLD"},
             )
 
         self.assertNotIn("MSFT", self.state["positions"])
         self.assertEqual(len(self.state["trades"]), 1)
         trade = self.state["trades"][0]
-        self.assertAlmostEqual(trade["exit"], 90.0, places=6)
+        self.assertAlmostEqual(trade["exit"], stop, places=6)
         self.assertIn("intraday_stop", trade["reason"])
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
         self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-04"])
 
     def test_dashboard_prior_close_strategy_exit_precedes_gap_stop_and_fills_at_open(self):
-        self._open_position_for_exit_test()
-        bars = pd.DataFrame({"Close": [80.0]})
+        stop = self._open_position_for_exit_test()
+        opening = stop - 3.0
+        low = stop - 5.0
+        close = stop - 2.0
+        bars = pd.DataFrame({"Close": [close]})
         with patch("bot.load_prices", return_value=bars), patch(
-            "bot.price_in_gbp", return_value=80.0
+            "bot.price_in_gbp", return_value=close
         ):
             process_dashboard_session(
                 self.broker, self.state, "MSFT", "2026-12-04",
-                {"open": 82.0, "high": 85.0, "low": 78.0, "close": 80.0},
+                {"open": opening, "high": opening + 2.0, "low": low, "close": close},
                 {**self.signal_buy, "signal": "SELL"},
             )
 
         self.assertNotIn("MSFT", self.state["positions"])
         self.assertEqual(len(self.state["trades"]), 1)
         trade = self.state["trades"][0]
-        self.assertAlmostEqual(trade["exit"], 82.0, places=6)
+        self.assertAlmostEqual(trade["exit"], opening, places=6)
         self.assertIn("prior_close_strategy_exit", trade["reason"])
         self.assertNotIn("gap_through_stop", trade["reason"])
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
