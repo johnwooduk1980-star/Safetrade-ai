@@ -201,7 +201,9 @@ class DashboardExecutionTests(unittest.TestCase):
 
     def test_scan_level_persistence_failure_restores_all_real_broker_changes(self):
         from copy import deepcopy
-        from research.dashboard_scan_commit import commit_dashboard_scan
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
 
         state = {
             "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
@@ -214,6 +216,7 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
         before_state = deepcopy(state)
         before_cash = broker.cash
+        scan_snapshot = capture_dashboard_scan_state(state, broker)
 
         result = process_dashboard_session(
             broker, state, "MSFT", "2026-12-03", self.ohlc,
@@ -230,6 +233,7 @@ class DashboardExecutionTests(unittest.TestCase):
             commit_dashboard_scan(
                 state, broker, [{"Ticker": "MSFT", "Action": "Paper sell"}],
                 ["MSFT"], "new scan", failed_persist,
+                before_snapshot=scan_snapshot,
             )
 
         self.assertEqual(state, before_state)
