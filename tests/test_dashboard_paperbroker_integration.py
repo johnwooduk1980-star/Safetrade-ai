@@ -145,8 +145,12 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
                 self.assertFalse(broker.sell("MSFT", 10.0, "test"))
                 self.assertEqual(broker.positions, before_positions)
                 self.assertEqual(state["trades"], before_trades)
-                self.assertEqual(broker.cash, invalid_cash)
-                self.assertEqual(state["cash"], invalid_cash)
+                if isinstance(invalid_cash, float) and invalid_cash != invalid_cash:
+                    self.assertNotEqual(broker.cash, broker.cash)
+                    self.assertNotEqual(state["cash"], state["cash"])
+                else:
+                    self.assertEqual(broker.cash, invalid_cash)
+                    self.assertEqual(state["cash"], invalid_cash)
 
     def test_broker_rejects_divergent_cash_views_without_mutation(self):
         state = fresh_state()
