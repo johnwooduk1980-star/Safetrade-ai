@@ -449,6 +449,8 @@ class PaperBroker:
         self.state = state
         self.cash = cash
         self.positions = positions
+        import threading
+        self._ledger_lock = threading.RLock()
 
     def _cash_ledger_valid(self):
         """Reject corrupted or divergent cash views before any broker mutation.
@@ -562,6 +564,11 @@ class PaperBroker:
         return locked
 
     def buy(self, ticker, price_gbp, stop_pct):
+        """Serialize paper entries against the shared in-memory cash ledger."""
+        with self._ledger_lock:
+            return self._buy_unlocked(ticker, price_gbp, stop_pct)
+
+    def _buy_unlocked(self, ticker, price_gbp, stop_pct):
         # Validate every caller-controlled value and fee before risk checks or
         # account mutation. bool is rejected explicitly (bool is an int in Python).
         if isinstance(price_gbp, bool) or isinstance(stop_pct, bool):
@@ -656,6 +663,11 @@ class PaperBroker:
         return new_stop
 
     def sell(self, ticker, price_gbp, reason):
+        """Serialize exits with entries to protect the shared paper ledger."""
+        with self._ledger_lock:
+            return self._sell_unlocked(ticker, price_gbp, reason)
+
+    def _sell_unlocked(self, ticker, price_gbp, reason):
         # Validate the exit quote before touching the ledger. An invalid quote
         # must never remove a position or create a cash/trade mutation.
         if isinstance(price_gbp, bool):
