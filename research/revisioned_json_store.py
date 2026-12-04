@@ -138,6 +138,10 @@ class RevisionedJsonStore:
                 except FileNotFoundError:
                     # Another cleanup pass may have removed it after enumeration.
                     continue
+                except OSError:
+                    # Cleanup is best-effort: a locked/read-only orphan must
+                    # never make a valid committed snapshot unavailable.
+                    continue
 
     def read(self) -> tuple[dict[str, Any], int | str | None]:
         with _exclusive_file_lock(self.lock_path):
