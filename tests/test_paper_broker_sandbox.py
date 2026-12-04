@@ -812,5 +812,25 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state["locked"], before["locked"])
         self.assertEqual(self.broker.cash, 50.0)
 
+    def test_sell_rejects_zero_negative_nan_and_infinite_prices_without_mutation(self):
+        for price in [0, -0.01, float("nan"), float("inf"), float("-inf")]:
+            with self.subTest(price=price):
+                state = {
+                    "starting_cash": 50.0, "cash": 50.0, "positions": {},
+                    "trades": [], "watchlist": ["VUSA.L"],
+                    "day_start_equity": 50.0, "day": str(date.today()),
+                    "peak_equity": 50.0, "locked": False,
+                }
+                broker = bot.PaperBroker(state)
+                self.assertTrue(broker.buy("VUSA.L", 10.0, 0.10))
+                position_before = dict(state["positions"]["VUSA.L"])
+                cash_before = broker.cash
+                trades_before = list(state["trades"])
+                self.assertFalse(broker.sell("VUSA.L", price, "invalid quote"))
+                self.assertEqual(state["positions"]["VUSA.L"], position_before)
+                self.assertEqual(broker.cash, cash_before)
+                self.assertEqual(state["cash"], cash_before)
+                self.assertEqual(state["trades"], trades_before)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
