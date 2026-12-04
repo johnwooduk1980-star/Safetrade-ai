@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from contextlib import contextmanager
 
 
 def capture_dashboard_scan_state(state, broker):
@@ -38,6 +39,16 @@ def commit_dashboard_scan(
         state["last_scan"] = deepcopy(scan_rows)
         state["last_scan_date"] = scan_date
         persist(state)
+    except BaseException:
+        rollback_dashboard_scan(state, broker, snapshot)
+        raise
+
+
+@contextmanager
+def dashboard_scan_guard(state, broker, snapshot):
+    """Roll back the complete watchlist if execution is interrupted at any point."""
+    try:
+        yield
     except BaseException:
         rollback_dashboard_scan(state, broker, snapshot)
         raise
