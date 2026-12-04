@@ -44,7 +44,12 @@ def save_session_state(
     session_state: MutableMapping[str, Any],
     state: dict[str, Any],
 ) -> int:
-    """Compare-and-swap using this browser session's last loaded revision."""
+    """Compare-and-swap using this browser session's last loaded revision.
+
+    A stale save raises ConcurrentStateUpdate and deliberately leaves the
+    session revision unchanged; callers must reload and reconcile, never retry
+    the old snapshot against a newer account revision.
+    """
     expected_revision = session_state.get(REVISION_SESSION_KEY, _MISSING)
     if expected_revision is _MISSING:
         raise RuntimeError(
