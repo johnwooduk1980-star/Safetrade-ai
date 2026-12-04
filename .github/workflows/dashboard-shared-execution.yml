@@ -34,5 +34,5 @@ jobs:
           pip install -r requirements.txt
       - name: Test shared dashboard execution
         run: python -m unittest -v tests.test_dashboard_execution tests.test_dashboard_fx_conversion tests.test_dashboard_revision_integration
-      - name: Test existing daily-bar and FX execution contracts
-        run: python -m unittest -v tests.test_daily_bar_execution tests.test_daily_bar_position tests.test_fx_timestamp_alignment tests.test_paper_scan_pipeline
+      - name: Test existing daily-bar, FX and end-to-end paper scan contracts
+        run: python -m unittest -v tests.test_legacy_execution_diagnostics tests.test_fx_timestamp_alignment tests.test_paper_scan_pipeline
