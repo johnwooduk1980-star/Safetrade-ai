@@ -115,6 +115,37 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.broker.cash, 50.0 - expected_cost, places=12)
         self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
 
+    def test_separate_broker_instances_cannot_double_sell_shared_position(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        second_broker = bot.PaperBroker(self.state)
+        start = threading.Barrier(3)
+        outcomes = []
+        errors = []
+
+        def sell(broker, reason):
+            try:
+                start.wait(timeout=5)
+                outcomes.append(broker.sell("VUSA.L", 11.0, reason))
+            except BaseException as exc:
+                errors.append(exc)
+
+        first = threading.Thread(target=sell, args=(self.broker, "concurrent exit A"))
+        second = threading.Thread(target=sell, args=(second_broker, "concurrent exit B"))
+        first.start()
+        second.start()
+        start.wait(timeout=5)
+        first.join(5)
+        second.join(5)
+
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(outcomes), [False, True])
+        self.assertNotIn("VUSA.L", self.state["positions"])
+        self.assertEqual(len(self.state["trades"]), 1)
+        self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
+        self.assertGreater(self.state["cash"], 50.0)
+
     def test_separate_broker_instances_serialize_shared_account_entries(self):
         second_broker = bot.PaperBroker(self.state)
         first_entered_risk = threading.Event()
