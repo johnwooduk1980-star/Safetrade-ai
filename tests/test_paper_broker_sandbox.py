@@ -1707,6 +1707,22 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 expected = min(risk_ceiling, allocation_ceiling, cash_ceiling)
                 self.assertAlmostEqual(quantity, expected, places=12)
 
+    def test_buy_uses_one_equity_snapshot_for_risk_and_position_sizing(self):
+        # A second market/FX valuation is deliberately made to fail. A valid
+        # entry must use the first snapshot consistently rather than mutate
+        # risk metadata and then fail on a second external data read.
+        with patch.object(
+            self.broker, "equity",
+            side_effect=[50.0, RuntimeError("unexpected second valuation")],
+        ) as valuation:
+            self.assertTrue(self.broker.buy("MSFT", 10.0, 0.10))
+        valuation.assert_called_once_with()
+        self.assertIn("MSFT", self.state["positions"])
+        self.assertEqual(self.state["day_start_equity"], 50.0)
+        self.assertEqual(self.state["peak_equity"], 50.0)
+        self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=12)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
