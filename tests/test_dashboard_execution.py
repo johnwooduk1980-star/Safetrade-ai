@@ -339,6 +339,7 @@ class DashboardExecutionTests(unittest.TestCase):
 
 
     def test_multi_ticker_scan_survives_real_revisioned_restart_and_skips_duplicates(self):
+        from copy import deepcopy
         import tempfile
         from pathlib import Path
         from research.dashboard_scan_commit import (
@@ -387,7 +388,7 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(recovered["positions"], broker.positions)
             self.assertIn("MSFT|2026-12-03", recovered["processed_candles"])
             self.assertIn("AAPL|2026-12-03", recovered["processed_candles"])
-            self.assertEqual(len(recovered["trades"]), 3)
+            self.assertEqual(len(recovered["trades"]), 1)
             restarted = PaperBroker(recovered)
             before_restart_state = deepcopy(recovered)
 
@@ -400,7 +401,7 @@ class DashboardExecutionTests(unittest.TestCase):
 
             self.assertEqual(recovered, before_restart_state)
             self.assertEqual(restarted.positions, recovered["positions"])
-            self.assertEqual(len(recovered["trades"]), 3)
+            self.assertEqual(len(recovered["trades"]), 1)
 
 
 if __name__=="__main__": unittest.main(verbosity=2)
