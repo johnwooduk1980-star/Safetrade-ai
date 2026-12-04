@@ -100,12 +100,9 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
             barrier.wait(timeout=5)
             return broker.buy(ticker, 40.0, 0.10)
 
-        with patch.dict("bot.CONFIG", {
-            "risk_per_trade": 1.0,
-            "max_position_fraction": 1.0,
-        }), patch("bot.load_prices", return_value=pd.DataFrame({"Close": [40.0]})), patch(
-            "bot.price_in_gbp", return_value=40.0
-        ):
+        with patch("bot._risk_sized_quantity", return_value=0.9), patch(
+            "bot.load_prices", return_value=pd.DataFrame({"Close": [40.0]})
+        ), patch("bot.price_in_gbp", return_value=40.0):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results = list(pool.map(enter, ("MSFT", "AAPL")))
 
