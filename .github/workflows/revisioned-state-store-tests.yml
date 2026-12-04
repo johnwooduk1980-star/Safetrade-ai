@@ -2,7 +2,7 @@ name: SAFETRADE revisioned state store regression
 on:
   workflow_dispatch:
   push:
-    branches: [v46-v24-independent-ledger-tests]
+    branches: [v46-v24-independent-ledger-tests, v47-recovery-lock-regressions]
     paths:
       - "research/revisioned_json_store.py"
       - "research/streamlit_state_adapter.py"
