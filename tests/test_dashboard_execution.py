@@ -49,6 +49,32 @@ def _dashboard_restart_writer(path, ohlc, sell_signal, results):
     results.put({"writer": "committed", "action": outcome["action"]})
 
 
+def _dashboard_crash_writer_before_directory_sync(path, ohlc, sell_signal, results):
+    import os
+    import research.revisioned_json_store as store_module
+    from research.dashboard_scan_commit import capture_dashboard_scan_state, commit_dashboard_scan
+    from research.revisioned_json_store import RevisionedJsonStore
+    from research.streamlit_state_adapter import load_session_state, save_session_state
+    real_fsync = store_module.os.fsync
+    calls = 0
+    def crash_on_directory_sync(fd):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return real_fsync(fd)
+        os._exit(24)  # os.replace has completed; parent-directory fsync has not begun
+    store_module.os.fsync = crash_on_directory_sync
+    store = RevisionedJsonStore(path)
+    session = {}
+    state = load_session_state(store, session, {})
+    broker = PaperBroker(state)
+    snapshot = capture_dashboard_scan_state(state, broker)
+    outcome = process_dashboard_session(broker, state, 'MSFT', '2026-12-03', ohlc, sell_signal)
+    commit_dashboard_scan(state, broker, [{'Ticker': 'MSFT', 'Action': outcome['action']}],
+        ['MSFT'], 'crash-boundary-test',
+        lambda committed: save_session_state(store, session, committed), before_snapshot=snapshot)
+    results.put({'unexpected': 'writer returned without crashing'})
+
 def _dashboard_restart_reader(path, ohlc, results):
     import copy
     from research.revisioned_json_store import RevisionedJsonStore
@@ -692,6 +718,44 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(broker_b.positions, session_b_state["positions"])
             self.assertIs(broker_b.positions, session_b_state["positions"])
 
+
+    def test_process_crash_after_replace_before_directory_sync_recovers_in_fresh_dashboard_process(self):
+        import multiprocessing
+        import tempfile
+        from pathlib import Path
+        from research.revisioned_json_store import RevisionedJsonStore
+        initial = {
+            'starting_cash': 50.0, 'cash': 50.0, 'positions': {}, 'trades': [],
+            'watchlist': ['MSFT'], 'day_start_equity': 50.0, 'day': '2026-12-03',
+            'peak_equity': 50.0, 'locked': False, 'processed_candles': {},
+            'last_scan': [], 'last_scan_date': None,
+        }
+        self.assertTrue(PaperBroker(initial).buy('MSFT', 10.0, 0.10))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'dashboard-state.json'
+            RevisionedJsonStore(path).compare_and_swap(None, initial)
+            context = multiprocessing.get_context('spawn')
+            writer_results = context.Queue()
+            writer = context.Process(target=_dashboard_crash_writer_before_directory_sync,
+                args=(str(path), self.ohlc, dict(self.buy, signal='SELL'), writer_results))
+            writer.start()
+            writer.join(15)
+            self.assertFalse(writer.is_alive(), 'crash-boundary writer did not exit')
+            self.assertEqual(writer.exitcode, 24)
+            reader_results = context.Queue()
+            reader = context.Process(target=_dashboard_restart_reader,
+                args=(str(path), self.ohlc, reader_results))
+            reader.start()
+            reader.join(15)
+            self.assertFalse(reader.is_alive(), 'fresh recovery process did not exit')
+            self.assertEqual(reader.exitcode, 0)
+            recovered = reader_results.get(timeout=3)
+            self.assertEqual(recovered['reader'], 'reloaded')
+            self.assertEqual(recovered['action'], 'skip_duplicate')
+            self.assertEqual(recovered['trade_count'], 1)
+            self.assertNotIn('MSFT', recovered['positions'])
+            self.assertTrue(recovered['unchanged'])
+            self.assertEqual(recovered['revision'], 2)
 
     def test_directory_fsync_unknown_outcome_rolls_back_memory_and_reloads_commit(self):
         import os
