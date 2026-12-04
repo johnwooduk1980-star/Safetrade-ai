@@ -340,6 +340,17 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertEqual(state, {"cash": 50.0})
         self.assertEqual(revision, 1)
 
+    def test_directory_scan_failure_does_not_block_valid_compare_and_swap(self):
+        self.store.compare_and_swap(None, {"cash": 50.0})
+        with patch("research.revisioned_json_store.os.scandir",
+                   side_effect=PermissionError("synthetic directory enumeration denial")):
+            revision = self.store.compare_and_swap(1, {"cash": 45.0})
+
+        self.assertEqual(revision, 2)
+        state, actual_revision = self.store.read()
+        self.assertEqual(state, {"cash": 45.0})
+        self.assertEqual(actual_revision, 2)
+
     def test_process_termination_immediately_after_replace_recovers_new_snapshot(self):
         revision = self.store.compare_and_swap(None, {"cash": 50.0})
         context = multiprocessing.get_context("spawn")
