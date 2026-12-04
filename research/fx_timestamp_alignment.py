@@ -18,6 +18,8 @@ def align_fx_observations(asset_times, observations, max_age="2D"):
     if assets.tz is None or assets.hasnans:
         raise ValueError("Asset timestamps must be valid and timezone-aware.")
     assets = assets.tz_convert("UTC")
+    if isinstance(max_age, (bool, np.bool_)):
+        raise ValueError("FX maximum age must be a finite non-negative duration.")
     try:
         tolerance = pd.Timedelta(max_age)
     except (TypeError, ValueError, OverflowError) as exc:
