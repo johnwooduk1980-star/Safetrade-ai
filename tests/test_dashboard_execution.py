@@ -139,7 +139,9 @@ class DashboardExecutionTests(unittest.TestCase):
     def test_duplicate_session_skips_without_dereferencing_malformed_signal(self):
         self.state["processed_candles"]["MSFT|2026-12-03"] = True
         b = Broker()
-        result = self.run_session(b, signal=None)
+        result = process_dashboard_session(
+            b, self.state, "MSFT", "2026-12-03", self.ohlc, None
+        )
         self.assertEqual(result["action"], "skip_duplicate")
         self.assertIsNone(result["signal"])
         self.assertEqual(b.positions, {})
