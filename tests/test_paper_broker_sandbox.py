@@ -1008,6 +1008,54 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             self.assertEqual(recovered_revision, revision)
 
 
+
+    def test_revisioned_store_replace_failure_preserves_last_committed_snapshot(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "research-paper-state.json"
+            store = RevisionedJsonStore(target)
+            revision = store.compare_and_swap(None, {"cash": 50.0, "positions": {}})
+            original_bytes = target.read_bytes()
+            with patch("research.revisioned_json_store.os.replace", side_effect=OSError("synthetic replace failure")):
+                with self.assertRaisesRegex(OSError, "synthetic replace failure"):
+                    store.compare_and_swap(revision, {"cash": 49.0, "positions": {}})
+            self.assertEqual(target.read_bytes(), original_bytes)
+            self.assertEqual(
+                {path.name for path in Path(directory).iterdir()},
+                {target.name, target.name + ".lock"},
+            )
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered, {"cash": 50.0, "positions": {}})
+            self.assertEqual(recovered_revision, revision)
+
+    def test_concurrent_revisioned_updates_allow_only_one_writer_from_same_revision(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from research.revisioned_json_store import RevisionedJsonStore, ConcurrentStateUpdate
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "research-paper-state.json")
+            revision = store.compare_and_swap(None, {"cash": 50.0})
+            gate = Barrier(2)
+
+            def attempt(new_cash):
+                gate.wait()
+                try:
+                    return ("committed", store.compare_and_swap(revision, {"cash": new_cash}))
+                except ConcurrentStateUpdate:
+                    return ("stale", None)
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                outcomes = list(executor.map(attempt, (49.0, 48.0)))
+
+            self.assertEqual(sum(result[0] == "committed" for result in outcomes), 1)
+            self.assertEqual(sum(result[0] == "stale" for result in outcomes), 1)
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered_revision, revision + 1)
+            self.assertIn(recovered["cash"], (48.0, 49.0))
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
