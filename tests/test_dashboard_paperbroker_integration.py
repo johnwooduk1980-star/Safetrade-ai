@@ -1,0 +1,119 @@
+"""Integration checks using the real PaperBroker behind dashboard execution."""
+import sys
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from bot import PaperBroker
+from research.dashboard_execution import process_dashboard_session
+
+
+def fresh_state():
+    return {
+        "starting_cash": 50.0,
+        "cash": 50.0,
+        "positions": {},
+        "trades": [],
+        "day_start_equity": 50.0,
+        "day": str(date.today()),
+        "peak_equity": 50.0,
+        "locked": False,
+        "processed_candles": {},
+    }
+
+
+class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.state = fresh_state()
+        self.broker = PaperBroker(self.state)
+        self.signal_buy = {
+            "signal": "BUY", "stop_pct": 0.10, "atr_pct": 0.02,
+            "reason": "test prior-close BUY",
+        }
+
+    def test_dashboard_buy_updates_real_broker_and_persisted_cash_ledger(self):
+        bars = pd.DataFrame({"Close": [10.0]})
+        with patch("bot.load_prices", return_value=bars), patch(
+            "bot.price_in_gbp", return_value=10.0
+        ):
+            result = process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-03",
+                {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
+                self.signal_buy,
+            )
+
+        self.assertIn("MSFT", self.state["positions"])
+        position = self.state["positions"]["MSFT"]
+        self.assertGreater(position["quantity"], 0)
+        self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
+        self.assertAlmostEqual(
+            self.state["cash"] + position["cost"], 50.0, places=8
+        )
+        self.assertEqual(
+            self.state["processed_candles"]["MSFT|2026-12-03"], True
+        )
+        self.assertIn("Paper buy opened", result["action"])
+
+    def test_dashboard_strategy_exit_reconciles_real_cash_fees_and_trade_history(self):
+        bars = pd.DataFrame({"Close": [10.0]})
+        with patch("bot.load_prices", return_value=bars), patch(
+            "bot.price_in_gbp", return_value=10.0
+        ):
+            process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-03",
+                {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
+                self.signal_buy,
+            )
+            position = self.state["positions"]["MSFT"]
+            before_cash = self.broker.cash
+            result = process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-04",
+                {"open": 10.25, "high": 10.4, "low": 10.1, "close": 10.3},
+                {**self.signal_buy, "signal": "SELL"},
+            )
+
+        self.assertNotIn("MSFT", self.state["positions"])
+        self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
+        self.assertEqual(len(self.state["trades"]), 1)
+        trade = self.state["trades"][0]
+        self.assertAlmostEqual(trade["exit"], 10.25, places=4)
+        self.assertAlmostEqual(trade["quantity"], position["quantity"], places=6)
+        self.assertGreater(self.broker.cash, before_cash)
+        self.assertIn("Paper sell", result["action"])
+        self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-04"])
+
+    def test_rejected_real_broker_exit_rolls_back_session_and_keeps_position(self):
+        bars = pd.DataFrame({"Close": [10.0]})
+        with patch("bot.load_prices", return_value=bars), patch(
+            "bot.price_in_gbp", return_value=10.0
+        ):
+            process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-03",
+                {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
+                self.signal_buy,
+            )
+            original_cash = self.broker.cash
+            original_position = dict(self.state["positions"]["MSFT"])
+            self.state["trades"] = "corrupt-ledger"
+            with self.assertRaises(RuntimeError):
+                process_dashboard_session(
+                    self.broker, self.state, "MSFT", "2026-12-04",
+                    {"open": 10.25, "high": 10.4, "low": 10.1, "close": 10.3},
+                    {**self.signal_buy, "signal": "SELL"},
+                )
+
+        self.assertAlmostEqual(self.broker.cash, original_cash, places=10)
+        self.assertEqual(self.state["positions"]["MSFT"], original_position)
+        self.assertNotIn("MSFT|2026-12-04", self.state["processed_candles"])
+        self.assertIs(self.broker.state, self.state)
+        self.assertIs(self.broker.positions, self.state["positions"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
