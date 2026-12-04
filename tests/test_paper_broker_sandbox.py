@@ -2,8 +2,10 @@
 
 CI trigger refreshed 2026-12-03; test logic unchanged.
 
-All tests use in-memory state. They never call load_state/save_state and never
-read or write paper_state.json or connect to a broker.
+All broker tests use in-memory state. No test reads or writes the repository or
+production paper_state.json and none connects to a broker. The save_state
+regressions explicitly redirect STATE_FILE to a temporary directory; revisioned
+store tests use temporary files only.
 """
 import sys
 import tempfile
