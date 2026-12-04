@@ -19,7 +19,7 @@ class DashboardRevisionIntegrationTests(unittest.TestCase):
 
     def test_all_dashboard_write_paths_use_guarded_save(self):
         # Settings paths persist directly; the scan path delegates through the
-        # shared commit boundary so a failed save can restore the pre-scan state.
+        # shared commit boundary using a snapshot captured before ticker execution.
         self.assertEqual(self.source.count("persist_state(state)"), 2)
         self.assertIn("commit_dashboard_scan(", self.source)
         self.assertIn("persist_state,", self.source)
