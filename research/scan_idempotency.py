@@ -1,13 +1,17 @@
 """Idempotency helpers for completed daily-candle research scans."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 
 def candle_session_key(ticker: str, session_date: str | date) -> str:
-    symbol = str(ticker).strip().upper()
+    if not isinstance(ticker, str):
+        raise ValueError("Ticker must be a string.")
+    symbol = ticker.strip().upper()
     if not symbol:
         raise ValueError("Ticker must not be blank.")
+    if isinstance(session_date, datetime):
+        raise ValueError("Session date must not include a time.")
     if isinstance(session_date, date):
         day = session_date
     elif isinstance(session_date, str):
