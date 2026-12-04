@@ -404,4 +404,73 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(len(recovered["trades"]), 1)
 
 
+    def test_stale_durable_revision_rolls_back_complete_multi_ticker_scan(self):
+        from copy import deepcopy
+        import tempfile
+        from pathlib import Path
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
+        from research.revisioned_json_store import (
+            ConcurrentStateUpdate, RevisionedJsonStore,
+        )
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT", "AAPL"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [{"old": "result"}],
+            "last_scan_date": "previous scan",
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+        before_state = deepcopy(state)
+        before_cash = broker.cash
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            revision = store.compare_and_swap(None, state)
+            snapshot = capture_dashboard_scan_state(state, broker)
+
+            process_dashboard_session(
+                broker, state, "MSFT", "2026-12-03", self.ohlc,
+                dict(self.buy, signal="SELL", reason="stale conflict exit"),
+            )
+            process_dashboard_session(
+                broker, state, "AAPL", "2026-12-03", self.ohlc,
+                dict(self.buy, signal="BUY"),
+            )
+            self.assertNotIn("MSFT", broker.positions)
+            self.assertIn("AAPL", broker.positions)
+
+            # A second session wins the revision before this scan attempts
+            # its durable commit. The scan must fail closed and roll back.
+            concurrent_state = deepcopy(before_state)
+            concurrent_state["other_session_marker"] = "committed first"
+            competing_revision = store.compare_and_swap(revision, concurrent_state)
+            self.assertEqual(competing_revision, revision + 1)
+
+            with self.assertRaises(ConcurrentStateUpdate):
+                commit_dashboard_scan(
+                    state, broker,
+                    [{"Ticker": "MSFT", "Action": "Paper sell"},
+                     {"Ticker": "AAPL", "Action": "Paper buy"}],
+                    ["MSFT", "AAPL"], "2026-12-03",
+                    lambda committed: store.compare_and_swap(revision, committed),
+                    before_snapshot=snapshot,
+                )
+
+            self.assertEqual(state, before_state)
+            self.assertAlmostEqual(broker.cash, before_cash)
+            self.assertEqual(broker.positions, state["positions"])
+            self.assertIs(broker.positions, state["positions"])
+
+            durable_state, durable_revision = store.read()
+            self.assertEqual(durable_revision, competing_revision)
+            self.assertEqual(durable_state, concurrent_state)
+            self.assertNotIn("MSFT|2026-12-03", durable_state["processed_candles"])
+            self.assertNotIn("AAPL|2026-12-03", durable_state["processed_candles"])
+            self.assertEqual(durable_state["trades"], before_state["trades"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
