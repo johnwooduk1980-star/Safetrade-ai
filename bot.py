@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
-from research.revisioned_json_store import _exclusive_file_lock
+from research.revisioned_json_store import _exclusive_file_lock, _fsync_parent_directory
 from research.fx_timestamp_alignment import align_fx_observations
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
@@ -96,6 +96,10 @@ def save_state(state):
                 os.fsync(handle.fileno())
             os.replace(temporary_path, destination)
             temporary_path = None
+            # Match the revisioned dashboard store: after atomic replacement,
+            # sync the parent directory on POSIX. If this fails, replacement
+            # may already be visible; callers must reload before retrying.
+            _fsync_parent_directory(destination, 0)
         finally:
             if temporary_path is not None:
                 try:
