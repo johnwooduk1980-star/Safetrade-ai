@@ -117,8 +117,31 @@ class RevisionedJsonStore:
             raise ValueError("Persisted state envelope is malformed.")
         return state, revision
 
+    def _remove_orphan_temporary_files(self) -> None:
+        """Remove abandoned store temp files while the cross-process lock is held.
+
+        Every live writer uses this same lock, so a matching regular file cannot
+        belong to an in-flight compare-and-swap. A process killed before replace
+        releases its OS lock automatically; its leftover temp file is then safe
+        to remove. Directories and symlinks are deliberately left untouched.
+        """
+        if not self.path.parent.exists():
+            return
+        prefix = f".{self.path.name}."
+        with os.scandir(self.path.parent) as entries:
+            for entry in entries:
+                if not entry.name.startswith(prefix) or not entry.name.endswith(".tmp"):
+                    continue
+                try:
+                    if entry.is_file(follow_symlinks=False):
+                        Path(entry.path).unlink()
+                except FileNotFoundError:
+                    # Another cleanup pass may have removed it after enumeration.
+                    continue
+
     def read(self) -> tuple[dict[str, Any], int | str | None]:
         with _exclusive_file_lock(self.lock_path):
+            self._remove_orphan_temporary_files()
             raw = self.path.read_bytes() if self.path.exists() else None
             return self._decode(raw)
 
@@ -130,6 +153,7 @@ class RevisionedJsonStore:
         # Validate serialisation before acquiring the lock or touching disk.
         json.dumps(state, allow_nan=False, sort_keys=True)
         with _exclusive_file_lock(self.lock_path):
+            self._remove_orphan_temporary_files()
             current = self.path.read_bytes() if self.path.exists() else None
             _, actual_revision = self._decode(current)
             if actual_revision != expected_revision:
