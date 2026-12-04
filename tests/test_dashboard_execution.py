@@ -168,4 +168,34 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertNotIn("MSFT|2026-12-03", state["processed_candles"])
 
 
+
+    def test_real_broker_sell_rolls_back_if_candle_commit_fails(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+        from research import dashboard_execution
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {},
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+        before_state = deepcopy(state)
+        before_cash = broker.cash
+        with patch.object(
+            dashboard_execution, "mark_candle_processed",
+            side_effect=OSError("synthetic candle commit failure"),
+        ):
+            with self.assertRaisesRegex(OSError, "synthetic candle commit failure"):
+                process_dashboard_session(
+                    broker, state, "MSFT", "2026-12-03", self.ohlc,
+                    dict(self.buy, signal="SELL"),
+                )
+        self.assertEqual(state, before_state)
+        self.assertAlmostEqual(broker.cash, before_cash)
+        self.assertEqual(broker.positions, state["positions"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
