@@ -589,6 +589,24 @@ class PaperBroker:
                 or ticker in self.positions):
             return False
 
+        # Validate sizing configuration before _risk_locked(), which updates
+        # daily/peak risk metadata. A rejected entry must not mutate account
+        # risk state merely because the sizing configuration is malformed.
+        try:
+            risk_raw = CONFIG["risk_per_trade"]
+            allocation_raw = CONFIG["max_position_fraction"]
+            if isinstance(risk_raw, bool) or isinstance(allocation_raw, bool):
+                return False
+            risk_fraction = float(risk_raw)
+            allocation_fraction = float(allocation_raw)
+        except (TypeError, ValueError, OverflowError, KeyError):
+            return False
+        if (not __import__("math").isfinite(risk_fraction)
+                or not __import__("math").isfinite(allocation_fraction)
+                or not 0 < risk_fraction <= 1
+                or not 0 < allocation_fraction <= 1):
+            return False
+
         if not self._cash_ledger_valid():
             return False
         if self._risk_locked():
