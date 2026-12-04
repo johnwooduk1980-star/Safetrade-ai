@@ -668,8 +668,10 @@ class PaperBroker:
             return self._sell_unlocked(ticker, price_gbp, reason)
 
     def _sell_unlocked(self, ticker, price_gbp, reason):
-        # Validate the exit quote before touching the ledger. An invalid quote
-        # must never remove a position or create a cash/trade mutation.
+        # Validate every trade field before touching the ledger. Trade history
+        # must remain serialisable and useful for audit/recovery.
+        if not isinstance(reason, str) or not reason.strip():
+            return False
         if isinstance(price_gbp, bool):
             return False
         try:
