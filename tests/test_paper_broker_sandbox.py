@@ -847,6 +847,37 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.state["trades"][-1]["pnl"], round(expected_pnl, 2), places=2)
         self.assertAlmostEqual(self.broker.cash, round(self.broker.cash, 2), places=2)
 
+    def test_repeated_fractional_round_trips_reconcile_every_ledger_transaction(self):
+        starting_cash = self.broker.cash
+        realised_pnl = 0.0
+        for cycle in range(20):
+            with self.subTest(cycle=cycle, phase="buy"):
+                price = 10.0 + cycle * 0.001
+                self.assertTrue(self.broker.buy("VUSA.L", price, 0.10))
+                position = dict(self.state["positions"]["VUSA.L"])
+                self.assertGreater(position["quantity"], 0)
+                self.assertNotEqual(position["quantity"], round(position["quantity"]))
+                self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
+                self.assertAlmostEqual(
+                    self.broker.cash + sum(p["cost"] for p in self.state["positions"].values()),
+                    starting_cash + realised_pnl, places=8,
+                )
+            with self.subTest(cycle=cycle, phase="sell"):
+                exit_price = price * 1.02
+                proceeds = position["quantity"] * exit_price * (1 - bot.CONFIG["cost_per_side"])
+                cycle_pnl = proceeds - position["cost"]
+                self.assertTrue(self.broker.sell("VUSA.L", exit_price, "fractional stress cycle"))
+                realised_pnl += cycle_pnl
+                self.assertNotIn("VUSA.L", self.state["positions"])
+                self.assertEqual(len(self.state["trades"]), cycle + 1)
+                self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
+                self.assertAlmostEqual(self.broker.cash, starting_cash + realised_pnl, places=8)
+                self.assertAlmostEqual(
+                    self.broker.cash + sum(p["cost"] for p in self.state["positions"].values()),
+                    starting_cash + sum(float(t["pnl"]) for t in self.state["trades"]),
+                    places=8,
+                )
+
     def test_daily_lock_resets_on_new_day_but_peak_drawdown_is_retained(self):
         self.state["day_start_equity"] = 50.0
         self.state["cash"] = 49.4
