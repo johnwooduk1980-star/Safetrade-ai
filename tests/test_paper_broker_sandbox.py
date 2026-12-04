@@ -931,6 +931,26 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                     starting_cash + realised_pnl, places=8,
                 )
 
+    def test_sub_pound_equity_uses_true_percentage_for_daily_and_peak_locks(self):
+        # A £0.50 account losing 1.5% must breach a 1% daily limit. Flooring
+        # the denominator at £1 incorrectly reports only a 0.75% loss.
+        self.state["day_start_equity"] = 0.50
+        self.state["peak_equity"] = 0.50
+        self.state["cash"] = 0.4925
+        self.broker.cash = 0.4925
+        with patch.object(self.broker, "equity", return_value=0.4925):
+            self.assertTrue(self.broker._risk_locked())
+
+        # Independently verify the peak-to-trough guard at the same balance.
+        self.state["day"] = str(date.today())
+        self.state["day_start_equity"] = 0.50
+        self.state["peak_equity"] = 0.50
+        self.state["locked"] = False
+        bot.CONFIG["daily_loss_limit"] = 0.05
+        bot.CONFIG["max_drawdown"] = 0.01
+        with patch.object(self.broker, "equity", return_value=0.4925):
+            self.assertTrue(self.broker._risk_locked())
+
     def test_daily_lock_resets_on_new_day_but_peak_drawdown_is_retained(self):
         self.state["day_start_equity"] = 50.0
         self.state["cash"] = 49.4
