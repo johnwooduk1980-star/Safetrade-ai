@@ -217,13 +217,17 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertFalse(second.is_alive())
         self.assertEqual(errors, [])
         self.assertTrue(outcomes["first"])
-        self.assertFalse(outcomes["second"])
-        self.assertEqual(set(self.state["positions"]), {"VUSA.L"})
+        # The second, different-symbol entry runs only after the first commit.
+        # With the shared cash view refreshed it should size against the actual
+        # remaining cash and succeed without overspending.
+        self.assertTrue(outcomes["second"])
+        self.assertEqual(set(self.state["positions"]), {"VUSA.L", "MSFT"})
         total_position_cost = sum(
             position["cost"] for position in self.state["positions"].values()
         )
         self.assertAlmostEqual(self.state["cash"] + total_position_cost, 50.0, places=10)
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
+        self.assertAlmostEqual(second_broker.cash, self.state["cash"], places=10)
 
     def test_two_dashboard_sessions_reject_stale_save_without_lost_update(self):
         from research.revisioned_json_store import (
