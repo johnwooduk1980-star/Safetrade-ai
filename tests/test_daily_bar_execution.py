@@ -63,5 +63,25 @@ class DailyBarExecutionTests(unittest.TestCase):
                     self.resolve(**overrides)
 
 
+
+    def test_open_exactly_at_stop_is_gap_through_stop(self):
+        result = self.resolve(session_open=90.0, session_low=88.0)
+        self.assertEqual(result, {"reason": "gap_through_stop", "fill_price": 90.0})
+
+    def test_low_exactly_at_stop_is_intraday_stop(self):
+        result = self.resolve(session_open=100.0, session_low=90.0)
+        self.assertEqual(result, {"reason": "intraday_stop", "fill_price": 90.0})
+
+    def test_prior_close_exit_precedence_is_explicit_when_same_bar_also_hits_stop(self):
+        result = self.resolve(
+            session_open=100.0, session_low=80.0,
+            prior_close_strategy_exit=True,
+        )
+        self.assertEqual(
+            result,
+            {"reason": "prior_close_strategy_exit", "fill_price": 100.0},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
