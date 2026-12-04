@@ -19,6 +19,7 @@ from research.dashboard_execution import process_dashboard_session
 from research.dashboard_scan_commit import (
     capture_dashboard_scan_state,
     commit_dashboard_scan,
+    dashboard_scan_guard,
     rollback_dashboard_scan,
 )
 from research.streamlit_state_adapter import (
@@ -211,73 +212,74 @@ if st.button(
     scan_snapshot = capture_dashboard_scan_state(state, broker)
     scan_rows = []
 
-    for ticker in watchlist:
+    with dashboard_scan_guard(state, broker, scan_snapshot):
+        for ticker in watchlist:
 
-        try:
-            prices = load_prices(ticker)
-            candle_date = pd.Timestamp(prices.index[-1]).date().isoformat()
-            if has_processed_candle(state, ticker, candle_date):
+            try:
+                prices = load_prices(ticker)
+                candle_date = pd.Timestamp(prices.index[-1]).date().isoformat()
+                if has_processed_candle(state, ticker, candle_date):
+                    scan_rows.append({
+                        "Ticker": ticker,
+                        "Latest price (£)": "—",
+                        "Signal": "Already processed",
+                        "Trend": "—",
+                        "RSI": "—",
+                        "ADX": "—",
+                        "ATR": "—",
+                        "Initial stop distance": "—",
+                        "Action": f"Skipped — {candle_date} candle already processed",
+                    })
+                    continue
+
+                # Signals are calculated strictly through the candle before the
+                # session being processed. Current-session close is never used
+                # to generate a same-session fill.
+                prior_prices = prices.iloc[:-1]
+                if len(prior_prices) < CONFIG["trend_ema"] + 10:
+                    raise ValueError("Not enough prior completed candles for a next-open signal.")
+                signal = make_signal(prior_prices)
+                session_gbp = latest_session_ohlc_in_gbp(ticker, prices)
+                result = process_dashboard_session(
+                    broker, state, ticker, candle_date, session_gbp, signal
+                )
+
+                scan_rows.append({
+                    "Ticker": ticker,
+                    "Latest price (£)": round(result["price_gbp"], 2),
+                    "Signal": result["signal"],
+                    "Trend": signal["trend"],
+                    "RSI": round(signal["rsi"], 1),
+                    "ADX": round(signal["adx"], 1),
+                    "ATR": f"{signal['atr_pct'] * 100:.2f}%",
+                    "Initial stop distance": f"{signal['stop_pct'] * 100:.1f}%",
+                    "Action": result["action"],
+                    "Reason": result["reason"],
+                })
+
+            except Exception as exc:
+
                 scan_rows.append({
                     "Ticker": ticker,
                     "Latest price (£)": "—",
-                    "Signal": "Already processed",
+                    "Signal": "ERROR",
                     "Trend": "—",
                     "RSI": "—",
                     "ADX": "—",
                     "ATR": "—",
                     "Initial stop distance": "—",
-                    "Action": f"Skipped — {candle_date} candle already processed",
+                    "Action": "Not traded",
+                    "Reason": str(exc)[:180],
                 })
-                continue
 
-            # Signals are calculated strictly through the candle before the
-            # session being processed. Current-session close is never used
-            # to generate a same-session fill.
-            prior_prices = prices.iloc[:-1]
-            if len(prior_prices) < CONFIG["trend_ema"] + 10:
-                raise ValueError("Not enough prior completed candles for a next-open signal.")
-            signal = make_signal(prior_prices)
-            session_gbp = latest_session_ohlc_in_gbp(ticker, prices)
-            result = process_dashboard_session(
-                broker, state, ticker, candle_date, session_gbp, signal
-            )
-
-            scan_rows.append({
-                "Ticker": ticker,
-                "Latest price (£)": round(result["price_gbp"], 2),
-                "Signal": result["signal"],
-                "Trend": signal["trend"],
-                "RSI": round(signal["rsi"], 1),
-                "ADX": round(signal["adx"], 1),
-                "ATR": f"{signal['atr_pct'] * 100:.2f}%",
-                "Initial stop distance": f"{signal['stop_pct'] * 100:.1f}%",
-                "Action": result["action"],
-                "Reason": result["reason"],
-            })
-
-        except Exception as exc:
-
-            scan_rows.append({
-                "Ticker": ticker,
-                "Latest price (£)": "—",
-                "Signal": "ERROR",
-                "Trend": "—",
-                "RSI": "—",
-                "ADX": "—",
-                "ATR": "—",
-                "Initial stop distance": "—",
-                "Action": "Not traded",
-                "Reason": str(exc)[:180],
-            })
-
-            # A watchlist scan is one account transaction. Do not persist
-            # successful earlier tickers if any later ticker fails.
-            rollback_dashboard_scan(state, broker, scan_snapshot)
-            st.error(
-                f"Scan aborted at {ticker}; all changes from this scan were "
-                f"rolled back. No partial scan was saved: {str(exc)[:180]}"
-            )
-            st.stop()
+                # A watchlist scan is one account transaction. Do not persist
+                # successful earlier tickers if any later ticker fails.
+                rollback_dashboard_scan(state, broker, scan_snapshot)
+                st.error(
+                    f"Scan aborted at {ticker}; all changes from this scan were "
+                    f"rolled back. No partial scan was saved: {str(exc)[:180]}"
+                )
+                st.stop()
 
     scan_timestamp = str(
         pd.Timestamp.now(tz="Europe/London").strftime(
