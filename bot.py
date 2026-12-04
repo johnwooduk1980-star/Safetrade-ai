@@ -759,6 +759,28 @@ class PaperBroker:
                 trades = []
             if not isinstance(trades, list):
                 return False
+            # Existing history is part of the transaction's durable ledger.
+            # Reject malformed rows and JSON values before closing a position;
+            # otherwise persistence can fail after the in-memory sell commits.
+            required_trade_fields = {"date", "ticker", "entry", "exit", "quantity", "pnl", "reason"}
+            for row in trades:
+                if not isinstance(row, dict) or not required_trade_fields.issubset(row):
+                    return False
+                if (not isinstance(row["date"], str) or not row["date"]
+                        or not isinstance(row["ticker"], str) or not row["ticker"]
+                        or not isinstance(row["reason"], str) or not row["reason"]
+                        or any(isinstance(row[key], bool) for key in ("entry", "exit", "quantity", "pnl"))):
+                    return False
+                try:
+                    numeric_row = [float(row[key]) for key in ("entry", "exit", "quantity", "pnl")]
+                except (TypeError, ValueError, OverflowError):
+                    return False
+                if not all(__import__("math").isfinite(value) for value in numeric_row):
+                    return False
+            try:
+                json.dumps(trades, allow_nan=False)
+            except (TypeError, ValueError, OverflowError):
+                return False
             if not all(__import__("math").isfinite(v) for v in (gross, proceeds, pnl, new_cash)):
                 return False
         except (KeyError, TypeError, ValueError, OverflowError):
