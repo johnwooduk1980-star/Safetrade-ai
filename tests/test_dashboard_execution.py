@@ -124,6 +124,35 @@ def _dashboard_restart_reader(path, ohlc, results):
     })
 
 
+def _dashboard_multi_ticker_restart_reader(path, ohlc, results):
+    from copy import deepcopy
+    from bot import PaperBroker
+    from research.dashboard_execution import process_dashboard_session
+    from research.revisioned_json_store import RevisionedJsonStore
+    from research.streamlit_state_adapter import REVISION_SESSION_KEY, load_session_state
+
+    session = {}
+    state = load_session_state(RevisionedJsonStore(path), session, {})
+    broker = PaperBroker(state)
+    before = deepcopy(state)
+    outcomes = {}
+    for ticker in ("MSFT", "AAPL"):
+        result = process_dashboard_session(
+            broker, state, ticker, "2026-12-03", ohlc, None
+        )
+        outcomes[ticker] = result["action"]
+    results.put({
+        "revision": session[REVISION_SESSION_KEY],
+        "cash_matches": broker.cash == state["cash"],
+        "positions_match": broker.positions == state["positions"],
+        "positions_share_state": broker.positions is state["positions"],
+        "trade_count": len(state["trades"]),
+        "markers": sorted(state["processed_candles"]),
+        "outcomes": outcomes,
+        "unchanged": state == before,
+    })
+
+
 class DashboardExecutionTests(unittest.TestCase):
     def setUp(self):
         self.state = {"processed_candles": {}}
@@ -497,6 +526,77 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(restarted.positions, recovered["positions"])
             self.assertEqual(len(recovered["trades"]), 1)
 
+
+    def test_multi_ticker_dashboard_ledger_recovers_consistently_in_fresh_process(self):
+        import multiprocessing
+        import tempfile
+        from pathlib import Path
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT", "AAPL"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [], "last_scan_date": None,
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            revision = store.compare_and_swap(None, state)
+            snapshot = capture_dashboard_scan_state(state, broker)
+            sold = process_dashboard_session(
+                broker, state, "MSFT", "2026-12-03", self.ohlc,
+                dict(self.buy, signal="SELL", reason="fresh-process consistency"),
+            )
+            bought = process_dashboard_session(
+                broker, state, "AAPL", "2026-12-03", self.ohlc,
+                dict(self.buy, signal="BUY"),
+            )
+            self.assertEqual(sold["signal"], "SELL")
+            self.assertEqual(bought["signal"], "BUY")
+            commit_dashboard_scan(
+                state, broker,
+                [{"Ticker": "MSFT", "Action": "Paper sell"},
+                 {"Ticker": "AAPL", "Action": "Paper buy"}],
+                ["MSFT", "AAPL"], "2026-12-03",
+                lambda committed: store.compare_and_swap(revision, committed),
+                before_snapshot=snapshot,
+            )
+
+            context = multiprocessing.get_context("spawn")
+            results = context.Queue()
+            reader = context.Process(
+                target=_dashboard_multi_ticker_restart_reader,
+                args=(str(store.path), self.ohlc, results),
+            )
+            reader.start()
+            reader.join(20)
+            if reader.is_alive():
+                reader.terminate()
+                reader.join()
+                self.fail("Fresh-process dashboard ledger reader did not finish")
+            self.assertEqual(reader.exitcode, 0)
+            recovered = results.get(timeout=5)
+
+        self.assertTrue(recovered["cash_matches"])
+        self.assertTrue(recovered["positions_match"])
+        self.assertTrue(recovered["positions_share_state"])
+        self.assertEqual(recovered["trade_count"], 1)
+        self.assertEqual(
+            recovered["markers"],
+            ["AAPL|2026-12-03", "MSFT|2026-12-03"],
+        )
+        self.assertEqual(
+            recovered["outcomes"],
+            {"MSFT": "skip_duplicate", "AAPL": "skip_duplicate"},
+        )
+        self.assertTrue(recovered["unchanged"])
+        self.assertEqual(recovered["revision"], 2)
 
     def test_stale_durable_revision_rolls_back_complete_multi_ticker_scan(self):
         from copy import deepcopy
