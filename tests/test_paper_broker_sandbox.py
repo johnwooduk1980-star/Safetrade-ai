@@ -1906,6 +1906,24 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.broker.cash, cash_before)
         self.assertIn("VUSA.L", self.state["positions"])
 
+    def test_equity_refuses_divergent_paper_cash_ledger(self):
+        from copy import deepcopy
+
+        self.state["cash"] = 49.99
+        before = deepcopy(self.state)
+        with self.assertRaisesRegex(RuntimeError, "cash or positions ledger is inconsistent"):
+            self.broker.equity()
+        self.assertEqual(self.state, before)
+        self.assertEqual(self.broker.cash, 50.0)
+
+        self.state["cash"] = 50.0
+        self.broker.cash = 49.99
+        before = deepcopy(self.state)
+        with self.assertRaisesRegex(RuntimeError, "cash or positions ledger is inconsistent"):
+            self.broker.equity()
+        self.assertEqual(self.state, before)
+        self.assertEqual(self.broker.cash, 49.99)
+
     def test_zero_fee_buy_and_sell_reconcile_without_hidden_charges(self):
         bot.CONFIG["cost_per_side"] = 0.0
         self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
