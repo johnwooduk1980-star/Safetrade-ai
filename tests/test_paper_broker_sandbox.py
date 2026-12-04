@@ -1506,6 +1506,27 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertLessEqual(position["cost"], 50.0)
         self.assertAlmostEqual(self.broker.cash + position["cost"], 50.0, places=12)
 
+    def test_shared_sizing_respects_each_independent_quantity_ceiling(self):
+        cases = [
+            ("risk", 0.005, 0.20, 50.0, 10.0, 1.0),
+            ("allocation", 1.0, 0.20, 50.0, 10.0, 0.01),
+            ("cash", 1.0, 1.0, 0.05, 10.0, 0.01),
+        ]
+        for name, risk_fraction, allocation_fraction, cash, price, stop_distance in cases:
+            with self.subTest(binding_limit=name):
+                bot.CONFIG["risk_per_trade"] = risk_fraction
+                bot.CONFIG["max_position_fraction"] = allocation_fraction
+                quantity = bot._risk_sized_quantity(50.0, cash, price, stop_distance, 0.001)
+                self.assertGreater(quantity, 0.0)
+                risk_ceiling = (50.0 * risk_fraction) / (stop_distance + price * 0.001 + (price - stop_distance) * 0.001)
+                allocation_ceiling = (50.0 * allocation_fraction) / price
+                cash_ceiling = cash / (price * 1.001)
+                self.assertLessEqual(quantity, risk_ceiling + 1e-12)
+                self.assertLessEqual(quantity, allocation_ceiling + 1e-12)
+                self.assertLessEqual(quantity, cash_ceiling + 1e-12)
+                expected = min(risk_ceiling, allocation_ceiling, cash_ceiling)
+                self.assertAlmostEqual(quantity, expected, places=12)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
