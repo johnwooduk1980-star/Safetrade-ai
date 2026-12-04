@@ -165,6 +165,17 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertEqual(broker.cash, 50.0)
         self.assertEqual(state["cash"], 49.0)
 
+    def test_equity_rejects_corrupt_cash_before_risk_sizing(self):
+        for invalid_cash in (True, float("nan"), float("inf"), -1.0):
+            with self.subTest(invalid_cash=invalid_cash):
+                state = fresh_state()
+                broker = PaperBroker(state)
+                broker.cash = invalid_cash
+                with self.assertRaises(RuntimeError):
+                    broker.equity()
+                self.assertEqual(state["positions"], {})
+                self.assertEqual(state["trades"], [])
+
     def test_equity_rejects_corrupt_position_quantity_before_risk_sizing(self):
         for invalid_quantity in (True, float("nan"), float("inf"), 0.0, -1.0):
             with self.subTest(invalid_quantity=invalid_quantity):
