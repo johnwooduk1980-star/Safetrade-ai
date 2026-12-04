@@ -1351,6 +1351,68 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertIs(state["trades"], original_trades_object)
 
 
+
+    def test_sell_fails_closed_on_malformed_trade_history_without_mutating_any_ledger(self):
+        from copy import deepcopy
+
+        malformed_histories = [
+            [object()],
+            [{"date": "2026-12-04", "ticker": "AAPL", "entry": float("nan"),
+              "exit": 10.0, "quantity": 1.0, "pnl": 0.0, "reason": "legacy"}],
+            [{"date": "2026-12-04", "ticker": "AAPL", "entry": 10.0,
+              "exit": 11.0, "quantity": 1.0, "pnl": 1.0}],
+            ["not-a-trade-row"],
+        ]
+        for history in malformed_histories:
+            with self.subTest(history_type=type(history[0]).__name__):
+                state = {
+                    "cash": 50.0, "positions": {}, "trades": [],
+                    "day": str(bot.date.today()), "day_start_equity": 50.0,
+                    "peak_equity": 50.0, "locked": False,
+                }
+                broker = bot.PaperBroker(state)
+                self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+                state["trades"] = history
+                before_cash = broker.cash
+                before_positions = deepcopy(state["positions"])
+                before_history = list(history)
+                self.assertFalse(broker.sell("MSFT", 11.0, "must not commit"))
+                self.assertEqual(broker.cash, before_cash)
+                self.assertEqual(state["cash"], before_cash)
+                self.assertEqual(state["positions"], before_positions)
+                self.assertIs(state["positions"], broker.positions)
+                self.assertEqual(state["trades"], before_history)
+                self.assertIs(state["trades"], history)
+
+
+    def test_sell_rolls_back_when_trade_history_destination_write_is_interrupted(self):
+        class FailOnceTradesDict(dict):
+            fail_trades_write = False
+            def __setitem__(self, key, value):
+                if key == "trades" and self.fail_trades_write:
+                    self.fail_trades_write = False
+                    raise RuntimeError("synthetic trades destination interruption")
+                return super().__setitem__(key, value)
+
+        state = FailOnceTradesDict(self.state)
+        broker = bot.PaperBroker(state)
+        self.assertTrue(broker.buy("VUSA.L", 10.0, 0.10))
+        original_cash = broker.cash
+        original_position = dict(state["positions"]["VUSA.L"])
+        original_trades_object = state["trades"]
+        original_trades = list(original_trades_object)
+        state.fail_trades_write = True
+
+        with self.assertRaisesRegex(RuntimeError, "trades destination interruption"):
+            broker.sell("VUSA.L", 11.0, "interrupted history assignment")
+
+        self.assertEqual(broker.cash, original_cash)
+        self.assertEqual(state["cash"], original_cash)
+        self.assertEqual(state["positions"]["VUSA.L"], original_position)
+        self.assertEqual(state["trades"], original_trades)
+        self.assertIs(state["trades"], original_trades_object)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
