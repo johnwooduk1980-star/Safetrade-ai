@@ -79,6 +79,36 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertEqual(b.cash,1000.0)
         self.assertNotIn("MSFT|2026-12-03",self.state["processed_candles"])
 
+    def test_non_finite_or_non_numeric_ohlc_fails_before_mutation(self):
+        import math
+        invalid_values = [float("nan"), float("inf"), float("-inf"), True, "not-a-price"]
+        for invalid in invalid_values:
+            with self.subTest(invalid=repr(invalid)):
+                b = Broker()
+                bad = dict(self.ohlc, high=invalid)
+                with self.assertRaises(ValueError):
+                    self.run_session(b, ohlc=bad)
+                self.assertEqual(b.positions, {})
+                self.assertEqual(b.cash, 1000.0)
+                self.assertNotIn("MSFT|2026-12-03", self.state["processed_candles"])
+                self.state = {"processed_candles": {}}
+
+    def test_non_positive_and_impossible_ohlc_fails_closed(self):
+        for bad in (
+            dict(self.ohlc, open=0.0),
+            dict(self.ohlc, low=-1.0),
+            dict(self.ohlc, high=94.0),
+            dict(self.ohlc, low=106.0),
+        ):
+            with self.subTest(bad=bad):
+                b = Broker()
+                with self.assertRaises(ValueError):
+                    self.run_session(b, ohlc=bad)
+                self.assertEqual(b.positions, {})
+                self.assertEqual(b.cash, 1000.0)
+                self.assertNotIn("MSFT|2026-12-03", self.state["processed_candles"])
+                self.state = {"processed_candles": {}}
+
     def test_duplicate_session_does_not_trade(self):
         self.state["processed_candles"]["MSFT|2026-12-03"]=True
         b=Broker(); r=self.run_session(b)
