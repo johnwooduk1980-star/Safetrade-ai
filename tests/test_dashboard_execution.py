@@ -594,4 +594,89 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertIs(broker_b.positions, session_b_state["positions"])
 
 
+    def test_uncertain_commit_ack_failure_recovers_durable_scan_without_duplicate_trade(self):
+        from copy import deepcopy
+        import tempfile
+        from pathlib import Path
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
+        from research.revisioned_json_store import RevisionedJsonStore
+        from research.streamlit_state_adapter import (
+            REVISION_SESSION_KEY, load_session_state, save_session_state,
+        )
+
+        class LostAcknowledgementSession(dict):
+            fail_revision_ack = False
+
+            def __setitem__(self, key, value):
+                if key == REVISION_SESSION_KEY and self.fail_revision_ack:
+                    self.fail_revision_ack = False
+                    raise OSError("synthetic lost persistence acknowledgement")
+                super().__setitem__(key, value)
+
+        initial = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [],
+            "last_scan_date": "previous scan",
+        }
+        seed_broker = PaperBroker(initial)
+        self.assertTrue(seed_broker.buy("MSFT", 10.0, 0.10))
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            revision = store.compare_and_swap(None, initial)
+            session = LostAcknowledgementSession()
+            state = load_session_state(store, session, {})
+            broker = PaperBroker(state)
+            before_state = deepcopy(state)
+            before_cash = broker.cash
+            snapshot = capture_dashboard_scan_state(state, broker)
+
+            process_dashboard_session(
+                broker, state, "MSFT", "2026-12-03", self.ohlc,
+                dict(self.buy, signal="SELL", reason="uncertain commit test"),
+            )
+            self.assertNotIn("MSFT", broker.positions)
+            session.fail_revision_ack = True
+
+            with self.assertRaisesRegex(OSError, "lost persistence acknowledgement"):
+                commit_dashboard_scan(
+                    state, broker,
+                    [{"Ticker": "MSFT", "Action": "Paper sell"}],
+                    ["MSFT"], "new scan",
+                    lambda committed: save_session_state(store, session, committed),
+                    before_snapshot=snapshot,
+                )
+
+            # The durable CAS succeeded before the session revision acknowledgement
+            # failed. The in-memory transaction must roll back, but disk may be ahead.
+            self.assertEqual(state, before_state)
+            self.assertAlmostEqual(broker.cash, before_cash)
+            self.assertIn("MSFT", broker.positions)
+            durable, durable_revision = store.read()
+            self.assertEqual(durable_revision, revision + 1)
+            self.assertNotIn("MSFT", durable["positions"])
+            self.assertEqual(len(durable["trades"]), 1)
+            self.assertIn("MSFT|2026-12-03", durable["processed_candles"])
+
+            # A fresh dashboard rerun reloads the committed revision and marker;
+            # it must not repeat the sell or append a second trade.
+            recovered_session = {}
+            recovered = load_session_state(store, recovered_session, {})
+            recovered_broker = PaperBroker(recovered)
+            committed_snapshot = deepcopy(recovered)
+            duplicate = process_dashboard_session(
+                recovered_broker, recovered, "MSFT", "2026-12-03",
+                self.ohlc, None,
+            )
+            self.assertEqual(duplicate["action"], "skip_duplicate")
+            self.assertEqual(recovered, committed_snapshot)
+            self.assertEqual(len(recovered["trades"]), 1)
+            self.assertNotIn("MSFT", recovered_broker.positions)
+            self.assertEqual(recovered_session[REVISION_SESSION_KEY], durable_revision)
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
