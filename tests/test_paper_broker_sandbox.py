@@ -1298,6 +1298,59 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(self.state["trades"], trades)
 
 
+    def test_buy_rolls_back_all_ledgers_when_cash_state_write_is_interrupted(self):
+        class FailOnceCashDict(dict):
+            fail_cash_write = False
+            def __setitem__(self, key, value):
+                if key == "cash" and self.fail_cash_write:
+                    self.fail_cash_write = False
+                    raise RuntimeError("synthetic cash write interruption")
+                return super().__setitem__(key, value)
+
+        state = FailOnceCashDict(self.state)
+        broker = bot.PaperBroker(state)
+        original_cash = broker.cash
+        original_positions = dict(state["positions"])
+        state.fail_cash_write = True
+
+        with self.assertRaisesRegex(RuntimeError, "cash write interruption"):
+            broker.buy("MSFT", 10.0, 0.10)
+
+        self.assertEqual(broker.cash, original_cash)
+        self.assertEqual(state["cash"], original_cash)
+        self.assertEqual(state["positions"], original_positions)
+        self.assertNotIn("MSFT", state["positions"])
+        self.assertEqual(state["trades"], [])
+
+
+    def test_sell_rolls_back_cash_position_and_trade_history_when_state_write_is_interrupted(self):
+        class FailOnceCashDict(dict):
+            fail_cash_write = False
+            def __setitem__(self, key, value):
+                if key == "cash" and self.fail_cash_write:
+                    self.fail_cash_write = False
+                    raise RuntimeError("synthetic cash write interruption")
+                return super().__setitem__(key, value)
+
+        state = FailOnceCashDict(self.state)
+        broker = bot.PaperBroker(state)
+        self.assertTrue(broker.buy("VUSA.L", 10.0, 0.10))
+        original_cash = broker.cash
+        original_position = dict(state["positions"]["VUSA.L"])
+        original_trades = list(state["trades"])
+        original_trades_object = state["trades"]
+        state.fail_cash_write = True
+
+        with self.assertRaisesRegex(RuntimeError, "cash write interruption"):
+            broker.sell("VUSA.L", 11.0, "interrupted sell commit")
+
+        self.assertEqual(broker.cash, original_cash)
+        self.assertEqual(state["cash"], original_cash)
+        self.assertEqual(state["positions"]["VUSA.L"], original_position)
+        self.assertEqual(state["trades"], original_trades)
+        self.assertIs(state["trades"], original_trades_object)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
