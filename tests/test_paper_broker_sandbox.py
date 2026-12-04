@@ -173,6 +173,28 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertAlmostEqual(self.broker.cash,cash,places=8)
                 self.assertEqual(self.state["trades"],[])
 
+    def test_sell_rejects_boolean_position_numbers_without_mutation(self):
+        # bool is a subclass of int in Python; persisted ledger fields must
+        # reject it rather than silently treating True as 1.0.
+        for field in ("quantity", "entry", "cost"):
+            with self.subTest(field=field):
+                self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+                position = self.state["positions"]["VUSA.L"]
+                position[field] = True
+                before_position = dict(position)
+                before_cash = self.broker.cash
+                before_trades = list(self.state["trades"])
+
+                self.assertFalse(self.broker.sell("VUSA.L", 11.0, "boolean ledger test"))
+                self.assertEqual(self.state["positions"]["VUSA.L"], before_position)
+                self.assertEqual(self.broker.cash, before_cash)
+                self.assertEqual(self.state["trades"], before_trades)
+
+                self.state["positions"].clear()
+                self.broker.cash = 50.0
+                self.state["cash"] = 50.0
+                self.state["trades"] = []
+
     def test_invalid_sell_fee_config_preserves_ledger(self):
         for fee in [-0.01, 1.0, float("nan"), float("inf")]:
             with self.subTest(fee=fee):
