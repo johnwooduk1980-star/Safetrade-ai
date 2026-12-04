@@ -858,5 +858,23 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertTrue(__import__("math").isnan(self.broker.cash))
         self.assertEqual(self.state["trades"], before_trades)
 
+    def test_sell_rejects_boolean_position_numerics_without_mutation(self):
+        for field in ("quantity", "entry", "cost"):
+            with self.subTest(field=field):
+                self.state["positions"].clear()
+                self.state["trades"] = []
+                self.state["cash"] = 50.0
+                self.broker.cash = 50.0
+                self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+                original = dict(self.state["positions"]["VUSA.L"])
+                self.state["positions"]["VUSA.L"][field] = True
+                corrupted = dict(self.state["positions"]["VUSA.L"])
+                before_cash = self.broker.cash
+                self.assertFalse(self.broker.sell("VUSA.L", 11.0, "boolean position field"))
+                self.assertEqual(self.state["positions"]["VUSA.L"], corrupted)
+                self.assertEqual(self.broker.cash, before_cash)
+                self.assertEqual(self.state["cash"], before_cash)
+                self.assertEqual(self.state["trades"], [])
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
