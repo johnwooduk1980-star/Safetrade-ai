@@ -587,6 +587,28 @@ class PaperBroker:
 
 def _simulate_backtest(x):
     """Long-only daily-bar simulation; prior completed candle signals, next-open fills."""
+    # Historical execution must fail closed on malformed market data. Validate
+    # the complete input frame before any simulated position or cash mutation.
+    required_ohlc = ["Open", "High", "Low", "Close"]
+    if not isinstance(x, pd.DataFrame) or x.empty:
+        raise ValueError("Backtest input must be a non-empty DataFrame.")
+    missing = [column for column in required_ohlc if column not in x.columns]
+    if missing:
+        raise ValueError(f"Backtest input is missing OHLC columns: {', '.join(missing)}.")
+    if x.index.has_duplicates:
+        raise ValueError("Backtest candle timestamps must be unique.")
+    if not x.index.is_monotonic_increasing:
+        raise ValueError("Backtest candle timestamps must be chronological.")
+    try:
+        ohlc = x[required_ohlc].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Backtest OHLC values must be numeric.") from exc
+    if not __import__("numpy").isfinite(ohlc).all() or (ohlc <= 0).any():
+        raise ValueError("Backtest OHLC values must be finite and positive.")
+    opens, highs, lows, closes = ohlc.T
+    if ((highs < __import__("numpy").maximum.reduce([opens, lows, closes]))
+            | (lows > __import__("numpy").minimum.reduce([opens, highs, closes]))).any():
+        raise ValueError("Backtest OHLC candles have inconsistent high/low geometry.")
     cash, quantity, stop, high_water = 10000.0, 0.0, None, None
     values, closed_trades = [], []
     fee = CONFIG["cost_per_side"]
