@@ -110,6 +110,17 @@ class FxTimestampAlignmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "maximum age"):
             align_fx_observations(assets, fx, max_age="NaT")
 
+    def test_rejects_boolean_maximum_fx_age(self):
+        assets = pd.DatetimeIndex(["2026-12-04 10:00:00+00:00"])
+        fx = pd.DataFrame({
+            "timestamp": ["2026-12-04 09:00:00+00:00"],
+            "rate": [0.79],
+        })
+        for max_age in (True, False):
+            with self.subTest(max_age=max_age):
+                with self.assertRaisesRegex(ValueError, "maximum age"):
+                    align_fx_observations(assets, fx, max_age=max_age)
+
     def test_rejects_unparseable_maximum_fx_age(self):
         assets = pd.DatetimeIndex(["2026-12-04 10:00:00+00:00"])
         fx = pd.DataFrame({
