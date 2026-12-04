@@ -375,7 +375,15 @@ class PaperBroker:
 
     def equity(self):
         """Return marked-to-market GBP equity; never disguise stale prices as live values."""
-        total = self.cash
+        if isinstance(self.cash, bool):
+            raise RuntimeError("Equity unavailable: invalid cash balance.")
+        try:
+            cash = float(self.cash)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise RuntimeError("Equity unavailable: invalid cash balance.") from exc
+        if not __import__("math").isfinite(cash) or cash < 0:
+            raise RuntimeError("Equity unavailable: invalid cash balance.")
+        total = cash
         for ticker, position in self.positions.items():
             try:
                 if not isinstance(position, dict):
@@ -390,7 +398,12 @@ class PaperBroker:
                 current_gbp = price_in_gbp(ticker, quote)
                 if not __import__("math").isfinite(current_gbp) or current_gbp <= 0:
                     raise ValueError("Invalid converted market price.")
-                total += quantity * current_gbp
+                position_value = quantity * current_gbp
+                if not __import__("math").isfinite(position_value):
+                    raise ValueError("Position market value is not finite.")
+                total += position_value
+                if not __import__("math").isfinite(total):
+                    raise ValueError("Account equity is not finite.")
             except Exception as exc:
                 raise RuntimeError(
                     f"Equity unavailable: cannot value {ticker} using current market/FX data. "

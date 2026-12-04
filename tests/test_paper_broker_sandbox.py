@@ -123,6 +123,23 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.broker.equity()
 
 
+    def test_equity_rejects_corrupt_runtime_cash_and_overflow(self):
+        import pandas as pd
+        for cash in (True, -1.0, float("nan"), float("inf"), "broken"):
+            with self.subTest(cash=repr(cash)):
+                self.broker.cash = cash
+                with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                    self.broker.equity()
+        self.broker.cash = 50.0
+        self.state["positions"]["VUSA.L"] = {
+            "quantity": 1e308, "entry": 1.0, "cost": 1.0,
+            "stop": 0.9, "high_water": 1.0,
+        }
+        with patch.object(bot, "load_prices", return_value=pd.DataFrame({"Close": [1e308]})):
+            with patch.object(bot, "price_in_gbp", return_value=1e308):
+                with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                    self.broker.equity()
+
     def test_equity_rejects_corrupt_position_records_and_quantities(self):
         import pandas as pd
         invalid_positions = [
