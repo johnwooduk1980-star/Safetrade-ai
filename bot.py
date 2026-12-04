@@ -559,8 +559,11 @@ class PaperBroker:
         new_day = self.state.get("day") != today
         day_start = current_equity if new_day else day_value
         peak = max(peak_value, current_equity)
-        daily_loss = (day_start - current_equity) / max(day_start, 1.0)
-        drawdown = (peak - current_equity) / max(peak, 1.0)
+        # Both denominators are already validated as strictly positive.
+        # Flooring them at £1 understates percentage losses on sub-pound
+        # paper accounts and can incorrectly leave the risk lock open.
+        daily_loss = (day_start - current_equity) / day_start
+        drawdown = (peak - current_equity) / peak
         locked = False if new_day else self.state.get("locked", False)
         if daily_loss >= daily_limit or drawdown >= drawdown_limit:
             locked = True
