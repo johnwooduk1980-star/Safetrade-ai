@@ -301,7 +301,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.broker.positions = self.state["positions"]
                 self.broker.cash=40.0
                 self.state["cash"]=40.0
-                before=dict(position)
+                before = position.copy() if isinstance(position, (dict, list)) else position
                 self.assertFalse(self.broker.sell("VUSA.L",11.0,"malformed position"))
                 self.assertEqual(self.state["positions"]["VUSA.L"],before)
                 self.assertAlmostEqual(self.broker.cash,40.0,places=8)
