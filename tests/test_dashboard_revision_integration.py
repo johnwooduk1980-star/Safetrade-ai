@@ -17,8 +17,13 @@ class DashboardRevisionIntegrationTests(unittest.TestCase):
         self.assertIn("load_session_state", self.source)
         self.assertNotIn("state = load_state()", self.source)
 
-    def test_all_three_dashboard_write_paths_use_guarded_save(self):
-        self.assertEqual(self.source.count("persist_state(state)"), 3)
+    def test_all_dashboard_write_paths_use_guarded_save(self):
+        # Settings paths persist directly; the scan path delegates through the
+        # shared commit boundary so a failed save can restore the pre-scan state.
+        self.assertEqual(self.source.count("persist_state(state)"), 2)
+        self.assertIn("commit_dashboard_scan(", self.source)
+        self.assertIn("persist_state,", self.source)
+        self.assertIn("before_snapshot=scan_snapshot", self.source)
         self.assertNotIn("save_state(state)", self.source)
 
     def test_conflict_handler_stops_after_rejecting_stale_update(self):
