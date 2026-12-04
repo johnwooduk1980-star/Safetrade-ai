@@ -274,7 +274,13 @@ def latest_session_ohlc_in_gbp(ticker, prices):
     raw_currency = str(currency).strip()
     code = raw_currency.upper()
     row = prices.iloc[-1]
-    quotes = {key.lower(): float(row[key]) for key in required}
+    raw_quotes = [row[key] for key in required]
+    if any(isinstance(value, (bool, __import__("numpy").bool_)) for value in raw_quotes):
+        raise ValueError("Latest session OHLC prices must be finite positive numbers.")
+    try:
+        quotes = {key.lower(): float(row[key]) for key in required}
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Latest session OHLC prices must be finite positive numbers.") from exc
     if not all(pd.notna(value) and __import__("math").isfinite(value) and value > 0
                for value in quotes.values()):
         raise ValueError("Latest session contains invalid OHLC prices.")
