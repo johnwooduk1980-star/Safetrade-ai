@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 from datetime import date
 from pathlib import Path
 
@@ -14,6 +15,10 @@ from research.fx_timestamp_alignment import align_fx_observations
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
 DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
+# All PaperBroker objects in one process share this lock. The persisted
+# revision lock remains responsible for coordinating separate processes.
+_PAPER_BROKER_LEDGER_LOCK = threading.RLock()
+
 CONFIG = {
     "risk_per_trade": 0.005,
     "max_position_fraction": 0.20,
@@ -453,8 +458,7 @@ class PaperBroker:
         self.state = state
         self.cash = cash
         self.positions = positions
-        import threading
-        self._ledger_lock = threading.RLock()
+        self._ledger_lock = _PAPER_BROKER_LEDGER_LOCK
 
     def _cash_ledger_valid(self):
         """Reject corrupted or divergent cash views before any broker mutation.
