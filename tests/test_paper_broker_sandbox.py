@@ -1255,7 +1255,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             sell_result = sell_future.result()
 
         self.assertTrue(sell_result)
-        self.assertIn(stop_result is None, (True, False))
+        self.assertTrue(stop_result is None or isinstance(stop_result, float))
         self.assertNotIn("VUSA.L", self.state["positions"])
         self.assertEqual(len(self.state["trades"]), 1)
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
