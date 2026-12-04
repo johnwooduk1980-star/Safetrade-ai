@@ -242,4 +242,57 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertIs(broker.positions, state["positions"])
 
 
+    def test_multi_ticker_scan_failure_restores_sell_and_buy_as_one_transaction(self):
+        from copy import deepcopy
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT", "AAPL"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [{"old": "result"}],
+            "last_scan_date": "previous scan",
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+        before_state = deepcopy(state)
+        before_cash = broker.cash
+        before_positions = deepcopy(broker.positions)
+        scan_snapshot = capture_dashboard_scan_state(state, broker)
+
+        sold = process_dashboard_session(
+            broker, state, "MSFT", "2026-12-03", self.ohlc,
+            dict(self.buy, signal="SELL", reason="first ticker exit"),
+        )
+        self.assertEqual(sold["signal"], "SELL")
+        self.assertNotIn("MSFT", broker.positions)
+
+        bought = process_dashboard_session(
+            broker, state, "AAPL", "2026-12-03", self.ohlc,
+            dict(self.buy, signal="BUY"),
+        )
+        self.assertEqual(bought["signal"], "BUY")
+        self.assertIn("AAPL", broker.positions)
+        self.assertNotEqual(state, before_state)
+
+        def failed_persist(_snapshot):
+            raise OSError("synthetic multi-ticker commit failure")
+
+        with self.assertRaisesRegex(OSError, "synthetic multi-ticker commit failure"):
+            commit_dashboard_scan(
+                state, broker,
+                [{"Ticker": "MSFT", "Action": "Paper sell"},
+                 {"Ticker": "AAPL", "Action": "Paper buy"}],
+                ["MSFT", "AAPL"], "new scan", failed_persist,
+                before_snapshot=scan_snapshot,
+            )
+
+        self.assertEqual(state, before_state)
+        self.assertAlmostEqual(broker.cash, before_cash)
+        self.assertEqual(broker.positions, before_positions)
+        self.assertIs(broker.positions, state["positions"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
