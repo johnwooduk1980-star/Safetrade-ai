@@ -473,4 +473,48 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(durable_state["trades"], before_state["trades"])
 
 
+    def test_dashboard_scan_rolls_back_on_base_exception_during_persist(self):
+        from copy import deepcopy
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [{"old": "result"}],
+            "last_scan_date": "previous scan",
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+        before_state = deepcopy(state)
+        before_cash = broker.cash
+        snapshot = capture_dashboard_scan_state(state, broker)
+
+        process_dashboard_session(
+            broker, state, "MSFT", "2026-12-03", self.ohlc,
+            dict(self.buy, signal="SELL", reason="base exception rollback"),
+        )
+        self.assertNotIn("MSFT", broker.positions)
+
+        def interrupted_persist(committed):
+            # Model a persistence adapter that mutates its input before a
+            # Streamlit-style control-flow exception interrupts the save.
+            committed["partial_write_marker"] = True
+            raise KeyboardInterrupt("synthetic BaseException during persistence")
+
+        with self.assertRaisesRegex(KeyboardInterrupt, "synthetic BaseException"):
+            commit_dashboard_scan(
+                state, broker, [{"Ticker": "MSFT", "Action": "Paper sell"}],
+                ["MSFT"], "new scan", interrupted_persist,
+                before_snapshot=snapshot,
+            )
+
+        self.assertEqual(state, before_state)
+        self.assertAlmostEqual(broker.cash, before_cash)
+        self.assertEqual(broker.positions, state["positions"])
+        self.assertIs(broker.positions, state["positions"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
