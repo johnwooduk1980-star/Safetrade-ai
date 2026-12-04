@@ -54,6 +54,11 @@ class RevisionedJsonStore:
     writes, including ABA changes; it does not merge concurrent changes or make
     a multi-step trading operation transactional. Callers must reload and
     reconcile after a conflict.
+
+    The store guarantees an atomic file replacement and rejects stale revisions.
+    The dashboard must wrap multi-ticker execution in its own in-memory rollback
+    boundary before calling compare_and_swap; this class cannot undo broker
+    mutations that occurred before a failed persistence operation.
     """
 
     def __init__(self, path: str | Path):
