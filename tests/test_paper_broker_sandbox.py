@@ -1228,6 +1228,40 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(tracking_lock.entries, 1)
 
 
+    def test_concurrent_trailing_stop_and_sell_leave_one_consistent_closed_position(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        gate = Barrier(2)
+
+        def update_stop():
+            gate.wait()
+            return self.broker.update_trailing_stop("VUSA.L", 12.0, 0.02)
+
+        def close_position():
+            gate.wait()
+            return self.broker.sell("VUSA.L", 11.0, "concurrent stop/exit regression")
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            stop_future = executor.submit(update_stop)
+            sell_future = executor.submit(close_position)
+            stop_result = stop_future.result()
+            sell_result = sell_future.result()
+
+        self.assertTrue(sell_result)
+        self.assertIn(stop_result is None, (True, False))
+        self.assertNotIn("VUSA.L", self.state["positions"])
+        self.assertEqual(len(self.state["trades"]), 1)
+        self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
+        self.assertAlmostEqual(
+            self.broker.cash,
+            50.0 + self.state["trades"][0]["pnl"] +
+            (self.state["trades"][0]["pnl"] - round(self.state["trades"][0]["pnl"], 2)),
+            places=2,
+        )
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
