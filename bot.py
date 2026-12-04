@@ -383,6 +383,8 @@ class PaperBroker:
             raise RuntimeError("Equity unavailable: invalid cash balance.") from exc
         if not __import__("math").isfinite(cash) or cash < 0:
             raise RuntimeError("Equity unavailable: invalid cash balance.")
+        if not isinstance(self.positions, dict) or self.state.get("positions") is not self.positions:
+            raise RuntimeError("Equity unavailable: position ledger is invalid or detached.")
         total = cash
         for ticker, position in self.positions.items():
             try:

@@ -123,6 +123,18 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.broker.equity()
 
 
+    def test_equity_rejects_invalid_or_detached_position_ledger(self):
+        with self.subTest(ledger="non-dictionary"):
+            original = self.broker.positions
+            self.broker.positions = []
+            with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                self.broker.equity()
+            self.broker.positions = original
+        with self.subTest(ledger="detached"):
+            self.state["positions"] = {}
+            with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                self.broker.equity()
+
     def test_equity_rejects_corrupt_runtime_cash_and_overflow(self):
         import pandas as pd
         for cash in (True, -1.0, float("nan"), float("inf"), "broken"):
