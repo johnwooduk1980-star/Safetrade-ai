@@ -1105,6 +1105,43 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), corrupt)
 
 
+    def test_concurrent_duplicate_buy_and_sell_allow_only_one_ledger_mutation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        buy_gate = Barrier(2)
+        def attempt_buy(_):
+            buy_gate.wait()
+            return self.broker.buy("VUSA.L", 10.0, 0.10)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            buy_results = list(executor.map(attempt_buy, range(2)))
+
+        self.assertEqual(sum(bool(result) for result in buy_results), 1)
+        self.assertEqual(list(self.state["positions"]), ["VUSA.L"])
+        position = dict(self.state["positions"]["VUSA.L"])
+        cash_after_buy = self.broker.cash
+        self.assertAlmostEqual(self.state["cash"], cash_after_buy)
+        self.assertAlmostEqual(cash_after_buy + position["cost"], 50.0, places=8)
+
+        sell_gate = Barrier(2)
+        def attempt_sell(_):
+            sell_gate.wait()
+            return self.broker.sell("VUSA.L", 11.0, "concurrent exit")
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            sell_results = list(executor.map(attempt_sell, range(2)))
+
+        self.assertEqual(sum(bool(result) for result in sell_results), 1)
+        self.assertNotIn("VUSA.L", self.state["positions"])
+        self.assertEqual(len(self.state["trades"]), 1)
+        expected_cash = cash_after_buy + position["quantity"] * 11.0 * (
+            1 - bot.CONFIG["cost_per_side"]
+        )
+        self.assertAlmostEqual(self.broker.cash, expected_cash, places=8)
+        self.assertAlmostEqual(self.state["cash"], expected_cash, places=8)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
