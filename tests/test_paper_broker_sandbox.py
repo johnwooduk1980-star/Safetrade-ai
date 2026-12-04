@@ -1262,6 +1262,26 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.broker.cash, expected_cash, places=8)
 
 
+    def test_trailing_stop_refuses_mutation_when_cash_or_position_ledger_is_corrupt(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        position = self.state["positions"]["VUSA.L"]
+
+        for field, value in [("quantity", float("nan")), ("cost", -1.0), ("quantity", True)]:
+            with self.subTest(field=field, value=value):
+                original = dict(position)
+                position[field] = value
+                before = dict(position)
+                self.assertIsNone(self.broker.update_trailing_stop("VUSA.L", 12.0, 0.02))
+                self.assertEqual(position, before)
+                position.clear()
+                position.update(original)
+
+        original = dict(position)
+        self.state["cash"] = self.broker.cash + 1.0
+        self.assertIsNone(self.broker.update_trailing_stop("VUSA.L", 12.0, 0.02))
+        self.assertEqual(position, original)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
