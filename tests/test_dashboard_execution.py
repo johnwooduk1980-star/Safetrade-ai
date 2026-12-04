@@ -719,6 +719,7 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertIs(broker_b.positions, session_b_state["positions"])
 
 
+    @unittest.skipIf(__import__('os').name == 'nt', 'POSIX directory fsync boundary')
     def test_process_crash_after_replace_before_directory_sync_recovers_in_fresh_dashboard_process(self):
         import multiprocessing
         import tempfile
