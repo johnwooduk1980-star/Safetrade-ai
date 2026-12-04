@@ -313,6 +313,24 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertTrue(unrelated.is_file())
         self.assertTrue(matching_directory.is_dir())
 
+    def test_unremovable_orphan_does_not_block_committed_state_read(self):
+        self.store.compare_and_swap(None, {"cash": 50.0})
+        orphan = self.path.parent / f".{self.path.name}.locked.tmp"
+        orphan.write_text("abandoned", encoding="utf-8")
+        real_unlink = Path.unlink
+
+        def deny_orphan_unlink(candidate, *args, **kwargs):
+            if candidate == orphan:
+                raise PermissionError("synthetic locked temporary file")
+            return real_unlink(candidate, *args, **kwargs)
+
+        with patch.object(Path, "unlink", deny_orphan_unlink):
+            state, revision = self.store.read()
+
+        self.assertEqual(state, {"cash": 50.0})
+        self.assertEqual(revision, 1)
+        self.assertTrue(orphan.is_file())
+
     def test_process_termination_immediately_after_replace_recovers_new_snapshot(self):
         revision = self.store.compare_and_swap(None, {"cash": 50.0})
         context = multiprocessing.get_context("spawn")
