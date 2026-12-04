@@ -10,6 +10,7 @@ store tests use temporary files only.
 import multiprocessing
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import date
 from pathlib import Path
@@ -113,6 +114,63 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(position["cost"], expected_cost, places=12)
         self.assertAlmostEqual(self.broker.cash, 50.0 - expected_cost, places=12)
         self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
+
+    def test_separate_broker_instances_serialize_shared_account_entries(self):
+        second_broker = bot.PaperBroker(self.state)
+        first_entered_risk = threading.Event()
+        release_first = threading.Event()
+        second_started = threading.Event()
+        second_finished = threading.Event()
+        outcomes = {}
+        errors = []
+        original_risk_check = self.broker._risk_locked
+
+        def pause_first_risk_check(equity=None):
+            first_entered_risk.set()
+            if not release_first.wait(5):
+                raise TimeoutError("test did not release first broker risk check")
+            return original_risk_check(equity)
+
+        def first_entry():
+            try:
+                outcomes["first"] = self.broker.buy("VUSA.L", 10.0, 0.10)
+            except BaseException as exc:
+                errors.append(exc)
+
+        def second_entry():
+            second_started.set()
+            try:
+                outcomes["second"] = second_broker.buy("MSFT", 10.0, 0.10)
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                second_finished.set()
+
+        with patch.object(self.broker, "_risk_locked", side_effect=pause_first_risk_check):
+            first = threading.Thread(target=first_entry)
+            second = threading.Thread(target=second_entry)
+            first.start()
+            self.assertTrue(first_entered_risk.wait(5))
+            second.start()
+            self.assertTrue(second_started.wait(5))
+            # The shared lock must keep the second broker outside the ledger
+            # until the first transaction has either committed or rolled back.
+            self.assertFalse(second_finished.wait(0.1))
+            release_first.set()
+            first.join(5)
+            second.join(5)
+
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual(errors, [])
+        self.assertTrue(outcomes["first"])
+        self.assertFalse(outcomes["second"])
+        self.assertEqual(set(self.state["positions"]), {"VUSA.L"})
+        total_position_cost = sum(
+            position["cost"] for position in self.state["positions"].values()
+        )
+        self.assertAlmostEqual(self.state["cash"] + total_position_cost, 50.0, places=10)
+        self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
 
     def test_dashboard_account_survives_real_process_restart(self):
         from research.revisioned_json_store import RevisionedJsonStore
