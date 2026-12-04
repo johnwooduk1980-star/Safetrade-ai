@@ -87,14 +87,18 @@ def run_single(frame,ticker,start_date,end_date,trading_fee):
     held=False
     for i in range(lo,hi):
         signal_date=frame.index[i-1]
+        was_held=held
         if bool(exit_.loc[signal_date]): held=False
         elif bool(enter.loc[signal_date]): held=True
         px=float(o.iloc[i])
         equity=cash+units*px
         if not math.isfinite(equity) or equity<=0 or not math.isfinite(px) or px<=0:
             raise ValueError(f"Invalid equity/price for {ticker} on {frame.index[i]}")
-        target_value=equity*MAX_EXPOSURE if held else 0.0
+        # This is a single-asset hold-to-exit ledger: size on entry and
+        # liquidate on exit. Rebalancing to 80% every session creates
+        # fee-driven churn even when the signal has not changed.
         current_value=units*px
+        target_value=(equity*MAX_EXPOSURE if held else 0.0) if held != was_held else current_value
         trade=target_value-current_value
         notional=abs(trade)
         tc=notional*trading_fee
