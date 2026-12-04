@@ -48,8 +48,8 @@ def align_daily_fx_with_age_limit(asset_index, fx, max_age_days=4):
         raise ValueError("Invalid asset or FX date index")
     if asset_dates.tz != fx.index.tz:
         raise ValueError("Asset and FX date indexes must use matching timezone conventions")
-    aligned = fx.reindex(asset_dates)
-    missing = aligned["Open"].isna() | aligned["Close"].isna()
+    exact_aligned = fx.reindex(asset_dates)
+    missing = exact_aligned["Open"].isna() | exact_aligned["Close"].isna()
     source_dates = pd.Series(fx.index, index=fx.index).reindex(asset_dates, method="ffill")
     if source_dates.isna().any():
         raise ValueError("FX history cannot cover asset dates")
@@ -58,7 +58,9 @@ def align_daily_fx_with_age_limit(asset_index, fx, max_age_days=4):
     if (age_days > max_age_days).any():
         worst = float(age_days.max())
         raise ValueError(f"FX observation exceeds maximum forward-fill age: {worst:.2f} days")
-    filled = aligned.ffill()
+    # Reindex with ffill so the prior FX row is available even when the
+    # first requested asset date is itself a missing FX date.
+    filled = fx.reindex(asset_dates, method="ffill")
     if filled.isna().any().any():
         raise ValueError("FX history cannot cover asset dates")
     return filled, {
