@@ -486,5 +486,56 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
 
 
 
+    def test_same_session_entry_then_stop_uses_new_stop_and_reconciles_ledger(self):
+        bars = pd.DataFrame({"Close": [10.0]})
+        with patch("bot.load_prices", return_value=bars), patch(
+            "bot.price_in_gbp", return_value=10.0
+        ):
+            result = process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-05",
+                {"open": 10.0, "high": 10.1, "low": 8.8, "close": 9.2},
+                self.signal_buy,
+            )
+
+        self.assertNotIn("MSFT", self.state["positions"])
+        self.assertEqual(len(self.state["trades"]), 1)
+        trade = self.state["trades"][0]
+        self.assertAlmostEqual(trade["entry"], 10.0, places=6)
+        self.assertAlmostEqual(trade["exit"], 9.0, places=6)
+        self.assertIn("intraday_stop", trade["reason"])
+        self.assertEqual(result["action"], "Paper entry and same-session stop exit")
+        self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=12)
+        self.assertAlmostEqual(
+            self.state["cash"] + trade["pnl"], 50.0 + trade["pnl"], places=8
+        )
+        self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-05"])
+
+    def test_same_session_stop_sell_rejection_rolls_back_entire_entry(self):
+        bars = pd.DataFrame({"Close": [10.0]})
+        before_state = {
+            "cash": self.state["cash"],
+            "positions": {key: dict(value) for key, value in self.state["positions"].items()},
+            "trades": list(self.state["trades"]),
+            "processed_candles": dict(self.state["processed_candles"]),
+        }
+        with patch("bot.load_prices", return_value=bars), patch(
+            "bot.price_in_gbp", return_value=10.0
+        ), patch.object(self.broker, "sell", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "Same-session stop sell rejected"):
+                process_dashboard_session(
+                    self.broker, self.state, "MSFT", "2026-12-05",
+                    {"open": 10.0, "high": 10.1, "low": 8.8, "close": 9.2},
+                    self.signal_buy,
+                )
+
+        self.assertEqual(self.state["cash"], before_state["cash"])
+        self.assertEqual(self.broker.cash, before_state["cash"])
+        self.assertEqual(self.state["positions"], before_state["positions"])
+        self.assertEqual(self.state["trades"], before_state["trades"])
+        self.assertEqual(self.state["processed_candles"], before_state["processed_candles"])
+        self.assertIs(self.broker.state, self.state)
+        self.assertIs(self.broker.positions, self.state["positions"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
