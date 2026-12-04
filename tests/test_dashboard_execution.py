@@ -70,6 +70,15 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertEqual(b.positions["MSFT"]["stop"],90.0)
         self.assertNotIn("MSFT|2026-12-03",self.state["processed_candles"])
 
+
+    def test_malformed_signal_fails_before_broker_or_candle_mutation(self):
+        b=Broker()
+        with self.assertRaises(ValueError):
+            self.run_session(b,signal=dict(self.buy,stop_pct=float("nan")))
+        self.assertEqual(b.positions,{})
+        self.assertEqual(b.cash,1000.0)
+        self.assertNotIn("MSFT|2026-12-03",self.state["processed_candles"])
+
     def test_duplicate_session_does_not_trade(self):
         self.state["processed_candles"]["MSFT|2026-12-03"]=True
         b=Broker(); r=self.run_session(b)
