@@ -30,6 +30,42 @@ class Broker:
         self.positions[ticker]["stop"] = max(self.positions[ticker]["stop"], high*(1-3*atr_pct))
         return self.positions[ticker]["stop"]
 
+def _dashboard_restart_writer(path, ohlc, sell_signal, results):
+    from research.dashboard_scan_commit import capture_dashboard_scan_state, commit_dashboard_scan
+    from research.revisioned_json_store import RevisionedJsonStore
+    from research.streamlit_state_adapter import load_session_state, save_session_state
+    store = RevisionedJsonStore(path)
+    session = {}
+    state = load_session_state(store, session, {})
+    broker = PaperBroker(state)
+    snapshot = capture_dashboard_scan_state(state, broker)
+    outcome = process_dashboard_session(broker, state, "MSFT", "2026-12-03", ohlc, sell_signal)
+    commit_dashboard_scan(
+        state, broker, [{"Ticker": "MSFT", "Action": outcome["action"]}],
+        ["MSFT"], "restart-test",
+        lambda committed: save_session_state(store, session, committed),
+        before_snapshot=snapshot,
+    )
+    results.put({"writer": "committed", "action": outcome["action"]})
+
+
+def _dashboard_restart_reader(path, ohlc, results):
+    import copy
+    from research.revisioned_json_store import RevisionedJsonStore
+    from research.streamlit_state_adapter import REVISION_SESSION_KEY, load_session_state
+    store = RevisionedJsonStore(path)
+    session = {}
+    state = load_session_state(store, session, {})
+    broker = PaperBroker(state)
+    before = copy.deepcopy(state)
+    outcome = process_dashboard_session(broker, state, "MSFT", "2026-12-03", ohlc, None)
+    results.put({
+        "reader": "reloaded", "action": outcome["action"],
+        "positions": broker.positions, "trade_count": len(state["trades"]),
+        "revision": session[REVISION_SESSION_KEY], "unchanged": state == before,
+    })
+
+
 class DashboardExecutionTests(unittest.TestCase):
     def setUp(self):
         self.state = {"processed_candles": {}}
@@ -530,6 +566,54 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertAlmostEqual(broker.cash, before_cash)
         self.assertEqual(broker.positions, state["positions"])
         self.assertIs(broker.positions, state["positions"])
+
+
+    def test_dashboard_trade_recovers_in_fresh_process_after_writer_exits(self):
+        import multiprocessing
+        import tempfile
+        from pathlib import Path
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        initial = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [], "last_scan_date": None,
+        }
+        seed_broker = PaperBroker(initial)
+        self.assertTrue(seed_broker.buy("MSFT", 10.0, 0.10))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dashboard-state.json"
+            RevisionedJsonStore(path).compare_and_swap(None, initial)
+            context = multiprocessing.get_context("spawn")
+            writer_results = context.Queue()
+            writer = context.Process(
+                target=_dashboard_restart_writer,
+                args=(str(path), self.ohlc, dict(self.buy, signal="SELL"), writer_results),
+            )
+            writer.start()
+            writer.join(15)
+            self.assertFalse(writer.is_alive(), "dashboard writer did not exit")
+            self.assertEqual(writer.exitcode, 0)
+            self.assertEqual(writer_results.get(timeout=3)["writer"], "committed")
+
+            reader_results = context.Queue()
+            reader = context.Process(
+                target=_dashboard_restart_reader,
+                args=(str(path), self.ohlc, reader_results),
+            )
+            reader.start()
+            reader.join(15)
+            self.assertFalse(reader.is_alive(), "fresh dashboard reader did not exit")
+            self.assertEqual(reader.exitcode, 0)
+            recovered = reader_results.get(timeout=3)
+            self.assertEqual(recovered["reader"], "reloaded")
+            self.assertEqual(recovered["action"], "skip_duplicate")
+            self.assertEqual(recovered["trade_count"], 1)
+            self.assertNotIn("MSFT", recovered["positions"])
+            self.assertTrue(recovered["unchanged"])
+            self.assertEqual(recovered["revision"], 2)
 
 
     def test_two_stale_sessions_cannot_commit_duplicate_sell_of_same_position(self):
