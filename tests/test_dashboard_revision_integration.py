@@ -26,6 +26,15 @@ class DashboardRevisionIntegrationTests(unittest.TestCase):
         self.assertIn("This update was NOT saved", self.source)
         self.assertIn("st.stop()", self.source)
 
+    def test_dashboard_uses_shared_next_open_execution_path(self):
+        self.assertIn("process_dashboard_session", self.source)
+        self.assertIn("latest_session_ohlc_in_gbp", self.source)
+        self.assertIn("prior_prices = prices.iloc[:-1]", self.source)
+        self.assertIn("signal = make_signal(prior_prices)", self.source)
+        self.assertNotIn("broker.update_trailing_stop(", self.source)
+        self.assertNotIn("broker.sell(", self.source)
+        self.assertNotIn("broker.buy(", self.source)
+
     def test_dashboard_remains_paper_only(self):
         self.assertIn("PAPER MODE ONLY", self.source)
         self.assertNotIn("Trading212", self.source)
