@@ -990,6 +990,24 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), corrupt)
 
 
+
+    def test_legacy_save_refuses_to_overwrite_revisioned_state_envelope(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "paper_state.json"
+            store = RevisionedJsonStore(target)
+            revision = store.compare_and_swap(None, {"cash": 50.0, "positions": {}, "trades": []})
+            original_bytes = target.read_bytes()
+            with patch.object(bot, "STATE_FILE", target):
+                with self.assertRaisesRegex(RuntimeError, "revisioned paper account"):
+                    bot.save_state({"cash": 1.0, "positions": {}, "trades": []})
+            self.assertEqual(target.read_bytes(), original_bytes)
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered["cash"], 50.0)
+            self.assertEqual(recovered_revision, revision)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
