@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from research.dashboard_execution import process_dashboard_session
+from bot import PaperBroker
 
 class Broker:
     def __init__(self, positions=None):
@@ -108,6 +109,17 @@ class DashboardExecutionTests(unittest.TestCase):
                 self.assertEqual(b.cash, 1000.0)
                 self.assertNotIn("MSFT|2026-12-03", self.state["processed_candles"])
                 self.state = {"processed_candles": {}}
+
+    def test_real_paper_broker_rejects_divergent_cash_ledger(self):
+        state = {"cash": 50.0, "positions": {}, "trades": []}
+        broker = PaperBroker(state)
+        state["cash"] = 49.0
+        self.assertFalse(broker._cash_ledger_valid())
+        self.assertFalse(broker.buy("MSFT", 10.0, 0.10))
+        self.assertEqual(broker.cash, 50.0)
+        self.assertEqual(state["cash"], 49.0)
+        self.assertEqual(state["positions"], {})
+        self.assertEqual(state["trades"], [])
 
     def test_duplicate_session_does_not_trade(self):
         self.state["processed_candles"]["MSFT|2026-12-03"]=True
