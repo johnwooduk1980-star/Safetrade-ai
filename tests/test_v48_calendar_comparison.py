@@ -92,6 +92,31 @@ class V48LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "maximum forward-fill age"):
             v48.align_daily_fx_with_age_limit(asset_dates, fx, max_age_days=4)
 
+    def test_daily_fx_alignment_rejects_invalid_forward_fill_age_limits(self):
+        asset_dates = pd.DatetimeIndex(["2026-12-07"])
+        fx = pd.DataFrame(
+            {"Open": [1.25], "Close": [1.26]},
+            index=pd.DatetimeIndex(["2026-12-04"]),
+        )
+        for invalid_age in (-1, float("nan"), float("inf"), True, False, "not-days"):
+            with self.subTest(max_age_days=invalid_age):
+                with self.assertRaisesRegex(ValueError, "finite non-negative"):
+                    v48.align_daily_fx_with_age_limit(
+                        asset_dates, fx, max_age_days=invalid_age
+                    )
+
+    def test_daily_fx_alignment_allows_exact_zero_age_match(self):
+        asset_dates = pd.DatetimeIndex(["2026-12-04"])
+        fx = pd.DataFrame(
+            {"Open": [1.25], "Close": [1.26]},
+            index=pd.DatetimeIndex(["2026-12-04"]),
+        )
+        aligned, meta = v48.align_daily_fx_with_age_limit(
+            asset_dates, fx, max_age_days=0
+        )
+        self.assertEqual(aligned.iloc[0].tolist(), [1.25, 1.26])
+        self.assertEqual(meta["max_forward_fill_calendar_days"], 0)
+
     def test_daily_fx_alignment_rejects_missing_prior_fx_history(self):
         asset_dates = pd.DatetimeIndex(["2026-12-03"])
         fx = pd.DataFrame(
