@@ -149,6 +149,10 @@ def _dashboard_multi_ticker_restart_reader(path, ohlc, results):
         "trade_count": len(state["trades"]),
         "markers": sorted(state["processed_candles"]),
         "outcomes": outcomes,
+        "cash": broker.cash,
+        "position_cost_total": sum(float(position["cost"]) for position in broker.positions.values()),
+        "realized_pnl_total": sum(float(trade["pnl"]) for trade in state["trades"]),
+        "starting_cash": float(state["starting_cash"]),
         "unchanged": state == before,
     })
 
@@ -586,6 +590,16 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertTrue(recovered["cash_matches"])
         self.assertTrue(recovered["positions_match"])
         self.assertTrue(recovered["positions_share_state"])
+        self.assertAlmostEqual(recovered["cash"], 50.0 if recovered["starting_cash"] == 50.0 else recovered["starting_cash"], places=2)
+        # Cash plus open-position cost basis must reconcile to starting cash
+        # plus realised P/L (trade P/L is stored rounded to pennies).
+        ledger_total = (
+            recovered["cash"] + recovered["position_cost_total"]
+        )
+        expected_total = (
+            recovered["starting_cash"] + recovered["realized_pnl_total"]
+        )
+        self.assertAlmostEqual(ledger_total, expected_total, delta=0.011)
         self.assertEqual(recovered["trade_count"], 1)
         self.assertEqual(
             recovered["markers"],
