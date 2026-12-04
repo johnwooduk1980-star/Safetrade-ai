@@ -35,9 +35,16 @@ def process_dashboard_session(broker, state, ticker, session_date, ohlc_gbp, pri
     required = ("open", "high", "low", "close")
     if not isinstance(ohlc_gbp, dict) or any(key not in ohlc_gbp for key in required):
         raise ValueError("GBP session OHLC must contain open, high, low and close.")
-    opening, high, low, close = (float(ohlc_gbp[key]) for key in required)
-    if not all(value > 0 for value in (opening, high, low, close)):
-        raise ValueError("GBP session OHLC values must be positive.")
+    import math
+    raw_ohlc = [ohlc_gbp[key] for key in required]
+    if any(isinstance(value, bool) for value in raw_ohlc):
+        raise ValueError("GBP session OHLC values must be finite positive numbers.")
+    try:
+        opening, high, low, close = (float(value) for value in raw_ohlc)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("GBP session OHLC values must be finite positive numbers.") from exc
+    if not all(math.isfinite(value) and value > 0 for value in (opening, high, low, close)):
+        raise ValueError("GBP session OHLC values must be finite positive numbers.")
     if high < max(opening, low, close) or low > min(opening, high, close):
         raise ValueError("GBP session OHLC geometry is inconsistent.")
 
