@@ -245,5 +245,39 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         self.assertAlmostEqual(float(curve.iloc[-1]), 10000.0 + expected_pnl, places=6)
 
 
+    def test_simulator_rejects_nonfinite_or_nonpositive_ohlc(self):
+        invalid_values = [float("nan"), float("inf"), 0.0, -1.0]
+        for value in invalid_values:
+            with self.subTest(value=value):
+                x = frame([
+                    {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+                    {"Open": value, "High": 101., "Low": 99., "Close": 100.},
+                ])
+                with self.assertRaises(ValueError):
+                    bot._simulate_backtest(x)
+
+    def test_simulator_rejects_inconsistent_ohlc_geometry(self):
+        x = frame([
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 99., "Low": 98., "Close": 100.},
+        ])
+        with self.assertRaises(ValueError):
+            bot._simulate_backtest(x)
+
+    def test_simulator_rejects_duplicate_or_out_of_order_sessions(self):
+        for index in (
+            pd.DatetimeIndex(["2026-01-05", "2026-01-05"]),
+            pd.DatetimeIndex(["2026-01-06", "2026-01-05"]),
+        ):
+            with self.subTest(index=list(index)):
+                x = frame([
+                    {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+                    {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+                ])
+                x.index = index
+                with self.assertRaises(ValueError):
+                    bot._simulate_backtest(x)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
