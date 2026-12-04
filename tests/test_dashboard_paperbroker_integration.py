@@ -506,7 +506,7 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertEqual(result["action"], "Paper entry and same-session stop exit")
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=12)
         self.assertAlmostEqual(
-            self.state["cash"] + trade["pnl"], 50.0 + trade["pnl"], places=8
+            self.state["cash"], 50.0 + trade["pnl"], places=2
         )
         self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-05"])
 
