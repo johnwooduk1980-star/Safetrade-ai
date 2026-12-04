@@ -517,4 +517,81 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertIs(broker.positions, state["positions"])
 
 
+    def test_two_stale_sessions_cannot_commit_duplicate_sell_of_same_position(self):
+        from copy import deepcopy
+        import tempfile
+        from pathlib import Path
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
+        from research.revisioned_json_store import (
+            ConcurrentStateUpdate, RevisionedJsonStore,
+        )
+
+        initial = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [],
+            "last_scan_date": None,
+        }
+        seed_broker = PaperBroker(initial)
+        self.assertTrue(seed_broker.buy("MSFT", 10.0, 0.10))
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            revision = store.compare_and_swap(None, initial)
+            session_a_state, session_a_revision = store.read()
+            session_b_state, session_b_revision = store.read()
+            self.assertEqual(session_a_revision, revision)
+            self.assertEqual(session_b_revision, revision)
+
+            broker_a = PaperBroker(session_a_state)
+            broker_b = PaperBroker(session_b_state)
+            snapshot_a = capture_dashboard_scan_state(session_a_state, broker_a)
+            snapshot_b = capture_dashboard_scan_state(session_b_state, broker_b)
+            sell_signal = dict(self.buy, signal="SELL", reason="competing session exit")
+
+            result_a = process_dashboard_session(
+                broker_a, session_a_state, "MSFT", "2026-12-03",
+                self.ohlc, sell_signal,
+            )
+            result_b = process_dashboard_session(
+                broker_b, session_b_state, "MSFT", "2026-12-03",
+                self.ohlc, sell_signal,
+            )
+            self.assertEqual(result_a["signal"], "SELL")
+            self.assertEqual(result_b["signal"], "SELL")
+            self.assertNotIn("MSFT", broker_a.positions)
+            self.assertNotIn("MSFT", broker_b.positions)
+
+            commit_dashboard_scan(
+                session_a_state, broker_a,
+                [{"Ticker": "MSFT", "Action": "Paper sell"}],
+                ["MSFT"], "2026-12-03",
+                lambda committed: store.compare_and_swap(session_a_revision, committed),
+                before_snapshot=snapshot_a,
+            )
+
+            with self.assertRaises(ConcurrentStateUpdate):
+                commit_dashboard_scan(
+                    session_b_state, broker_b,
+                    [{"Ticker": "MSFT", "Action": "Paper sell"}],
+                    ["MSFT"], "2026-12-03",
+                    lambda committed: store.compare_and_swap(session_b_revision, committed),
+                    before_snapshot=snapshot_b,
+                )
+
+            durable, durable_revision = store.read()
+            self.assertEqual(durable_revision, revision + 1)
+            self.assertEqual(len(durable["trades"]), 1)
+            self.assertNotIn("MSFT", durable["positions"])
+            self.assertEqual(durable["cash"], broker_a.cash)
+            self.assertEqual(len(session_b_state["trades"]), 1)
+            self.assertIn("MSFT", session_b_state["positions"])
+            self.assertEqual(session_b_state["cash"], broker_b.cash)
+            self.assertEqual(broker_b.positions, session_b_state["positions"])
+            self.assertIs(broker_b.positions, session_b_state["positions"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
