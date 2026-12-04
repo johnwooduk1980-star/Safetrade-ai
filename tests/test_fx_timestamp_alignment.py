@@ -92,5 +92,25 @@ class FxTimestampAlignmentTests(unittest.TestCase):
         self.assertEqual(float(result.loc[0, "rate"]), 0.79)
 
 
+    def test_weekend_uses_friday_rate_within_explicit_age_limit(self):
+        assets = pd.DatetimeIndex(["2026-12-06 16:00:00+00:00"])
+        fx = pd.DataFrame({
+            "timestamp": ["2026-12-04 16:00:00+00:00"],
+            "rate": [0.79],
+        })
+        result = align_fx_observations(assets, fx, max_age="3D")
+        self.assertEqual(float(result.loc[0, "rate"]), 0.79)
+        self.assertEqual(result.loc[0, "age"], pd.Timedelta("2D"))
+
+    def test_market_holiday_gap_fails_when_rate_exceeds_age_limit(self):
+        assets = pd.DatetimeIndex(["2026-12-08 16:00:00+00:00"])
+        fx = pd.DataFrame({
+            "timestamp": ["2026-12-04 16:00:00+00:00"],
+            "rate": [0.79],
+        })
+        with self.assertRaisesRegex(ValueError, "No sufficiently recent"):
+            align_fx_observations(assets, fx, max_age="3D")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
