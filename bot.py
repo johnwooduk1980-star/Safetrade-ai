@@ -450,6 +450,24 @@ class PaperBroker:
         self.cash = cash
         self.positions = positions
 
+    def _cash_ledger_valid(self):
+        """Reject corrupted or divergent cash views before any broker mutation."""
+        import math
+        raw_cash = self.cash
+        raw_state_cash = self.state.get("cash")
+        if isinstance(raw_cash, bool) or isinstance(raw_state_cash, bool):
+            return False
+        try:
+            cash = float(raw_cash)
+            state_cash = float(raw_state_cash)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        return (
+            math.isfinite(cash) and math.isfinite(state_cash)
+            and cash >= 0 and state_cash >= 0
+            and math.isclose(cash, state_cash, rel_tol=1e-12, abs_tol=1e-9)
+        )
+
     def equity(self):
         """Return marked-to-market GBP equity; never disguise stale prices as live values."""
         total = self.cash
@@ -537,6 +555,8 @@ class PaperBroker:
                 or ticker in self.positions):
             return False
 
+        if not self._cash_ledger_valid():
+            return False
         if self._risk_locked():
             return False
         equity = self.equity()
@@ -618,6 +638,8 @@ class PaperBroker:
         except (TypeError, ValueError, OverflowError):
             return False
         if not __import__("math").isfinite(exit_price) or exit_price <= 0:
+            return False
+        if not self._cash_ledger_valid() or not isinstance(self.positions, dict):
             return False
         position = self.positions.get(ticker)
         if not position:
