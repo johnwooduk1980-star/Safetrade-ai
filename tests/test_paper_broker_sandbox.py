@@ -1142,6 +1142,26 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.state["cash"], expected_cash, places=8)
 
 
+    def test_concurrent_different_symbol_buys_cannot_double_spend_cash(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        bot.CONFIG["risk_per_trade"] = 1.0
+        bot.CONFIG["max_position_fraction"] = 1.0
+        gate = Barrier(2)
+        def attempt(ticker):
+            gate.wait()
+            return ticker, self.broker.buy(ticker, 10.0, 0.10)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(attempt, ("VUSA.L", "VUAG.L")))
+        successful = [ticker for ticker, result in results if result]
+        self.assertEqual(len(successful), 1)
+        self.assertEqual(set(self.state["positions"]), set(successful))
+        total_position_cost = sum(p["cost"] for p in self.state["positions"].values())
+        self.assertGreaterEqual(self.broker.cash, 0.0)
+        self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
+        self.assertAlmostEqual(self.broker.cash + total_position_cost, 50.0, places=8)
+        self.assertEqual(self.state["trades"], [])
+
     def test_invalid_sizing_config_on_day_rollover_does_not_mutate_risk_state(self):
         from copy import deepcopy
 
