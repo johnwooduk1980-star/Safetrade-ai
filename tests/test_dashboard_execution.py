@@ -338,4 +338,69 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertIs(broker.positions, state["positions"])
 
 
+    def test_multi_ticker_scan_survives_real_revisioned_restart_and_skips_duplicates(self):
+        import tempfile
+        from pathlib import Path
+        from research.dashboard_scan_commit import (
+            capture_dashboard_scan_state, commit_dashboard_scan,
+        )
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT", "AAPL"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [],
+            "last_scan_date": None,
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            revision = store.compare_and_swap(None, state)
+            snapshot = capture_dashboard_scan_state(state, broker)
+
+            sold = process_dashboard_session(
+                broker, state, "MSFT", "2026-12-03", self.ohlc,
+                dict(self.buy, signal="SELL", reason="restart integration exit"),
+            )
+            bought = process_dashboard_session(
+                broker, state, "AAPL", "2026-12-03", self.ohlc,
+                dict(self.buy, signal="BUY"),
+            )
+            self.assertEqual(sold["signal"], "SELL")
+            self.assertEqual(bought["signal"], "BUY")
+
+            commit_dashboard_scan(
+                state, broker,
+                [{"Ticker": "MSFT", "Action": "Paper sell"},
+                 {"Ticker": "AAPL", "Action": "Paper buy"}],
+                ["MSFT", "AAPL"], "2026-12-03",
+                lambda committed: store.compare_and_swap(revision, committed),
+                before_snapshot=snapshot,
+            )
+
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered_revision, revision + 1)
+            self.assertEqual(recovered["cash"], broker.cash)
+            self.assertEqual(recovered["positions"], broker.positions)
+            self.assertIn("MSFT|2026-12-03", recovered["processed_candles"])
+            self.assertIn("AAPL|2026-12-03", recovered["processed_candles"])
+            self.assertEqual(len(recovered["trades"]), 3)
+            restarted = PaperBroker(recovered)
+            before_restart_state = deepcopy(recovered)
+
+            for ticker in ("MSFT", "AAPL"):
+                duplicate = process_dashboard_session(
+                    restarted, recovered, ticker, "2026-12-03",
+                    self.ohlc, None,
+                )
+                self.assertEqual(duplicate["action"], "skip_duplicate")
+
+            self.assertEqual(recovered, before_restart_state)
+            self.assertEqual(restarted.positions, recovered["positions"])
+            self.assertEqual(len(recovered["trades"]), 3)
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
