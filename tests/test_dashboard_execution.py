@@ -782,7 +782,7 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(reader.exitcode, 0)
             recovered = results.get(timeout=3)
             self.assertEqual(recovered['revision'], 1)
-            self.assertAlmostEqual(recovered['cash'], 40.0)
+            self.assertAlmostEqual(recovered['cash'], initial['cash'])
             self.assertIn('MSFT', recovered['positions'])
             self.assertEqual(recovered['trades'], 0)
             self.assertEqual(recovered['processed'], {})
