@@ -1,6 +1,8 @@
 """Integration checks using the real PaperBroker behind dashboard execution."""
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
@@ -88,6 +90,32 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertIn("Paper sell", result["action"])
         self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-04"])
 
+
+    def test_concurrent_entries_cannot_spend_the_same_paper_cash_twice(self):
+        state = fresh_state()
+        broker = PaperBroker(state)
+        barrier = Barrier(2)
+
+        def enter(ticker):
+            barrier.wait(timeout=5)
+            return broker.buy(ticker, 40.0, 0.10)
+
+        with patch.dict("bot.CONFIG", {
+            "risk_per_trade": 1.0,
+            "max_position_fraction": 1.0,
+        }), patch("bot.load_prices", return_value=pd.DataFrame({"Close": [40.0]})), patch(
+            "bot.price_in_gbp", return_value=40.0
+        ):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(enter, ("MSFT", "AAPL")))
+
+        self.assertEqual(sum(bool(result) for result in results), 1)
+        self.assertEqual(len(state["positions"]), 1)
+        total_position_cost = sum(p["cost"] for p in state["positions"].values())
+        self.assertGreaterEqual(broker.cash, 0.0)
+        self.assertAlmostEqual(broker.cash, state["cash"], places=12)
+        self.assertLessEqual(total_position_cost, 50.0)
+        self.assertAlmostEqual(broker.cash + total_position_cost, 50.0, places=8)
 
     def test_multiple_tickers_share_one_real_cash_and_position_ledger(self):
         bars = pd.DataFrame({"Close": [10.0]})
