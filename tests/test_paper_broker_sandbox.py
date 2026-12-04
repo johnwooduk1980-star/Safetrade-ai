@@ -922,7 +922,10 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertFalse(self.broker.sell("VUSA.L", 11.0, "cash mismatch"))
                 self.assertEqual(self.state["positions"]["VUSA.L"], before_position)
                 self.assertEqual(self.broker.cash, before_runtime_cash)
-                self.assertEqual(self.state["cash"], bad_cash)
+                if isinstance(bad_cash, float) and bad_cash != bad_cash:
+                    self.assertTrue(bad_cash != bad_cash and self.state["cash"] != self.state["cash"])
+                else:
+                    self.assertEqual(self.state["cash"], bad_cash)
                 self.assertEqual(self.state["trades"], before_trades)
 
 if __name__=="__main__":
