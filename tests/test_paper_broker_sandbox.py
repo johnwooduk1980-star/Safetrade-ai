@@ -908,7 +908,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
 
 
     def test_sell_rejects_non_string_reason_without_mutation(self):
-        for reason in [None, object(), {"unexpected": "mapping"}]:
+        for reason in [None, object(), {"unexpected": "mapping"}, "", "   "]:
             with self.subTest(reason_type=type(reason).__name__):
                 state = {
                     "starting_cash": 50.0, "cash": 50.0, "positions": {},
@@ -926,6 +926,68 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(broker.cash, cash_before)
                 self.assertEqual(state["cash"], cash_before)
                 self.assertEqual(state["trades"], trades_before)
+
+
+
+    def test_valid_trade_history_round_trips_and_blocks_duplicate_sell_after_restart(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "research-paper-state.json")
+            _, revision = store.read()
+            self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+            revision = store.compare_and_swap(revision, self.state)
+            self.assertTrue(self.broker.sell("VUSA.L", 11.0, "validated exit"))
+            revision = store.compare_and_swap(revision, self.state)
+
+            recovered, recovered_revision = store.read()
+            restarted = bot.PaperBroker(recovered)
+            cash_after_recovery = restarted.cash
+            self.assertEqual(recovered["trades"][-1]["reason"], "validated exit")
+            self.assertFalse(restarted.sell("VUSA.L", 12.0, "duplicate after restart"))
+            self.assertEqual(restarted.cash, cash_after_recovery)
+            self.assertEqual(len(recovered["trades"]), 1)
+            self.assertEqual(recovered_revision, revision)
+
+    def test_revisioned_store_rejects_nonserialisable_state_without_replacing_valid_snapshot(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "research-paper-state.json")
+            revision = store.compare_and_swap(None, {"cash": 50.0, "trades": []})
+            original_bytes = store.path.read_bytes()
+            with self.assertRaises((TypeError, ValueError)):
+                store.compare_and_swap(revision, {"cash": 49.0, "trades": [object()]})
+            self.assertEqual(store.path.read_bytes(), original_bytes)
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered, {"cash": 50.0, "trades": []})
+            self.assertEqual(recovered_revision, revision)
+
+    def test_revisioned_store_rejects_stale_snapshot_without_overwriting_newer_state(self):
+        from research.revisioned_json_store import RevisionedJsonStore, ConcurrentStateUpdate
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "research-paper-state.json")
+            stale_state, stale_revision = store.read()
+            first_revision = store.compare_and_swap(stale_revision, {"cash": 50.0})
+            newer_revision = store.compare_and_swap(first_revision, {"cash": 49.0})
+            with self.assertRaises(ConcurrentStateUpdate):
+                store.compare_and_swap(first_revision, {"cash": 48.0})
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered, {"cash": 49.0})
+            self.assertEqual(recovered_revision, newer_revision)
+
+    def test_revisioned_store_rejects_corrupt_envelope_without_rewriting_it(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "research-paper-state.json"
+            corrupt = b'{"_store_revision": 0, "_store_state": {"cash": 50.0}}'
+            path.write_bytes(corrupt)
+            store = RevisionedJsonStore(path)
+            with self.assertRaisesRegex(ValueError, "malformed"):
+                store.read()
+            self.assertEqual(path.read_bytes(), corrupt)
 
 
 if __name__=="__main__":
