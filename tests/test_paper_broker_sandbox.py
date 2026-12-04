@@ -1056,6 +1056,23 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             self.assertIn(recovered["cash"], (48.0, 49.0))
 
 
+
+    def test_truncated_revisioned_json_is_rejected_without_rewriting_corrupt_bytes(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "research-paper-state.json"
+            corrupt = b'{"_store_revision": 4, "_store_state": {"cash":'
+            target.write_bytes(corrupt)
+            store = RevisionedJsonStore(target)
+            with self.assertRaises(Exception):
+                store.read()
+            self.assertEqual(target.read_bytes(), corrupt)
+            with self.assertRaises(Exception):
+                store.compare_and_swap(4, {"cash": 49.0})
+            self.assertEqual(target.read_bytes(), corrupt)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
