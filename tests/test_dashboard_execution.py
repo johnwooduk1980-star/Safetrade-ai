@@ -1020,7 +1020,8 @@ class DashboardExecutionTests(unittest.TestCase):
         )
         from research.revisioned_json_store import RevisionedJsonStore
         from research.streamlit_state_adapter import (
-            REVISION_SESSION_KEY, load_session_state, save_session_state,
+            REVISION_SESSION_KEY, SessionRevisionAcknowledgementUnknown,
+            load_session_state, save_session_state,
         )
 
         class LostAcknowledgementSession(dict):
@@ -1059,7 +1060,9 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertNotIn("MSFT", broker.positions)
             session.fail_revision_ack = True
 
-            with self.assertRaisesRegex(OSError, "lost persistence acknowledgement"):
+            with self.assertRaisesRegex(
+                SessionRevisionAcknowledgementUnknown, "was committed"
+            ):
                 commit_dashboard_scan(
                     state, broker,
                     [{"Ticker": "MSFT", "Action": "Paper sell"}],
