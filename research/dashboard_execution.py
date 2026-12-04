@@ -117,8 +117,9 @@ def process_dashboard_session(broker, state, ticker, session_date, ohlc_gbp, pri
             "price_gbp": close,
             "session_open_gbp": opening,
         }
-    except Exception:
-        # Restore both account and broker views if any part of the session fails.
+    except BaseException:
+        # Restore both account and broker views even for interruption/control-flow exceptions.
+        # Otherwise a trade can remain in memory without its idempotency marker.
         state.clear()
         state.update(before_state)
         broker.cash = before_cash
