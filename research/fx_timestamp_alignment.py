@@ -28,6 +28,8 @@ def align_fx_observations(asset_times, observations, max_age="2D"):
     fx["timestamp"] = pd.to_datetime(parsed_times, utc=True, errors="raise")
     if fx["timestamp"].duplicated().any():
         raise ValueError("Duplicate FX observation timestamps.")
+    if fx["rate"].map(lambda value: isinstance(value, (bool, np.bool_))).any():
+        raise ValueError("FX rates must be finite and positive.")
     fx["rate"] = pd.to_numeric(fx["rate"], errors="coerce")
     if not np.isfinite(fx["rate"].to_numpy(dtype=float)).all() or (fx["rate"] <= 0).any():
         raise ValueError("FX rates must be finite and positive.")
