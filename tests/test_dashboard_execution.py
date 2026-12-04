@@ -198,4 +198,44 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertEqual(broker.positions, state["positions"])
 
 
+
+    def test_scan_level_persistence_failure_restores_all_real_broker_changes(self):
+        from copy import deepcopy
+        from research.dashboard_scan_commit import commit_dashboard_scan
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [{"old": "result"}],
+            "last_scan_date": "previous scan",
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+        before_state = deepcopy(state)
+        before_cash = broker.cash
+
+        result = process_dashboard_session(
+            broker, state, "MSFT", "2026-12-03", self.ohlc,
+            dict(self.buy, signal="SELL", reason="scan exit"),
+        )
+        self.assertEqual(result["signal"], "SELL")
+        self.assertNotIn("MSFT", broker.positions)
+        self.assertNotEqual(broker.cash, before_cash)
+
+        def failed_persist(_snapshot):
+            raise OSError("synthetic revisioned commit failure")
+
+        with self.assertRaisesRegex(OSError, "synthetic revisioned commit failure"):
+            commit_dashboard_scan(
+                state, broker, [{"Ticker": "MSFT", "Action": "Paper sell"}],
+                ["MSFT"], "new scan", failed_persist,
+            )
+
+        self.assertEqual(state, before_state)
+        self.assertAlmostEqual(broker.cash, before_cash)
+        self.assertEqual(broker.positions, state["positions"])
+        self.assertIs(broker.positions, state["positions"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
