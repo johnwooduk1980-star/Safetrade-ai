@@ -10,6 +10,7 @@ import pandas as pd
 import yfinance as yf
 
 from research.revisioned_json_store import _exclusive_file_lock
+from research.fx_timestamp_alignment import align_fx_observations
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
 DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
@@ -252,6 +253,73 @@ def price_in_gbp(ticker, quote_price):
         raise ValueError("Invalid foreign-exchange rate.")
     return price * rate
 
+
+
+def latest_session_ohlc_in_gbp(ticker, prices):
+    """Convert the latest completed daily OHLC candle to GBP using point-in-time FX."""
+    if not isinstance(prices, pd.DataFrame) or prices.empty:
+        raise ValueError("Completed price history is required for GBP conversion.")
+    required = ("Open", "High", "Low", "Close")
+    if any(column not in prices.columns for column in required):
+        raise ValueError("Latest session is missing one or more OHLC values.")
+    try:
+        currency = yf.Ticker(ticker).fast_info.get("currency")
+    except Exception:
+        currency = None
+    if not currency:
+        if ticker.upper() in {"MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA"}:
+            currency = "USD"
+        else:
+            raise ValueError(f"Could not determine quote currency for {ticker}.")
+    raw_currency = str(currency).strip()
+    code = raw_currency.upper()
+    row = prices.iloc[-1]
+    quotes = {key.lower(): float(row[key]) for key in required}
+    if not all(pd.notna(value) and __import__("math").isfinite(value) and value > 0
+               for value in quotes.values()):
+        raise ValueError("Latest session contains invalid OHLC prices.")
+    if raw_currency == "GBp" or code in {"GBX", "GBXP"}:
+        factor = 0.01
+    elif code == "GBP":
+        factor = 1.0
+    else:
+        fx_tickers = {"USD": "USDGBP=X", "EUR": "EURGBP=X",
+                      "CAD": "CADGBP=X", "AUD": "AUDGBP=X"}
+        if code not in fx_tickers:
+            raise ValueError(f"Unsupported quote currency: {code}")
+        fx = yf.download(fx_tickers[code], period="10d", interval="1d",
+                         auto_adjust=True, progress=False, threads=False)
+        if fx.empty:
+            raise ValueError(f"Could not retrieve {code}/GBP exchange rate.")
+        fx = _normalise_columns(fx)
+        if "Close" not in fx.columns:
+            raise ValueError("FX history has no closing-rate column.")
+        observations = fx["Close"].dropna().rename("rate").reset_index()
+        observations.columns = ["timestamp", "rate"]
+        asset_time = pd.Timestamp(prices.index[-1])
+        if asset_time.tzinfo is None:
+            asset_time = asset_time.tz_localize("UTC")
+        else:
+            asset_time = asset_time.tz_convert("UTC")
+        fx_times = pd.DatetimeIndex(pd.to_datetime(observations["timestamp"]))
+        if fx_times.tz is None:
+            observations["timestamp"] = fx_times.tz_localize("UTC")
+        else:
+            observations["timestamp"] = fx_times.tz_convert("UTC")
+        aligned = align_fx_observations(
+            pd.DatetimeIndex([asset_time]), observations, max_age="4D"
+        )
+        factor = float(aligned.loc[0, "rate"])
+        if not __import__("math").isfinite(factor) or factor <= 0:
+            raise ValueError("Aligned FX conversion rate is invalid.")
+    converted = {key: value * factor for key, value in quotes.items()}
+    if not all(__import__("math").isfinite(value) and value > 0
+               for value in converted.values()):
+        raise ValueError("GBP-converted OHLC values are invalid.")
+    if (converted["high"] < max(converted["open"], converted["low"], converted["close"])
+            or converted["low"] > min(converted["open"], converted["high"], converted["close"])):
+        raise ValueError("GBP-converted OHLC candle is inconsistent.")
+    return converted
 
 def indicators(df):
     x = df.copy()
