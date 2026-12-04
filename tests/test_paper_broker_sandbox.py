@@ -165,6 +165,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertNotIn("VUSA.L", self.state["positions"])
         self.assertEqual(len(self.state["trades"]), 1)
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
+        self.assertAlmostEqual(second_broker.cash, self.state["cash"], places=10)
         self.assertGreater(self.state["cash"], 50.0)
 
     def test_separate_broker_instances_serialize_shared_account_entries(self):
