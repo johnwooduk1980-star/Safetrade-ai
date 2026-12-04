@@ -42,6 +42,14 @@ def align_daily_fx_with_age_limit(asset_index, fx, max_age_days=4):
     This is the frozen V48 date-aligned approximation, not timestamp-matched FX.
     """
     asset_dates = pd.DatetimeIndex(asset_index)
+    if isinstance(max_age_days, (bool, np.bool_)):
+        raise ValueError("Maximum forward-fill age must be a finite non-negative number of days")
+    try:
+        max_age_days = float(max_age_days)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Maximum forward-fill age must be a finite non-negative number of days") from exc
+    if not math.isfinite(max_age_days) or max_age_days < 0:
+        raise ValueError("Maximum forward-fill age must be a finite non-negative number of days")
     if not isinstance(fx, pd.DataFrame) or not {"Open", "Close"} <= set(fx.columns):
         raise ValueError("FX frame requires Open and Close columns")
     if asset_dates.hasnans or fx.index.has_duplicates or not fx.index.is_monotonic_increasing:
