@@ -88,6 +88,50 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertIn("Paper sell", result["action"])
         self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-04"])
 
+
+    def test_multiple_tickers_share_one_real_cash_and_position_ledger(self):
+        bars = pd.DataFrame({"Close": [10.0]})
+        with patch("bot.load_prices", return_value=bars), patch(
+            "bot.price_in_gbp", return_value=10.0
+        ):
+            first = process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-03",
+                {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
+                self.signal_buy,
+            )
+            second = process_dashboard_session(
+                self.broker, self.state, "AAPL", "2026-12-03",
+                {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
+                self.signal_buy,
+            )
+
+        self.assertIn("MSFT", self.state["positions"])
+        self.assertIn("AAPL", self.state["positions"])
+        self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
+        self.assertLess(self.broker.cash, 50.0)
+        self.assertEqual(len(self.state["positions"]), 2)
+        self.assertIn("Paper buy opened", first["action"])
+        self.assertIn("Paper buy opened", second["action"])
+
+    def test_real_broker_risk_lock_blocks_dashboard_entry_without_ledger_mutation(self):
+        self.state["locked"] = True
+        bars = pd.DataFrame({"Close": [10.0]})
+        with patch("bot.load_prices", return_value=bars), patch(
+            "bot.price_in_gbp", return_value=10.0
+        ):
+            result = process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-03",
+                {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
+                self.signal_buy,
+            )
+
+        self.assertEqual(result["action"], "Buy blocked by risk/cash limits")
+        self.assertEqual(self.state["positions"], {})
+        self.assertEqual(self.state["trades"], [])
+        self.assertEqual(self.broker.cash, 50.0)
+        self.assertTrue(self.state["locked"])
+        self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-03"])
+
     def test_rejected_real_broker_exit_rolls_back_session_and_keeps_position(self):
         bars = pd.DataFrame({"Close": [10.0]})
         with patch("bot.load_prices", return_value=bars), patch(
