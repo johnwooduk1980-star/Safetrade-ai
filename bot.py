@@ -644,6 +644,13 @@ class PaperBroker:
         return True
 
     def update_trailing_stop(self, ticker, current_price_gbp, atr_pct):
+        """Serialize stop updates with buys and sells on the shared account."""
+        with self._ledger_lock:
+            return self._update_trailing_stop_unlocked(
+                ticker, current_price_gbp, atr_pct
+            )
+
+    def _update_trailing_stop_unlocked(self, ticker, current_price_gbp, atr_pct):
         # Validate inputs and the complete position before changing either
         # high-water or stop. Corrupt state must not be partially repaired.
         if isinstance(current_price_gbp, bool) or isinstance(atr_pct, bool):
