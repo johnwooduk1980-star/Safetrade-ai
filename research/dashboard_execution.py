@@ -10,7 +10,10 @@ from research.scan_idempotency import has_processed_candle, mark_candle_processe
 def process_dashboard_session(broker, state, ticker, session_date, ohlc_gbp, prior_signal):
     """Apply one completed session using prior-close signals and session OHLC."""
     if has_processed_candle(state, ticker, session_date):
-        return {"action": "skip_duplicate", "signal": prior_signal["signal"]}
+        # Duplicate sessions must remain harmless even if the newly supplied
+        # signal payload is malformed or unavailable; no execution is needed.
+        signal = prior_signal.get("signal") if isinstance(prior_signal, dict) else None
+        return {"action": "skip_duplicate", "signal": signal}
 
     # Validate the complete signal before the broker can mutate account/risk
     # state. A malformed signal is a data error, not a risk-blocked trade.
