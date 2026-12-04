@@ -27,6 +27,23 @@ from research.revisioned_json_store import (  # noqa: E402
 )
 
 
+def _snapshot_reader(path, stop_event, results):
+    store = RevisionedJsonStore(path)
+    reads = 0
+    try:
+        while not stop_event.is_set():
+            state, revision = store.read()
+            if revision is not None:
+                generation = state["generation"]
+                if state["mirror"] != generation or state["payload"] != [generation] * 128:
+                    results.put(("torn-snapshot", revision, generation))
+                    return
+                reads += 1
+        results.put(("ok", reads))
+    except BaseException as exc:
+        results.put(("error", type(exc).__name__, str(exc)))
+
+
 def _terminate_writer_at_replace(path, revision, state, reached_replace, after_replace):
     """Crash a spawned writer immediately before or after atomic replacement."""
     import os
@@ -120,6 +137,39 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         state["cash"] = 48.0
         with self.assertRaises(ConcurrentStateUpdate):
             self.store.compare_and_swap(revision, state)
+
+    def test_concurrent_process_reader_never_observes_partial_snapshot(self):
+        self.store.compare_and_swap(None, {
+            "generation": 0, "mirror": 0, "payload": [0] * 128,
+        })
+        context = multiprocessing.get_context("spawn")
+        stop_event = context.Event()
+        results = context.Queue()
+        reader = context.Process(
+            target=_snapshot_reader, args=(str(self.path), stop_event, results)
+        )
+        reader.start()
+        try:
+            for generation in range(1, 81):
+                _, revision = self.store.read()
+                self.store.compare_and_swap(revision, {
+                    "generation": generation,
+                    "mirror": generation,
+                    "payload": [generation] * 128,
+                })
+        finally:
+            stop_event.set()
+            reader.join(15)
+            if reader.is_alive():
+                reader.terminate()
+                reader.join()
+                self.fail("Concurrent snapshot reader did not finish")
+        self.assertEqual(reader.exitcode, 0)
+        outcome = results.get(timeout=5)
+        self.assertEqual(outcome[0], "ok", outcome)
+        final_state, final_revision = self.store.read()
+        self.assertEqual(final_revision, 81)
+        self.assertEqual(final_state["generation"], 80)
 
     def test_two_processes_racing_same_revision_have_one_winner(self):
         initial_revision = self.store.compare_and_swap(None, {"cash": 50.0})
