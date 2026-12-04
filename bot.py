@@ -668,6 +668,8 @@ class PaperBroker:
                 or not isinstance(self.positions, dict)
                 or self.state.get("positions") is not self.positions):
             return None
+        if not self._cash_ledger_valid():
+            return None
         position = self.positions.get(ticker)
         if not isinstance(position, dict):
             return None
@@ -675,13 +677,16 @@ class PaperBroker:
             entry = float(position["entry"])
             old_high = float(position.get("high_water", entry))
             old_stop = float(position["stop"])
+            quantity = float(position["quantity"])
+            cost = float(position["cost"])
         except (KeyError, TypeError, ValueError, OverflowError):
             return None
-        if (any(isinstance(position.get(k), bool) for k in ("entry", "high_water", "stop")
-                if k in position)
+        numeric_fields = ("entry", "high_water", "stop", "quantity", "cost")
+        if (any(isinstance(position.get(k), bool) for k in numeric_fields if k in position)
                 or not all(__import__("math").isfinite(v)
-                           for v in (entry, old_high, old_stop))
-                or entry <= 0 or old_high < entry or old_stop <= 0):
+                           for v in (entry, old_high, old_stop, quantity, cost))
+                or entry <= 0 or old_high < entry or old_stop <= 0
+                or quantity <= 0 or cost < 0):
             return None
         new_high = max(old_high, current_price)
         candidate = new_high * (1 - multiple * atr_fraction)
