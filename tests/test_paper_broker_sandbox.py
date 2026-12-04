@@ -1462,6 +1462,36 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(len(state["trades"]), 1)
 
 
+    def test_risk_lock_blocks_new_buy_but_does_not_block_risk_reducing_sell(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        self.state["locked"] = True
+        cash_before = self.broker.cash
+        self.assertTrue(self.broker.sell("VUSA.L", 9.0, "risk reduction while locked"))
+        self.assertNotIn("VUSA.L", self.state["positions"])
+        self.assertEqual(len(self.state["trades"]), 1)
+        self.assertLess(self.broker.cash, cash_before)
+        self.assertTrue(self.state["locked"])
+
+    def test_zero_fee_buy_and_sell_reconcile_without_hidden_charges(self):
+        bot.CONFIG["cost_per_side"] = 0.0
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        position = dict(self.state["positions"]["VUSA.L"])
+        self.assertAlmostEqual(position["cost"], position["quantity"] * 10.0, places=10)
+        cash_after_buy = self.broker.cash
+        self.assertTrue(self.broker.sell("VUSA.L", 11.0, "zero-fee round trip"))
+        self.assertAlmostEqual(self.broker.cash, cash_after_buy + position["quantity"] * 11.0, places=10)
+        self.assertAlmostEqual(self.state["trades"][-1]["pnl"], round(position["quantity"] * 1.0, 2), places=2)
+
+    def test_zero_cash_and_zero_equity_never_open_a_position(self):
+        self.state["cash"] = 0.0
+        self.state["day_start_equity"] = 1.0
+        self.state["peak_equity"] = 1.0
+        self.broker.cash = 0.0
+        self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
+        self.assertEqual(self.state["positions"], {})
+        self.assertEqual(self.state["trades"], [])
+        self.assertEqual(self.broker.cash, 0.0)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
