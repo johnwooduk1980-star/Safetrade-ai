@@ -460,6 +460,21 @@ class PaperBroker:
                 or ticker in self.positions):
             return False
 
+        # Keep the runtime balance and persisted cash ledger in lockstep.
+        # A new entry must not overwrite a corrupted or externally changed balance.
+        try:
+            state_cash_raw = self.state.get("cash")
+            if isinstance(state_cash_raw, bool):
+                return False
+            state_cash = float(state_cash_raw)
+            runtime_cash = float(self.cash)
+            if (not __import__("math").isfinite(state_cash)
+                    or not __import__("math").isfinite(runtime_cash)
+                    or state_cash != runtime_cash):
+                return False
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            return False
+
         if self._risk_locked():
             return False
         equity = self.equity()
