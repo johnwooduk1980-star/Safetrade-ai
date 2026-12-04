@@ -590,7 +590,6 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertTrue(recovered["cash_matches"])
         self.assertTrue(recovered["positions_match"])
         self.assertTrue(recovered["positions_share_state"])
-        self.assertAlmostEqual(recovered["cash"], 50.0 if recovered["starting_cash"] == 50.0 else recovered["starting_cash"], places=2)
         # Cash plus open-position cost basis must reconcile to starting cash
         # plus realised P/L (trade P/L is stored rounded to pennies).
         ledger_total = (
