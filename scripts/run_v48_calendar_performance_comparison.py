@@ -123,6 +123,8 @@ def run_single(frame,ticker,start_date,end_date,trading_fee):
     pre_liquidation_equity=cash+gross
     final_tc=gross*trading_fee
     final_fc=gross*FX_COST if ticker in USD else 0.0
+    if gross > 1e-8:
+        rebalance_count += 1
     cash+=gross-final_tc-final_fc
     if abs(cash-(pre_liquidation_equity-final_tc-final_fc))>max(1e-6,pre_liquidation_equity*1e-9):
         raise AssertionError(f"Final liquidation accounting reconciliation failed for {ticker}")
