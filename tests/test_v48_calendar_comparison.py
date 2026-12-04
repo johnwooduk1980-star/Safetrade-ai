@@ -92,6 +92,17 @@ class V48LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "maximum forward-fill age"):
             v48.align_daily_fx_with_age_limit(asset_dates, fx, max_age_days=4)
 
+    def test_daily_fx_alignment_reports_fractional_staleness_without_truncation(self):
+        asset_dates = pd.DatetimeIndex(["2026-12-07 00:00:00"])
+        fx = pd.DataFrame(
+            {"Open": [1.25], "Close": [1.26]},
+            index=pd.DatetimeIndex(["2026-12-04 12:00:00"]),
+        )
+        _, meta = v48.align_daily_fx_with_age_limit(
+            asset_dates, fx, max_age_days=3
+        )
+        self.assertEqual(meta["max_forward_fill_calendar_days"], 2.5)
+
     def test_daily_fx_alignment_rejects_invalid_forward_fill_age_limits(self):
         asset_dates = pd.DatetimeIndex(["2026-12-07"])
         fx = pd.DataFrame(
