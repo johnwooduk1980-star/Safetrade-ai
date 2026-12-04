@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from research.revisioned_json_store import (
+    CommitOutcomeUnknown,
     ConcurrentStateUpdate,
     RevisionedJsonStore,
 )
@@ -91,6 +92,15 @@ def persist_state(snapshot):
             "Paper account changed in another session while this action was "
             "running. This update was NOT saved. Refresh the dashboard, review "
             "the latest account, and decide whether to run the action again."
+        )
+        st.stop()
+    except CommitOutcomeUnknown as exc:
+        st.error(
+            "PAPER SAVE OUTCOME UNCERTAIN: the state file was replaced, but "
+            "the final durability confirmation failed. The scan may already "
+            "be committed. Do NOT repeat the scan yet. Refresh the dashboard "
+            "to reload the latest account revision and check the trade history "
+            f"before taking any further action. Details: {exc}"
         )
         st.stop()
     except Exception as exc:
