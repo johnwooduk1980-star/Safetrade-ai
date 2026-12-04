@@ -1158,6 +1158,34 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertIs(self.broker.positions, self.state["positions"])
 
 
+    def test_replaced_positions_state_reference_blocks_all_broker_mutations(self):
+        # Replacing state["positions"] after broker construction must not let
+        # the broker mutate a detached dictionary that persistence will miss.
+        original_positions = self.broker.positions
+        self.state["positions"] = {}
+        self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
+        self.assertEqual(original_positions, {})
+        self.assertEqual(self.state["positions"], {})
+        self.assertEqual(self.broker.cash, 50.0)
+
+        # Repeat with a real open position, then replace the state reference.
+        self.state["positions"] = original_positions
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        position_before = dict(original_positions["VUSA.L"])
+        cash_before = self.broker.cash
+        self.state["positions"] = {}
+        self.assertFalse(self.broker.sell("VUSA.L", 11.0, "detached ledger"))
+        self.assertEqual(original_positions["VUSA.L"], position_before)
+        self.assertEqual(self.state["positions"], {})
+        self.assertEqual(self.broker.cash, cash_before)
+        self.assertEqual(self.state["trades"], [])
+
+        with self.assertRaisesRegex(RuntimeError, "positions ledger"):
+            self.broker.equity()
+        self.assertIsNone(self.broker.update_trailing_stop("VUSA.L", 11.0, 0.02))
+        self.assertEqual(original_positions["VUSA.L"], position_before)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
