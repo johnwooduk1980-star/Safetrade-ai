@@ -476,6 +476,8 @@ class PaperBroker:
         except (AttributeError, TypeError, ValueError, OverflowError):
             return False
 
+        if not isinstance(self.positions, dict) or self.state.get("positions") is not self.positions:
+            return False
         if self._risk_locked():
             return False
         equity = self.equity()
@@ -523,6 +525,8 @@ class PaperBroker:
                 or multiple <= 0 or multiple * atr_fraction >= 1
                 or not isinstance(self.positions, dict)):
             return None
+        if not isinstance(self.positions, dict) or self.state.get("positions") is not self.positions:
+            return False
         position = self.positions.get(ticker)
         if not isinstance(position, dict):
             return None

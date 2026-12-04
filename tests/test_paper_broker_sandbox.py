@@ -924,6 +924,32 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state["cash"], before_cash)
         self.assertEqual(self.state["trades"], {"corrupt": "ledger"})
 
+    def test_buy_rejects_detached_position_ledger_without_mutation(self):
+        detached = {}
+        self.state["positions"] = detached
+        before_runtime_positions = dict(self.broker.positions)
+        before_cash = self.broker.cash
+        self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
+        self.assertEqual(self.broker.positions, before_runtime_positions)
+        self.assertEqual(self.state["positions"], detached)
+        self.assertEqual(self.broker.cash, before_cash)
+        self.assertEqual(self.state["cash"], before_cash)
+        self.assertEqual(self.state["trades"], [])
+
+    def test_sell_rejects_detached_position_ledger_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        before_position = dict(self.broker.positions["VUSA.L"])
+        before_cash = self.broker.cash
+        before_trades = list(self.state["trades"])
+        detached = {"VUSA.L": dict(before_position)}
+        self.state["positions"] = detached
+        self.assertFalse(self.broker.sell("VUSA.L", 11.0, "detached ledger"))
+        self.assertEqual(self.broker.positions["VUSA.L"], before_position)
+        self.assertEqual(self.state["positions"], detached)
+        self.assertEqual(self.broker.cash, before_cash)
+        self.assertEqual(self.state["cash"], before_cash)
+        self.assertEqual(self.state["trades"], before_trades)
+
     def test_buy_rejects_boolean_or_negative_runtime_cash_without_mutation(self):
         for bad_runtime_cash in (True, -1.0):
             with self.subTest(runtime_cash=repr(bad_runtime_cash)):
