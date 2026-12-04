@@ -734,7 +734,7 @@ class PaperBroker:
         if not self._cash_ledger_valid() or not isinstance(self.positions, dict):
             return False
         position = self.positions.get(ticker)
-        if not position:
+        if not isinstance(position, dict):
             return False
         # Prepare the complete ledger entry before mutating any account state.
         try:
