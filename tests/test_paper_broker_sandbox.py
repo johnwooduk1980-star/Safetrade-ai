@@ -1924,6 +1924,29 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state, before)
         self.assertEqual(self.broker.cash, 49.99)
 
+    def test_equity_snapshot_uses_shared_ledger_lock(self):
+        class TrackingLock:
+            entered = False
+
+            def __enter__(self):
+                self.entered = True
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                self.entered = False
+                return False
+
+        lock = TrackingLock()
+        self.broker._ledger_lock = lock
+
+        def inspect_locked_snapshot():
+            self.assertTrue(lock.entered)
+            return 50.0
+
+        self.broker._equity_unlocked = inspect_locked_snapshot
+        self.assertEqual(self.broker.equity(), 50.0)
+        self.assertFalse(lock.entered)
+
     def test_zero_fee_buy_and_sell_reconcile_without_hidden_charges(self):
         bot.CONFIG["cost_per_side"] = 0.0
         self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
