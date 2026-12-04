@@ -261,18 +261,23 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertEqual(final_state, {"cash": 47.0})
         self.assertEqual(final_revision, next_revision)
 
-    def test_orphan_temp_file_does_not_block_later_commits(self):
+    def test_orphan_temp_file_is_cleaned_before_later_commit(self):
         revision = self.store.compare_and_swap(None, {"cash": 50.0})
         orphan = self.path.parent / ".sandbox-state.json.abandoned.tmp"
         orphan.write_bytes(b'{"incomplete":')
+        unrelated = self.path.parent / ".another-store.abandoned.tmp"
+        unrelated.write_bytes(b"leave me alone")
+        matching_directory = self.path.parent / ".sandbox-state.json.directory.tmp"
+        matching_directory.mkdir()
+
         next_revision = self.store.compare_and_swap(revision, {"cash": 49.0})
 
         state, stored_revision = self.store.read()
         self.assertEqual(state, {"cash": 49.0})
         self.assertEqual(stored_revision, next_revision)
-        # Cleanup is deliberately not implied: stale-file policy is a separate
-        # requirement and must never delete a file that may belong to a live writer.
-        self.assertTrue(orphan.exists())
+        self.assertFalse(orphan.exists())
+        self.assertEqual(unrelated.read_bytes(), b"leave me alone")
+        self.assertTrue(matching_directory.is_dir())
 
 
 if __name__ == "__main__":

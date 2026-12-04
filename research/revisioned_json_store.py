@@ -88,6 +88,24 @@ class RevisionedJsonStore:
             raw = self.path.read_bytes() if self.path.exists() else None
             return self._decode(raw)
 
+    def _remove_orphaned_temporary_files(self) -> None:
+        """Remove this store's abandoned temp files while holding its OS lock.
+
+        Every writer using this store creates its temp file only after taking
+        the same lock, so matching files cannot belong to a live compliant
+        writer while this method runs. Unrelated files and directories are
+        left untouched; cleanup failures do not block a valid state commit.
+        """
+        pattern = f".{self.path.name}.*.tmp"
+        for candidate in self.path.parent.glob(pattern):
+            if not (candidate.is_file() or candidate.is_symlink()):
+                continue
+            try:
+                candidate.unlink(missing_ok=True)
+            except OSError:
+                # Recovery cleanup is best-effort; persistence remains primary.
+                continue
+
     def compare_and_swap(
         self, expected_revision: int | str | None, state: dict[str, Any]
     ) -> int:
@@ -96,6 +114,9 @@ class RevisionedJsonStore:
         # Validate serialisation before acquiring the lock or touching disk.
         json.dumps(state, allow_nan=False, sort_keys=True)
         with _exclusive_file_lock(self.lock_path):
+            # All compliant writers hold this lock from temp creation through
+            # replacement, so matching leftovers are safe to classify as stale.
+            self._remove_orphaned_temporary_files()
             current = self.path.read_bytes() if self.path.exists() else None
             _, actual_revision = self._decode(current)
             if actual_revision != expected_revision:
