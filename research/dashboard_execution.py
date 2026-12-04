@@ -12,6 +12,26 @@ def process_dashboard_session(broker, state, ticker, session_date, ohlc_gbp, pri
     if has_processed_candle(state, ticker, session_date):
         return {"action": "skip_duplicate", "signal": prior_signal["signal"]}
 
+    # Validate the complete signal before the broker can mutate account/risk
+    # state. A malformed signal is a data error, not a risk-blocked trade.
+    import math
+    if not isinstance(prior_signal, dict):
+        raise ValueError("Prior-close signal must be a dictionary.")
+    if prior_signal.get("signal") not in {"BUY", "SELL", "HOLD"}:
+        raise ValueError("Prior-close signal must be BUY, SELL or HOLD.")
+    for field in ("stop_pct", "atr_pct"):
+        raw = prior_signal.get(field)
+        if isinstance(raw, bool):
+            raise ValueError(f"Prior-close {field} must be a finite positive number.")
+        try:
+            value = float(raw)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"Prior-close {field} must be a finite positive number.") from exc
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"Prior-close {field} must be a finite positive number.")
+    if float(prior_signal["stop_pct"]) >= 1:
+        raise ValueError("Prior-close stop_pct must be less than 1.")
+
     required = ("open", "high", "low", "close")
     if not isinstance(ohlc_gbp, dict) or any(key not in ohlc_gbp for key in required):
         raise ValueError("GBP session OHLC must contain open, high, low and close.")
