@@ -281,3 +281,26 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+    def test_simulator_rejects_missing_ohlc_column(self):
+        x = frame([
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+            {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+        ]).drop(columns=["Low"])
+        with self.assertRaisesRegex(ValueError, "missing OHLC columns"):
+            bot._simulate_backtest(x)
+
+    def test_simulator_rejects_missing_and_nonnumeric_ohlc_values(self):
+        for value in [None, "not-a-price"]:
+            with self.subTest(value=value):
+                x = frame([
+                    {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
+                    {"Open": value, "High": 101., "Low": 99., "Close": 100.},
+                ])
+                with self.assertRaises(ValueError):
+                    bot._simulate_backtest(x)
+
+    def test_simulator_rejects_empty_input(self):
+        x = frame([]).copy()
+        with self.assertRaisesRegex(ValueError, "non-empty DataFrame"):
+            bot._simulate_backtest(x)
