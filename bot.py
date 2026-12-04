@@ -505,6 +505,10 @@ class PaperBroker:
     def equity(self):
         """Return marked-to-market GBP equity; never disguise stale prices as live values."""
         import math
+        if not self._cash_ledger_valid():
+            raise RuntimeError(
+                "Equity unavailable: paper cash or positions ledger is inconsistent."
+            )
         if isinstance(self.cash, bool):
             raise RuntimeError("Equity unavailable: paper cash balance is invalid.")
         try:
