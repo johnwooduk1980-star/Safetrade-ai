@@ -13,7 +13,10 @@ from research.revisioned_json_store import (
 )
 from research.scan_idempotency import has_processed_candle, mark_candle_processed
 from research.dashboard_execution import process_dashboard_session
-from research.dashboard_scan_commit import commit_dashboard_scan
+from research.dashboard_scan_commit import (
+    capture_dashboard_scan_state,
+    commit_dashboard_scan,
+)
 from research.streamlit_state_adapter import (
     load_session_state,
     save_session_state,
@@ -201,6 +204,7 @@ if st.button(
     disabled=not equity_available,
 ):
 
+    scan_snapshot = capture_dashboard_scan_state(state, broker)
     scan_rows = []
 
     for ticker in watchlist:
@@ -268,7 +272,8 @@ if st.button(
         )
     )
     commit_dashboard_scan(
-        state, broker, scan_rows, watchlist, scan_timestamp, persist_state
+        state, broker, scan_rows, watchlist, scan_timestamp, persist_state,
+        before_snapshot=scan_snapshot,
     )
     st.rerun()
 
