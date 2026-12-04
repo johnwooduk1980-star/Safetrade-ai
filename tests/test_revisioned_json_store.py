@@ -291,8 +291,13 @@ class RevisionedJsonStoreTests(unittest.TestCase):
     def test_directory_open_failure_reports_unknown_after_replacement(self):
         import os
         first_revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        real_open = os.open
+        def fail_only_parent_directory_open(candidate, flags, *args, **kwargs):
+            if Path(candidate) == self.path.parent:
+                raise OSError("synthetic parent-directory open failure")
+            return real_open(candidate, flags, *args, **kwargs)
         with patch("research.revisioned_json_store.os.open",
-                   side_effect=OSError("synthetic parent-directory open failure")):
+                   side_effect=fail_only_parent_directory_open):
             with self.assertRaises(CommitOutcomeUnknown) as caught:
                 self.store.compare_and_swap(first_revision, {"cash": 45.0})
         self.assertEqual(caught.exception.revision, first_revision + 1)
