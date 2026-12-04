@@ -103,6 +103,52 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.broker.cash,50.0+expected,places=8)
         self.assertAlmostEqual(self.state["trades"][-1]["pnl"],round(expected,2),places=2)
 
+    def test_exit_fee_rounding_reconciles_exact_cash_and_trade(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        position = dict(self.state["positions"]["VUSA.L"])
+        exit_price = 10.123456
+        expected_proceeds = position["quantity"] * exit_price * (1 - bot.CONFIG["cost_per_side"])
+        expected_pnl = expected_proceeds - position["cost"]
+        self.assertTrue(self.broker.sell("VUSA.L", exit_price, "rounding regression"))
+        self.assertAlmostEqual(self.broker.cash, 50.0 - position["cost"] + expected_proceeds, places=10)
+        self.assertAlmostEqual(self.state["trades"][-1]["pnl"], round(expected_pnl, 2), places=2)
+        self.assertEqual(self.state["trades"][-1]["exit"], round(exit_price, 4))
+
+    def test_stale_daily_lock_resets_on_new_day_without_erasing_peak(self):
+        self.state["day"] = "1900-01-01"
+        self.state["locked"] = True
+        self.state["peak_equity"] = 50.0
+        self.assertFalse(self.broker._risk_locked())
+        self.assertFalse(self.state["locked"])
+        self.assertEqual(self.state["day"], str(date.today()))
+        self.assertEqual(self.state["day_start_equity"], 50.0)
+        self.assertEqual(self.state["peak_equity"], 50.0)
+
+    def test_peak_drawdown_lock_survives_day_rollover(self):
+        self.state["day"] = "1900-01-01"
+        self.state["locked"] = False
+        self.state["peak_equity"] = 60.0
+        self.assertTrue(self.broker._risk_locked())
+        self.assertTrue(self.state["locked"])
+        self.assertEqual(self.state["peak_equity"], 60.0)
+        self.assertEqual(self.state["day_start_equity"], 50.0)
+
+    def test_missing_position_price_blocks_buy_without_ledger_mutation(self):
+        self.state["positions"]["EXISTING"] = {
+            "quantity": 1.0, "entry": 10.0, "cost": 10.0,
+            "stop": 9.0, "high_water": 10.0,
+        }
+        self.state["cash"] = self.broker.cash = 40.0
+        before_positions = {key: dict(value) for key, value in self.state["positions"].items()}
+        before_trades = list(self.state["trades"])
+        with patch.object(bot, "load_prices", side_effect=ValueError("synthetic missing quote")):
+            with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                self.broker.buy("VUSA.L", 10.0, 0.10)
+        self.assertEqual(self.state["positions"], before_positions)
+        self.assertEqual(self.broker.cash, 40.0)
+        self.assertEqual(self.state["cash"], 40.0)
+        self.assertEqual(self.state["trades"], before_trades)
+
     def test_daily_loss_limit_blocks_new_entry(self):
         self.state["cash"]=49.4
         self.broker.cash=49.4
@@ -856,3 +902,4 @@ class PaperBrokerSandboxTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
+\n# Research-only CI trigger: fee rounding, risk-lock rollover, missing-price entry guards.\n
