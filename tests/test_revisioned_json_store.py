@@ -94,6 +94,7 @@ class RevisionedJsonStoreTests(unittest.TestCase):
             self.assertEqual(loaded_revision, 1)
             self.assertTrue(target.is_file())
             self.assertTrue(target.with_name(target.name + ".lock").is_file())
+            self.assertEqual(list(target.parent.glob(f".{target.name}.*.tmp")), [])
 
     def test_missing_file_has_stable_empty_revision(self):
         state, revision = self.store.read()
