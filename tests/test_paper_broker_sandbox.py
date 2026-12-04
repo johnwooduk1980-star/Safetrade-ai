@@ -57,6 +57,7 @@ def _paper_dashboard_restart_worker(store_path, command, results):
             "command": command,
             "revision": session.get("_safetrade_paper_state_revision"),
             "cash": broker.cash,
+            "equity": broker.equity(),
             "positions": state.get("positions"),
             "trades": state.get("trades"),
         })
@@ -149,6 +150,14 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             self.assertIn("VUSA.L", broker.positions)
             self.assertGreater(broker.positions["VUSA.L"]["quantity"], 0)
             self.assertEqual(state["trades"], [])
+            import pandas as pd
+            with patch.object(bot, "load_prices", return_value=pd.DataFrame({"Close": [10.0]})), \
+                    patch.object(bot, "price_in_gbp", return_value=10.0):
+                marked_equity = broker.equity()
+            expected_marked_equity = (
+                broker.cash + broker.positions["VUSA.L"]["quantity"] * 10.0
+            )
+            self.assertAlmostEqual(marked_equity, expected_marked_equity, places=10)
 
             self.assertTrue(broker.sell("VUSA.L", 11.0, "restart verification exit"))
             revision = save_session_state(store, session, state)
@@ -173,6 +182,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
             self.assertEqual(recovered["positions"], {})
             self.assertEqual(len(recovered["trades"]), 1)
             self.assertGreater(recovered["cash"], 50.0)
+            self.assertAlmostEqual(recovered["equity"], recovered["cash"], places=10)
             self.assertEqual(
                 recovered["trades"][0]["reason"], "restart verification exit"
             )
