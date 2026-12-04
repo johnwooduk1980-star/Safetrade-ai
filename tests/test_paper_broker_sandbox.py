@@ -203,6 +203,47 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.state["cash"] + total_position_cost, 50.0, places=10)
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
 
+    def test_two_dashboard_sessions_reject_stale_save_without_lost_update(self):
+        from research.revisioned_json_store import (
+            ConcurrentStateUpdate, RevisionedJsonStore,
+        )
+        from research.streamlit_state_adapter import (
+            load_session_state, save_session_state,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "dashboard-paper-state.json")
+            defaults = {
+                "starting_cash": 50.0, "cash": 50.0, "positions": {},
+                "trades": [], "watchlist": ["VUSA.L"], "day_start_equity": 50.0,
+                "day": str(date.today()), "peak_equity": 50.0, "locked": False,
+            }
+            first_session = {}
+            second_session = {}
+            first_state = load_session_state(store, first_session, defaults)
+            second_state = load_session_state(store, second_session, defaults)
+            self.assertEqual(first_session["_safetrade_paper_state_revision"], 0)
+            self.assertEqual(second_session["_safetrade_paper_state_revision"], 0)
+
+            first_state["cash"] = 47.5
+            first_state["watchlist"] = ["VUSA.L", "MSFT"]
+            self.assertEqual(save_session_state(store, first_session, first_state), 1)
+
+            # The second browser tab still holds revision zero. Its stale
+            # snapshot must not erase the first tab's committed account change.
+            second_state["cash"] = 45.0
+            second_state["watchlist"] = ["AAPL"]
+            with self.assertRaises(ConcurrentStateUpdate):
+                save_session_state(store, second_session, second_state)
+
+            persisted, revision = store.read()
+            self.assertEqual(revision, 1)
+            self.assertEqual(persisted["cash"], 47.5)
+            self.assertEqual(persisted["watchlist"], ["VUSA.L", "MSFT"])
+            self.assertEqual(
+                second_session["_safetrade_paper_state_revision"], 0
+            )
+
     def test_dashboard_account_survives_real_process_restart(self):
         from research.revisioned_json_store import RevisionedJsonStore
         from research.streamlit_state_adapter import load_session_state, save_session_state
