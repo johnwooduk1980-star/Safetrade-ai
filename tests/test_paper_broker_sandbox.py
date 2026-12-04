@@ -834,5 +834,29 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state["locked"], before["locked"])
         self.assertEqual(self.broker.cash, 50.0)
 
+    def test_sell_rejects_finite_inputs_that_overflow_proceeds_without_mutation(self):
+        self.state["positions"]["VUSA.L"] = {
+            "quantity": 1e308, "entry": 1.0, "cost": 1.0,
+            "stop": 0.9, "high_water": 1.0,
+        }
+        self.broker.positions = self.state["positions"]
+        before_position = dict(self.state["positions"]["VUSA.L"])
+        before_cash = self.broker.cash
+        self.assertFalse(self.broker.sell("VUSA.L", 1e308, "overflow"))
+        self.assertEqual(self.state["positions"]["VUSA.L"], before_position)
+        self.assertEqual(self.broker.cash, before_cash)
+        self.assertEqual(self.state["cash"], before_cash)
+        self.assertEqual(self.state["trades"], [])
+
+    def test_sell_rejects_corrupt_runtime_cash_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        before_position = dict(self.state["positions"]["VUSA.L"])
+        before_trades = list(self.state["trades"])
+        self.broker.cash = float("nan")
+        self.assertFalse(self.broker.sell("VUSA.L", 11.0, "corrupt cash"))
+        self.assertEqual(self.state["positions"]["VUSA.L"], before_position)
+        self.assertTrue(__import__("math").isnan(self.broker.cash))
+        self.assertEqual(self.state["trades"], before_trades)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)

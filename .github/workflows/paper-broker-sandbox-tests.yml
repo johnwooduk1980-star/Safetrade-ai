@@ -2,7 +2,7 @@ name: SAFETRADE sandbox paper broker regression tests (fixture correction)
 on:
   workflow_dispatch:
   push:
-    branches: [v46-v24-independent-ledger-tests, v49-paperbroker-sell-validation]
+    branches: [v46-v24-independent-ledger-tests, v49-paperbroker-sell-validation, v50-paperbroker-overflow-regressions]
     paths:
       - "tests/test_paper_broker_sandbox.py"
       - "bot.py"
