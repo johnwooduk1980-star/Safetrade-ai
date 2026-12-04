@@ -1172,5 +1172,36 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertNotIn("MSFT|2026-12-03", state["processed_candles"])
         self.assertEqual(state["trades"], [])
 
+    def test_scan_guard_rolls_back_earlier_ticker_when_later_step_is_interrupted(self):
+        from copy import deepcopy
+        from research.dashboard_scan_commit import capture_dashboard_scan_state, dashboard_scan_guard
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT", "AAPL"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [{"old": "scan"}],
+            "last_scan_date": "previous scan",
+        }
+        broker = PaperBroker(state)
+        self.assertTrue(broker.buy("MSFT", 10.0, 0.10))
+        before = deepcopy(state)
+        snapshot = capture_dashboard_scan_state(state, broker)
+
+        with self.assertRaisesRegex(KeyboardInterrupt, "scan interrupted"):
+            with dashboard_scan_guard(state, broker, snapshot):
+                process_dashboard_session(
+                    broker, state, "MSFT", "2026-12-03", self.ohlc,
+                    dict(self.buy, signal="SELL", reason="first ticker exit"),
+                )
+                self.assertNotIn("MSFT", broker.positions)
+                raise KeyboardInterrupt("scan interrupted before next ticker completed")
+
+        self.assertEqual(state, before)
+        self.assertIn("MSFT", broker.positions)
+        self.assertEqual(broker.cash, state["cash"])
+        self.assertIs(broker.positions, state["positions"])
+
+
 
 if __name__=="__main__": unittest.main(verbosity=2)
