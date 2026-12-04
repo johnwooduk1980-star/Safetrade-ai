@@ -155,6 +155,30 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.broker.cash,cash,places=8)
         self.assertEqual(len(self.state["trades"]),1)
 
+    def test_sell_rejects_malformed_ticker_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        original = dict(self.state["positions"]["VUSA.L"])
+        cash = self.broker.cash
+        for ticker in (None, [], {}, "", "   "):
+            with self.subTest(ticker=ticker):
+                self.assertFalse(self.broker.sell(ticker, 11.0, "invalid ticker"))
+                self.assertEqual(self.state["positions"]["VUSA.L"], original)
+                self.assertAlmostEqual(self.broker.cash, cash, places=8)
+                self.assertEqual(self.state["trades"], [])
+
+    def test_sell_rejects_non_string_reason_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        original = dict(self.state["positions"]["VUSA.L"])
+        cash = self.broker.cash
+        for reason in (None, {}, [], object()):
+            with self.subTest(reason_type=type(reason).__name__):
+                self.assertFalse(self.broker.sell("VUSA.L", 11.0, reason))
+                self.assertEqual(self.state["positions"]["VUSA.L"], original)
+                self.assertAlmostEqual(self.broker.cash, cash, places=8)
+                self.assertEqual(self.state["trades"], [])
+        # The unchanged account remains serialisable for durable persistence.
+        bot.json.dumps(self.state, allow_nan=False)
+
     def test_invalid_sell_price_is_rejected_without_mutating_position(self):
         for price in [0.0,-1.0,float("nan"),float("inf")]:
             with self.subTest(price=price):

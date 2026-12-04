@@ -532,6 +532,11 @@ class PaperBroker:
         return new_stop
 
     def sell(self, ticker, price_gbp, reason):
+        # Validate identifiers and the persisted reason field before any lookup
+        # or ledger mutation. A malformed ticker must fail closed, and every
+        # trade record must remain JSON-serialisable.
+        if not isinstance(ticker, str) or not ticker.strip() or not isinstance(reason, str):
+            return False
         # Validate the exit quote before touching the ledger. An invalid quote
         # must never remove a position or create a cash/trade mutation.
         if isinstance(price_gbp, bool):
