@@ -283,6 +283,10 @@ class PaperBrokerSandboxTests(unittest.TestCase):
 
     def test_malformed_position_fields_preserve_ledger(self):
         malformed = [
+            None,
+            1,
+            "corrupt-position",
+            [],
             {"entry":10.0,"cost":10.0},
             {"quantity":0.0,"entry":10.0,"cost":10.0},
             {"quantity":-1.0,"entry":10.0,"cost":10.0},
