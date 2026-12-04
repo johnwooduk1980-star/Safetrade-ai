@@ -1282,6 +1282,22 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(position, original)
 
 
+    def test_sell_and_trailing_stop_reject_unhashable_tickers_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        position = dict(self.state["positions"]["VUSA.L"])
+        cash = self.broker.cash
+        trades = list(self.state["trades"])
+
+        for ticker in ([], {}, set()):
+            with self.subTest(ticker_type=type(ticker).__name__):
+                self.assertFalse(self.broker.sell(ticker, 11.0, "invalid ticker"))
+                self.assertIsNone(self.broker.update_trailing_stop(ticker, 11.0, 0.02))
+                self.assertEqual(self.state["positions"]["VUSA.L"], position)
+                self.assertEqual(self.broker.cash, cash)
+                self.assertEqual(self.state["cash"], cash)
+                self.assertEqual(self.state["trades"], trades)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
