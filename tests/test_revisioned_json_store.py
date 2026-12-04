@@ -252,6 +252,13 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         )
         self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["_store_state"]["cash"], 50.0)
 
+        # A failed replace must release the cross-process lock so a later
+        # valid writer can recover without hanging or corrupting the revision.
+        self.assertEqual(
+            self.store.compare_and_swap(first_revision, {"cash": 49.0}), 2
+        )
+        self.assertEqual(self.store.read(), ({"cash": 49.0}, 2))
+
     def test_malformed_revision_envelope_is_rejected(self):
         self.path.write_text('{"_store_revision": true, "_store_state": {}}', encoding="utf-8")
         with self.assertRaises(ValueError):
