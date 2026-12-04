@@ -523,13 +523,16 @@ class PaperBroker:
                 ) from exc
         return total
 
-    def _risk_locked(self):
+    def _risk_locked(self, equity=None):
         # Validate every persisted/configured risk input before changing state.
+        # Buy passes one market/FX valuation snapshot through both the risk
+        # decision and sizing so a second quote read cannot fail or drift.
         import math
         today = str(date.today())
-        equity = self.equity()
-        if isinstance(equity, bool) or not math.isfinite(float(equity)) or float(equity) < 0:
-            raise ValueError("Risk check requires finite, non-negative account equity.")
+        if equity is None:
+            equity = self.equity()
+        if isinstance(equity, bool) or not math.isfinite(float(equity)) or float(equity) <= 0:
+            raise ValueError("Risk check requires finite, positive account equity.")
 
         try:
             peak_raw = self.state.get("peak_equity", equity)
@@ -620,10 +623,13 @@ class PaperBroker:
 
         if not self._cash_ledger_valid():
             return False
-        if self._risk_locked():
-            return False
+        # One consistent valuation snapshot drives risk checks and sizing.
+        # Re-fetching market/FX data after _risk_locked() mutates risk metadata
+        # could otherwise fail or return a different equity value mid-entry.
         equity = self.equity()
         if not __import__("math").isfinite(float(equity)) or equity <= 0:
+            return False
+        if self._risk_locked(equity):
             return False
         stop_distance = price * stop_fraction
         quantity = _risk_sized_quantity(equity, self.cash, price, stop_distance, fee)
