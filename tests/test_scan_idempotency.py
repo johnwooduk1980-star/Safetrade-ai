@@ -48,5 +48,17 @@ class ScanIdempotencyTests(unittest.TestCase):
                     candle_session_key(ticker, session)
 
 
+    def test_false_or_non_boolean_processed_marker_is_corrupt_and_fails_closed(self):
+        for marker in (False, None, 1, "true"):
+            with self.subTest(marker=marker):
+                state = {"processed_candles": {"MSFT|2026-12-03": marker}}
+                with self.assertRaises(ValueError):
+                    has_processed_candle(state, "MSFT", "2026-12-03")
+                before = dict(state["processed_candles"])
+                with self.assertRaises(ValueError):
+                    mark_candle_processed(state, "AAPL", "2026-12-03")
+                self.assertEqual(state["processed_candles"], before)
+
+
 if __name__ == "__main__":
     unittest.main()
