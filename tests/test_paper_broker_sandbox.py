@@ -7,6 +7,7 @@ production paper_state.json and none connects to a broker. The save_state
 regressions explicitly redirect STATE_FILE to a temporary directory; revisioned
 store tests use temporary files only.
 """
+import multiprocessing
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,52 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 import bot
+
+
+def _paper_dashboard_restart_worker(store_path, command, results):
+    """Run an isolated dashboard account action in a separate OS process."""
+    from research.revisioned_json_store import RevisionedJsonStore
+    from research.streamlit_state_adapter import load_session_state, save_session_state
+
+    bot.CONFIG.update({
+        "risk_per_trade": 0.01,
+        "max_position_fraction": 0.20,
+        "daily_loss_limit": 0.01,
+        "max_drawdown": 0.05,
+        "cost_per_side": 0.001,
+    })
+    defaults = {
+        "starting_cash": 50.0,
+        "cash": 50.0,
+        "positions": {},
+        "trades": [],
+        "watchlist": ["VUSA.L"],
+        "day_start_equity": 50.0,
+        "day": str(date.today()),
+        "peak_equity": 50.0,
+        "locked": False,
+    }
+    store = RevisionedJsonStore(store_path)
+    session = {}
+    state = load_session_state(store, session, defaults)
+    broker = bot.PaperBroker(state)
+
+    if command == "open":
+        if not broker.buy("VUSA.L", 10.0, 0.10):
+            raise AssertionError("isolated dashboard worker could not open paper position")
+        revision = save_session_state(store, session, state)
+        results.put({"command": command, "revision": revision})
+    elif command == "inspect":
+        results.put({
+            "command": command,
+            "revision": session.get("_safetrade_paper_state_revision"),
+            "cash": broker.cash,
+            "positions": state.get("positions"),
+            "trades": state.get("trades"),
+        })
+    else:
+        raise ValueError(f"unknown worker command: {command}")
+
 
 class PaperBrokerSandboxTests(unittest.TestCase):
     def setUp(self):
@@ -65,6 +112,70 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(position["cost"], expected_cost, places=12)
         self.assertAlmostEqual(self.broker.cash, 50.0 - expected_cost, places=12)
         self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
+
+    def test_dashboard_account_survives_real_process_restart(self):
+        from research.revisioned_json_store import RevisionedJsonStore
+        from research.streamlit_state_adapter import load_session_state, save_session_state
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dashboard-paper-state.json"
+            context = multiprocessing.get_context("spawn")
+            results = context.Queue()
+            writer = context.Process(
+                target=_paper_dashboard_restart_worker,
+                args=(str(path), "open", results),
+            )
+            writer.start()
+            writer.join(15)
+            if writer.is_alive():
+                writer.terminate()
+                writer.join()
+                self.fail("dashboard writer process did not exit")
+            self.assertEqual(writer.exitcode, 0)
+            self.assertEqual(results.get(timeout=5), {"command": "open", "revision": 1})
+
+            # This test process is a fresh dashboard process relative to the
+            # writer: reload the persisted balance and open position via adapter.
+            store = RevisionedJsonStore(path)
+            defaults = {
+                "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+                "watchlist": ["VUSA.L"], "day_start_equity": 50.0,
+                "day": str(date.today()), "peak_equity": 50.0, "locked": False,
+            }
+            session = {}
+            state = load_session_state(store, session, defaults)
+            broker = bot.PaperBroker(state)
+            self.assertLess(broker.cash, 50.0)
+            self.assertIn("VUSA.L", broker.positions)
+            self.assertGreater(broker.positions["VUSA.L"]["quantity"], 0)
+            self.assertEqual(state["trades"], [])
+
+            self.assertTrue(broker.sell("VUSA.L", 11.0, "restart verification exit"))
+            revision = save_session_state(store, session, state)
+            self.assertEqual(revision, 2)
+
+            # A second, newly spawned process must see the closed position,
+            # reconciled cash and exactly one durable trade-history record.
+            inspector = context.Process(
+                target=_paper_dashboard_restart_worker,
+                args=(str(path), "inspect", results),
+            )
+            inspector.start()
+            inspector.join(15)
+            if inspector.is_alive():
+                inspector.terminate()
+                inspector.join()
+                self.fail("dashboard inspection process did not exit")
+            self.assertEqual(inspector.exitcode, 0)
+            recovered = results.get(timeout=5)
+            self.assertEqual(recovered["command"], "inspect")
+            self.assertEqual(recovered["revision"], 2)
+            self.assertEqual(recovered["positions"], {})
+            self.assertEqual(len(recovered["trades"]), 1)
+            self.assertGreater(recovered["cash"], 50.0)
+            self.assertEqual(
+                recovered["trades"][0]["reason"], "restart verification exit"
+            )
 
     def test_restart_after_committed_buy_does_not_duplicate_entry(self):
         from research.revisioned_json_store import RevisionedJsonStore
