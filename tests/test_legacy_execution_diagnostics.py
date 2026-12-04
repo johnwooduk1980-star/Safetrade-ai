@@ -302,6 +302,44 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-empty DataFrame"):
             bot._simulate_backtest(x)
 
+    def test_usd_quote_converts_using_latest_valid_gbp_rate(self):
+        from unittest.mock import Mock, patch
+        ticker = Mock()
+        ticker.fast_info = {"currency": "USD"}
+        fx = pd.DataFrame(
+            {"Close": [0.79]},
+            index=pd.DatetimeIndex([pd.Timestamp.now(tz="UTC").normalize()])
+        )
+        with patch.object(bot.yf, "Ticker", return_value=ticker), \
+             patch.object(bot.yf, "download", return_value=fx):
+            self.assertAlmostEqual(bot.price_in_gbp("MSFT", 100.0), 79.0, places=8)
+
+    def test_fx_conversion_rejects_stale_rate(self):
+        from unittest.mock import Mock, patch
+        ticker = Mock()
+        ticker.fast_info = {"currency": "USD"}
+        fx = pd.DataFrame(
+            {"Close": [0.79]},
+            index=pd.DatetimeIndex([pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=8)])
+        )
+        with patch.object(bot.yf, "Ticker", return_value=ticker), \
+             patch.object(bot.yf, "download", return_value=fx):
+            with self.assertRaisesRegex(ValueError, "stale or future-dated"):
+                bot.price_in_gbp("MSFT", 100.0)
+
+    def test_fx_conversion_rejects_future_dated_rate(self):
+        from unittest.mock import Mock, patch
+        ticker = Mock()
+        ticker.fast_info = {"currency": "USD"}
+        fx = pd.DataFrame(
+            {"Close": [0.79]},
+            index=pd.DatetimeIndex([pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=1)])
+        )
+        with patch.object(bot.yf, "Ticker", return_value=ticker), \
+             patch.object(bot.yf, "download", return_value=fx):
+            with self.assertRaisesRegex(ValueError, "stale or future-dated"):
+                bot.price_in_gbp("MSFT", 100.0)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
