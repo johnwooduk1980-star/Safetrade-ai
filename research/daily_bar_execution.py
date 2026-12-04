@@ -14,9 +14,10 @@ def resolve_daily_exit(
     """Resolve an exit using only information available under daily OHLC rules.
 
     A strategy exit confirmed on the prior completed close executes at the
-    current session open. Otherwise a stop-market exit fills at the open when
-    the market gaps below the stop, or at the stop when traded through intraday.
-    The current session close is deliberately not an input.
+    current session open and takes precedence over same-session stop triggers.
+    Otherwise a stop-market exit fills at the open when the market opens at or
+    below the stop, or at the stop when traded through intraday. The current
+    session close is deliberately not an input.
     """
     values = (stop_price, session_open, session_low)
     if any(isinstance(value, bool) for value in values):
