@@ -1141,4 +1141,36 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertIs(broker.positions, state["positions"])
 
 
+    def test_keyboard_interrupt_after_real_buy_rolls_back_trade_and_candle_marker(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+        from research import dashboard_execution
+
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {},
+        }
+        broker = PaperBroker(state)
+        before = deepcopy(state)
+        before_cash = broker.cash
+
+        with patch.object(
+            dashboard_execution, "mark_candle_processed",
+            side_effect=KeyboardInterrupt("synthetic interruption before candle marker"),
+        ):
+            with self.assertRaisesRegex(KeyboardInterrupt, "synthetic interruption"):
+                process_dashboard_session(
+                    broker, state, "MSFT", "2026-12-03", self.ohlc, self.buy
+                )
+
+        self.assertEqual(state, before)
+        self.assertEqual(broker.cash, before_cash)
+        self.assertEqual(broker.positions, state["positions"])
+        self.assertIs(broker.positions, state["positions"])
+        self.assertNotIn("MSFT|2026-12-03", state["processed_candles"])
+        self.assertEqual(state["trades"], [])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
