@@ -26,6 +26,26 @@ from research.revisioned_json_store import (  # noqa: E402
 )
 
 
+def _terminate_writer_at_replace(path, revision, state, reached_replace, after_replace):
+    """Crash a spawned writer immediately before or after atomic replacement."""
+    import os
+    import research.revisioned_json_store as store_module
+
+    real_replace = store_module.os.replace
+
+    def controlled_replace(source, destination):
+        if after_replace:
+            real_replace(source, destination)
+            os._exit(23)
+        reached_replace.set()
+        # Parent forcibly terminates this process while it holds the store lock.
+        while True:
+            reached_replace.wait(60)
+
+    store_module.os.replace = controlled_replace
+    RevisionedJsonStore(path).compare_and_swap(revision, state)
+
+
 class RevisionedJsonStoreTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -174,6 +194,46 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.path.write_text("[]", encoding="utf-8")
         with self.assertRaises(ValueError):
             self.store.read()
+
+
+    def test_process_termination_before_replace_preserves_old_committed_snapshot(self):
+        revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        context = multiprocessing.get_context("spawn")
+        reached = context.Event()
+        process = context.Process(
+            target=_terminate_writer_at_replace,
+            args=(str(self.path), revision, {"cash": 45.0}, reached, False),
+        )
+        process.start()
+        self.assertTrue(reached.wait(10), "writer did not reach pre-replace boundary")
+        process.terminate()
+        process.join(10)
+        self.assertFalse(process.is_alive())
+        self.assertNotEqual(process.exitcode, 0)
+
+        recovered, recovered_revision = self.store.read()
+        self.assertEqual(recovered, {"cash": 50.0})
+        self.assertEqual(recovered_revision, revision)
+        # SIGTERM bypasses the writer's finally block; an orphan temp file is
+        # expected and is recorded as a cleanup limitation, not committed state.
+        self.assertTrue(any(p.name.endswith(".tmp") for p in self.path.parent.iterdir()))
+
+    def test_process_termination_immediately_after_replace_recovers_new_snapshot(self):
+        revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        context = multiprocessing.get_context("spawn")
+        reached = context.Event()
+        process = context.Process(
+            target=_terminate_writer_at_replace,
+            args=(str(self.path), revision, {"cash": 45.0}, reached, True),
+        )
+        process.start()
+        process.join(10)
+        self.assertFalse(process.is_alive(), "writer did not terminate after replacement")
+        self.assertEqual(process.exitcode, 23)
+
+        recovered, recovered_revision = self.store.read()
+        self.assertEqual(recovered, {"cash": 45.0})
+        self.assertEqual(recovered_revision, revision + 1)
 
 
 if __name__ == "__main__":
