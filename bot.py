@@ -459,6 +459,9 @@ class PaperBroker:
         mask a meaningful difference between the in-memory and persisted cash.
         """
         import math
+        if (not isinstance(self.positions, dict)
+                or self.state.get("positions") is not self.positions):
+            return False
         raw_cash = self.cash
         raw_state_cash = self.state.get("cash")
         if isinstance(raw_cash, bool) or isinstance(raw_state_cash, bool):
@@ -486,8 +489,9 @@ class PaperBroker:
         if not math.isfinite(cash) or cash < 0:
             raise RuntimeError("Equity unavailable: paper cash balance is invalid.")
         total = cash
-        if not isinstance(self.positions, dict):
-            raise RuntimeError("Equity unavailable: paper positions ledger is malformed.")
+        if (not isinstance(self.positions, dict)
+                or self.state.get("positions") is not self.positions):
+            raise RuntimeError("Equity unavailable: paper positions ledger is malformed or detached.")
         for ticker, position in self.positions.items():
             try:
                 if not isinstance(position, dict):
@@ -654,7 +658,8 @@ class PaperBroker:
                     for v in (current_price, atr_fraction, multiple))
                 or current_price <= 0 or atr_fraction <= 0
                 or multiple <= 0 or multiple * atr_fraction >= 1
-                or not isinstance(self.positions, dict)):
+                or not isinstance(self.positions, dict)
+                or self.state.get("positions") is not self.positions):
             return None
         position = self.positions.get(ticker)
         if not isinstance(position, dict):
