@@ -76,7 +76,7 @@ class FxTimestampAlignmentTests(unittest.TestCase):
 
     def test_rejects_invalid_fx_rates(self):
         assets = pd.DatetimeIndex(["2026-12-04 10:00:00+00:00"])
-        for rate in [0.0, -1.0, float("nan"), float("inf"), "not-a-rate"]:
+        for rate in [0.0, -1.0, float("nan"), float("inf"), True, False, "not-a-rate"]:
             with self.subTest(rate=rate):
                 fx = pd.DataFrame({"timestamp": ["2026-12-04 09:00:00+00:00"], "rate": [rate]})
                 with self.assertRaisesRegex(ValueError, "finite and positive"):
