@@ -876,3 +876,4 @@ def run_backtest(df):
 # Research-only CI sync: include the latest equity cash validation regression.
 # Research-only regression: run tiny-balance and strict cash-ledger tests.
 # Research-only regression: verify serialized concurrent paper entries.
+# Research-only CI trigger: deterministic concurrent cash competition test.
