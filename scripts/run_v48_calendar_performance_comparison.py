@@ -74,7 +74,7 @@ def align_daily_fx_with_age_limit(asset_index, fx, max_age_days=4):
     return filled, {
         "exact_date_gaps": int(missing.sum()),
         "gap_pct": round(100 * int(missing.sum()) / len(asset_dates), 4) if len(asset_dates) else 0.0,
-        "max_forward_fill_calendar_days": int(age_days[missing].max()) if missing.any() else 0,
+        "max_forward_fill_calendar_days": round(float(age_days[missing].max()), 6) if missing.any() else 0,
         "max_allowed_forward_fill_calendar_days": int(max_age_days),
     }
 
