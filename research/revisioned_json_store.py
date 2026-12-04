@@ -124,6 +124,8 @@ class RevisionedJsonStore:
         belong to an in-flight compare-and-swap. A process killed before replace
         releases its OS lock automatically; its leftover temp file is then safe
         to remove. Directories and symlinks are deliberately left untouched.
+        Cleanup is best-effort: inability to remove an orphan never blocks reads
+        of the last committed snapshot or a later valid compare-and-swap.
         """
         if not self.path.parent.exists():
             return
