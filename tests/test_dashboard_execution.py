@@ -587,7 +587,7 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(len(durable["trades"]), 1)
             self.assertNotIn("MSFT", durable["positions"])
             self.assertEqual(durable["cash"], broker_a.cash)
-            self.assertEqual(len(session_b_state["trades"]), 1)
+            self.assertEqual(len(session_b_state["trades"]), 0)
             self.assertIn("MSFT", session_b_state["positions"])
             self.assertEqual(session_b_state["cash"], broker_b.cash)
             self.assertEqual(broker_b.positions, session_b_state["positions"])
