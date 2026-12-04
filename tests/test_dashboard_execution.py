@@ -1,0 +1,58 @@
+"""Tests for the shared dashboard daily-bar execution path."""
+import sys
+import unittest
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from research.dashboard_execution import process_dashboard_session
+
+class Broker:
+    def __init__(self, positions=None):
+        self.positions = positions or {}
+        self.cash = 1000.0
+        self.sells = []
+        self.updates = []
+    def buy(self, ticker, price, stop_pct):
+        if ticker in self.positions: return False
+        self.positions[ticker] = {"entry": price, "stop": price*(1-stop_pct), "quantity": 1.0, "cost": price}
+        return True
+    def sell(self, ticker, price, reason):
+        if ticker not in self.positions: return False
+        self.sells.append((price, reason))
+        del self.positions[ticker]
+        return True
+    def update_trailing_stop(self, ticker, high, atr_pct):
+        self.updates.append((high, atr_pct))
+        self.positions[ticker]["stop"] = max(self.positions[ticker]["stop"], high*(1-3*atr_pct))
+        return self.positions[ticker]["stop"]
+
+class DashboardExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.state = {"processed_candles": {}}
+        self.ohlc = {"open":100.0,"high":110.0,"low":95.0,"close":105.0}
+        self.buy = {"signal":"BUY","stop_pct":0.10,"atr_pct":0.02,"reason":"prior close buy"}
+    def run_session(self, broker, ohlc=None, signal=None):
+        return process_dashboard_session(broker,self.state,"MSFT","2026-12-03",ohlc or self.ohlc,signal or self.buy)
+    def test_entry_fills_at_open_not_close(self):
+        b=Broker(); r=self.run_session(b)
+        self.assertEqual(b.positions["MSFT"]["entry"],100.0); self.assertEqual(r["price_gbp"],105.0)
+    def test_entry_day_intraday_stop_uses_low(self):
+        b=Broker(); r=self.run_session(b,dict(self.ohlc,low=85.0))
+        self.assertEqual(r["action"],"Paper entry and same-session stop exit"); self.assertEqual(b.sells[0][0],90.0)
+    def test_existing_stop_checked_before_trailing_update(self):
+        b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
+        r=self.run_session(b,dict(self.ohlc,high=120.0,low=89.0),dict(self.buy,signal="HOLD"))
+        self.assertEqual(b.sells[0][0],90.0); self.assertEqual(b.updates,[])
+    def test_prior_close_strategy_exit_fills_at_open(self):
+        b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
+        self.run_session(b,signal=dict(self.buy,signal="SELL"))
+        self.assertEqual(b.sells[0][0],100.0)
+    def test_trailing_reference_uses_high_after_stop_check(self):
+        b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
+        self.run_session(b,signal=dict(self.buy,signal="HOLD"))
+        self.assertEqual(b.updates,[(110.0,0.02)])
+    def test_duplicate_session_does_not_trade(self):
+        self.state["processed_candles"]["MSFT|2026-12-03"]=True
+        b=Broker(); r=self.run_session(b)
+        self.assertEqual(r["action"],"skip_duplicate"); self.assertEqual(b.positions,{})
+if __name__=="__main__": unittest.main(verbosity=2)
