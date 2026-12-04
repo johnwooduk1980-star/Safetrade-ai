@@ -1186,6 +1186,48 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(original_positions["VUSA.L"], position_before)
 
 
+    def test_concurrent_trailing_stop_updates_preserve_highest_watermark(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        gate = Barrier(2)
+
+        def update(price):
+            gate.wait()
+            return self.broker.update_trailing_stop("VUSA.L", price, 0.02)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(update, (11.0, 12.0)))
+
+        position = self.state["positions"]["VUSA.L"]
+        self.assertTrue(all(result is not None for result in results))
+        self.assertAlmostEqual(position["high_water"], 12.0, places=8)
+        self.assertAlmostEqual(position["stop"], 12.0 * (1 - 3.0 * 0.02), places=8)
+        self.assertGreaterEqual(position["stop"], 10.0 * (1 - 0.10))
+
+    def test_trailing_stop_update_uses_shared_broker_ledger_lock(self):
+        class TrackingLock:
+            def __init__(self):
+                import threading
+                self.lock = threading.RLock()
+                self.entries = 0
+
+            def __enter__(self):
+                self.lock.acquire()
+                self.entries += 1
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                self.lock.release()
+
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        tracking_lock = TrackingLock()
+        self.broker._ledger_lock = tracking_lock
+        self.assertIsNotNone(self.broker.update_trailing_stop("VUSA.L", 11.0, 0.02))
+        self.assertEqual(tracking_lock.entries, 1)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
