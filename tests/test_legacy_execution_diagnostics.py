@@ -279,9 +279,6 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
                     bot._simulate_backtest(x)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
     def test_simulator_rejects_missing_ohlc_column(self):
         x = frame([
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
@@ -304,3 +301,7 @@ if __name__ == "__main__":
         x = frame([]).copy()
         with self.assertRaisesRegex(ValueError, "non-empty DataFrame"):
             bot._simulate_backtest(x)
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+
