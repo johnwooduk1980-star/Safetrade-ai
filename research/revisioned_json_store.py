@@ -130,20 +130,25 @@ class RevisionedJsonStore:
         if not self.path.parent.exists():
             return
         prefix = f".{self.path.name}."
-        with os.scandir(self.path.parent) as entries:
-            for entry in entries:
-                if not entry.name.startswith(prefix) or not entry.name.endswith(".tmp"):
-                    continue
-                try:
-                    if entry.is_file(follow_symlinks=False):
-                        Path(entry.path).unlink()
-                except FileNotFoundError:
-                    # Another cleanup pass may have removed it after enumeration.
-                    continue
-                except OSError:
-                    # Cleanup is best-effort: a locked/read-only orphan must
-                    # never make a valid committed snapshot unavailable.
-                    continue
+        try:
+            with os.scandir(self.path.parent) as entries:
+                for entry in entries:
+                    if not entry.name.startswith(prefix) or not entry.name.endswith(".tmp"):
+                        continue
+                    try:
+                        if entry.is_file(follow_symlinks=False):
+                            Path(entry.path).unlink()
+                    except FileNotFoundError:
+                        # Another cleanup pass may have removed it after enumeration.
+                        continue
+                    except OSError:
+                        # Cleanup is best-effort: a locked/read-only orphan must
+                        # never make a valid committed snapshot unavailable.
+                        continue
+        except OSError:
+            # Failure to enumerate the directory must not make the committed
+            # snapshot unreadable; cleanup can be retried on the next operation.
+            return
 
     def read(self) -> tuple[dict[str, Any], int | str | None]:
         with _exclusive_file_lock(self.lock_path):
