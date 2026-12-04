@@ -204,6 +204,20 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertEqual(broker.cash, 50.0)
         self.assertEqual(state["cash"], 49.0)
 
+    def test_tiny_cash_ledger_divergence_is_not_hidden_by_absolute_tolerance(self):
+        state = fresh_state()
+        state.update({
+            "starting_cash": 1e-12, "cash": 1.5e-12,
+            "day_start_equity": 1e-12, "peak_equity": 1e-12,
+        })
+        broker = PaperBroker(state)
+        broker.cash = 1e-12
+        self.assertFalse(broker._cash_ledger_valid())
+        self.assertFalse(broker.buy("MSFT", 1.0, 0.10))
+        self.assertEqual(broker.cash, 1e-12)
+        self.assertEqual(state["cash"], 1.5e-12)
+        self.assertEqual(state["positions"], {})
+
     def test_equity_rejects_corrupt_cash_before_risk_sizing(self):
         for invalid_cash in (True, float("nan"), float("inf"), -1.0):
             with self.subTest(invalid_cash=invalid_cash):
