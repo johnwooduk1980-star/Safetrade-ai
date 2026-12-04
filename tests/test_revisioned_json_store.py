@@ -521,5 +521,25 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertEqual(recovered_revision, revision)
 
 
+    def test_unreadable_committed_state_fails_closed_without_overwrite(self):
+        revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        committed_bytes = self.path.read_bytes()
+        real_read_bytes = Path.read_bytes
+
+        def deny_committed_state(candidate, *args, **kwargs):
+            if candidate == self.path:
+                raise PermissionError("synthetic committed-state read denial")
+            return real_read_bytes(candidate, *args, **kwargs)
+
+        with patch.object(Path, "read_bytes", deny_committed_state):
+            with self.assertRaisesRegex(PermissionError, "committed-state read denial"):
+                self.store.read()
+            with self.assertRaisesRegex(PermissionError, "committed-state read denial"):
+                self.store.compare_and_swap(revision, {"cash": 1.0})
+
+        self.assertEqual(real_read_bytes(self.path), committed_bytes)
+        self.assertEqual(self.store.read(), ({"cash": 50.0}, revision))
+
+
 if __name__ == "__main__":
     unittest.main()
