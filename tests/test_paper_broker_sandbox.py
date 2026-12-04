@@ -1493,6 +1493,19 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state["trades"], [])
         self.assertEqual(self.broker.cash, 0.0)
 
+    def test_fee_inclusive_cash_ceiling_never_overspends_at_float_boundary(self):
+        import math
+        fee = bot.CONFIG["cost_per_side"]
+        maximum_quantity = 50.0 / (10.0 * (1.0 + fee))
+        just_inside_cash_limit = math.nextafter(maximum_quantity, 0.0)
+        with patch("bot._risk_sized_quantity", return_value=just_inside_cash_limit):
+            self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        position = self.state["positions"]["VUSA.L"]
+        self.assertGreater(position["cost"], 0.0)
+        self.assertGreaterEqual(self.broker.cash, 0.0)
+        self.assertLessEqual(position["cost"], 50.0)
+        self.assertAlmostEqual(self.broker.cash + position["cost"], 50.0, places=12)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
