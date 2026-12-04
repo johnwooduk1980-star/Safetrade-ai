@@ -85,7 +85,7 @@ class FxTimestampAlignmentTests(unittest.TestCase):
     def test_accepts_mixed_gmt_and_bst_offsets_as_utc_instants(self):
         assets = pd.DatetimeIndex(["2026-07-01 10:00:00+01:00"])
         fx = pd.DataFrame({
-            "timestamp": ["2026-07-01 08:30:00+00:00", "2026-07-01 09:30:00+01:00"],
+            "timestamp": ["2026-07-01 08:30:00+00:00", "2026-07-01 10:00:00+01:00"],
             "rate": [0.78, 0.79],
         })
         result = align_fx_observations(assets, fx, max_age="2h")
