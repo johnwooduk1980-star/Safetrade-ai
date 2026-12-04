@@ -236,5 +236,30 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertEqual(recovered_revision, revision + 1)
 
 
+
+    def test_fsync_failure_preserves_previous_snapshot_and_removes_temporary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "research-paper-state.json"
+            store = RevisionedJsonStore(target)
+            revision = store.compare_and_swap(None, {"cash": 50.0, "positions": {}})
+            original_bytes = target.read_bytes()
+
+            with patch("research.revisioned_json_store.os.fsync",
+                       side_effect=OSError("synthetic fsync interruption")):
+                with self.assertRaisesRegex(OSError, "fsync interruption"):
+                    store.compare_and_swap(
+                        revision, {"cash": 49.0, "positions": {}}
+                    )
+
+            self.assertEqual(target.read_bytes(), original_bytes)
+            self.assertEqual(
+                {path.name for path in Path(directory).iterdir()},
+                {target.name, target.name + ".lock"},
+            )
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered, {"cash": 50.0, "positions": {}})
+            self.assertEqual(recovered_revision, revision)
+
+
 if __name__ == "__main__":
     unittest.main()
