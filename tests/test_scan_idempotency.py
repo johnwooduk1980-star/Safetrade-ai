@@ -60,5 +60,18 @@ class ScanIdempotencyTests(unittest.TestCase):
                 self.assertEqual(state["processed_candles"], before)
 
 
+    def test_datetime_and_non_string_tickers_are_rejected_as_ambiguous_keys(self):
+        from datetime import datetime
+        for ticker, session in (
+            (None, "2026-12-03"),
+            (True, "2026-12-03"),
+            (123, "2026-12-03"),
+            ("MSFT", datetime(2026, 12, 3, 15, 30)),
+        ):
+            with self.subTest(ticker=ticker, session=session):
+                with self.assertRaises(ValueError):
+                    candle_session_key(ticker, session)
+
+
 if __name__ == "__main__":
     unittest.main()
