@@ -306,8 +306,11 @@ def latest_session_ohlc_in_gbp(ticker, prices):
             observations["timestamp"] = fx_times.tz_localize("UTC")
         else:
             observations["timestamp"] = fx_times.tz_convert("UTC")
+        # Daily FX Close is only known after that FX session ends. Exclude
+        # the same-date observation so an opening fill cannot use future FX.
+        fx_known_at_open = asset_time - pd.Timedelta(nanoseconds=1)
         aligned = align_fx_observations(
-            pd.DatetimeIndex([asset_time]), observations, max_age="4D"
+            pd.DatetimeIndex([fx_known_at_open]), observations, max_age="4D"
         )
         factor = float(aligned.loc[0, "rate"])
         if not __import__("math").isfinite(factor) or factor <= 0:
