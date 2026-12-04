@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import threading
+import weakref
 from datetime import date
 from pathlib import Path
 
@@ -18,6 +19,14 @@ DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
 # All PaperBroker objects in one process share this lock. The persisted
 # revision lock remains responsible for coordinating separate processes.
 _PAPER_BROKER_LEDGER_LOCK = threading.RLock()
+_PAPER_BROKER_INSTANCES = {}
+
+
+def _sync_shared_paper_cash(state, cash):
+    """Keep broker cash views coherent for one shared in-process account dict."""
+    for broker in tuple(_PAPER_BROKER_INSTANCES.get(id(state), ())):
+        if broker.state is state:
+            broker.cash = cash
 
 CONFIG = {
     "risk_per_trade": 0.005,
@@ -466,6 +475,7 @@ class PaperBroker:
         self.cash = cash
         self.positions = positions
         self._ledger_lock = _PAPER_BROKER_LEDGER_LOCK
+        _PAPER_BROKER_INSTANCES.setdefault(id(state), weakref.WeakSet()).add(self)
 
     def _cash_ledger_valid(self):
         """Reject corrupted or divergent cash views before any broker mutation.
@@ -667,11 +677,13 @@ class PaperBroker:
             self.positions[ticker] = position
             self.cash = max(0.0, new_cash)
             self.state["cash"] = self.cash
+            _sync_shared_paper_cash(self.state, self.cash)
         except BaseException:
             # A failed state-adapter write must not leave a half-committed buy.
             self.positions.pop(ticker, None)
             self.cash = previous_cash
             self.state["cash"] = previous_cash
+            _sync_shared_paper_cash(self.state, previous_cash)
             raise
         return True
 
@@ -819,6 +831,7 @@ class PaperBroker:
             trades.append(trade)
             self.state["trades"] = trades
             self.state["cash"] = self.cash
+            _sync_shared_paper_cash(self.state, self.cash)
         except BaseException:
             # Restore every in-memory ledger view if a destination rejects
             # the commit (for example, an interrupted state-adapter write).
@@ -830,6 +843,7 @@ class PaperBroker:
             else:
                 self.state["trades"] = previous_trades
             self.state["cash"] = previous_cash
+            _sync_shared_paper_cash(self.state, previous_cash)
             raise
         return True
 
