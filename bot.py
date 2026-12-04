@@ -599,7 +599,7 @@ class PaperBroker:
         stop_price = price * (1 - stop_fraction)
         if (not all(__import__("math").isfinite(float(v))
                     for v in (gross, total_cost, new_cash, stop_price))
-                or gross <= 0 or total_cost <= 0 or new_cash < -1e-9
+                or gross <= 0 or total_cost <= 0 or new_cash < 0
                 or stop_price <= 0):
             return False
 
