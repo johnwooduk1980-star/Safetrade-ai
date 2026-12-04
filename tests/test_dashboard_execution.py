@@ -49,6 +49,38 @@ def _dashboard_restart_writer(path, ohlc, sell_signal, results):
     results.put({"writer": "committed", "action": outcome["action"]})
 
 
+def _dashboard_crash_writer_before_replace(path, ohlc, sell_signal, reached_replace):
+    import research.revisioned_json_store as store_module
+    from research.dashboard_scan_commit import capture_dashboard_scan_state, commit_dashboard_scan
+    from research.revisioned_json_store import RevisionedJsonStore
+    from research.streamlit_state_adapter import load_session_state, save_session_state
+    def pause_before_replace(source, destination):
+        reached_replace.set()
+        while True:
+            reached_replace.wait(60)
+    store_module.os.replace = pause_before_replace
+    store = RevisionedJsonStore(path)
+    session = {}
+    state = load_session_state(store, session, {})
+    broker = PaperBroker(state)
+    snapshot = capture_dashboard_scan_state(state, broker)
+    outcome = process_dashboard_session(broker, state, 'MSFT', '2026-12-03', ohlc, sell_signal)
+    commit_dashboard_scan(state, broker, [{'Ticker': 'MSFT', 'Action': outcome['action']}],
+        ['MSFT'], 'pre-replace-crash-test',
+        lambda committed: save_session_state(store, session, committed), before_snapshot=snapshot)
+
+
+def _dashboard_snapshot_reader(path, results):
+    from research.revisioned_json_store import RevisionedJsonStore
+    from research.streamlit_state_adapter import REVISION_SESSION_KEY, load_session_state
+    session = {}
+    state = load_session_state(RevisionedJsonStore(path), session, {})
+    broker = PaperBroker(state)
+    results.put({'revision': session[REVISION_SESSION_KEY], 'cash': broker.cash,
+        'positions': broker.positions, 'trades': len(state['trades']),
+        'processed': dict(state['processed_candles'])})
+
+
 def _dashboard_crash_writer_before_directory_sync(path, ohlc, sell_signal, results):
     import os
     import research.revisioned_json_store as store_module
@@ -718,6 +750,42 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertEqual(broker_b.positions, session_b_state["positions"])
             self.assertIs(broker_b.positions, session_b_state["positions"])
 
+
+    def test_process_crash_before_replace_recovers_complete_old_snapshot_in_fresh_process(self):
+        import multiprocessing
+        import tempfile
+        from pathlib import Path
+        from research.revisioned_json_store import RevisionedJsonStore
+        initial = {'starting_cash': 50.0, 'cash': 50.0, 'positions': {}, 'trades': [],
+            'watchlist': ['MSFT'], 'day_start_equity': 50.0, 'day': '2026-12-03',
+            'peak_equity': 50.0, 'locked': False, 'processed_candles': {},
+            'last_scan': [], 'last_scan_date': None}
+        self.assertTrue(PaperBroker(initial).buy('MSFT', 10.0, 0.10))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'dashboard-state.json'
+            RevisionedJsonStore(path).compare_and_swap(None, initial)
+            context = multiprocessing.get_context('spawn')
+            reached = context.Event()
+            writer = context.Process(target=_dashboard_crash_writer_before_replace,
+                args=(str(path), self.ohlc, dict(self.buy, signal='SELL'), reached))
+            writer.start()
+            self.assertTrue(reached.wait(10), 'writer did not reach pre-replace boundary')
+            writer.terminate()
+            writer.join(10)
+            self.assertFalse(writer.is_alive())
+            self.assertNotEqual(writer.exitcode, 0)
+            results = context.Queue()
+            reader = context.Process(target=_dashboard_snapshot_reader, args=(str(path), results))
+            reader.start()
+            reader.join(15)
+            self.assertFalse(reader.is_alive(), 'fresh snapshot reader did not exit')
+            self.assertEqual(reader.exitcode, 0)
+            recovered = results.get(timeout=3)
+            self.assertEqual(recovered['revision'], 1)
+            self.assertAlmostEqual(recovered['cash'], 40.0)
+            self.assertIn('MSFT', recovered['positions'])
+            self.assertEqual(recovered['trades'], 0)
+            self.assertEqual(recovered['processed'], {})
 
     @unittest.skipIf(__import__('os').name == 'nt', 'POSIX directory fsync boundary')
     def test_process_crash_after_replace_before_directory_sync_recovers_in_fresh_dashboard_process(self):
