@@ -440,6 +440,13 @@ def _risk_sized_quantity(equity, cash, entry_price, stop_distance, fee):
 
 
 class PaperBroker:
+    """In-memory paper ledger; all instances serialize mutations process-wide.
+
+    The shared lock protects multiple dashboard components that may construct
+    separate brokers over the same state dictionary. RevisionedJsonStore still
+    provides the independent cross-process stale-write boundary.
+    """
+
     def __init__(self, state):
         if not isinstance(state, dict):
             raise ValueError("Paper state must be a dictionary.")
