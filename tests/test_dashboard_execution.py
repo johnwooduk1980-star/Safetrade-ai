@@ -12,16 +12,19 @@ class Broker:
         self.cash = 1000.0
         self.sells = []
         self.updates = []
+        self.reject_sell = False
+        self.reject_stop_update = False
     def buy(self, ticker, price, stop_pct):
         if ticker in self.positions: return False
         self.positions[ticker] = {"entry": price, "stop": price*(1-stop_pct), "quantity": 1.0, "cost": price}
         return True
     def sell(self, ticker, price, reason):
-        if ticker not in self.positions: return False
+        if self.reject_sell or ticker not in self.positions: return False
         self.sells.append((price, reason))
         del self.positions[ticker]
         return True
     def update_trailing_stop(self, ticker, high, atr_pct):
+        if self.reject_stop_update: return None
         self.updates.append((high, atr_pct))
         self.positions[ticker]["stop"] = max(self.positions[ticker]["stop"], high*(1-3*atr_pct))
         return self.positions[ticker]["stop"]
@@ -51,6 +54,22 @@ class DashboardExecutionTests(unittest.TestCase):
         b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
         self.run_session(b,signal=dict(self.buy,signal="HOLD"))
         self.assertEqual(b.updates,[(110.0,0.02)])
+    def test_rejected_exit_rolls_back_position_and_candle_marker(self):
+        b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
+        b.reject_sell=True
+        with self.assertRaises(RuntimeError):
+            self.run_session(b,dict(self.ohlc,low=89.0),dict(self.buy,signal="HOLD"))
+        self.assertIn("MSFT",b.positions)
+        self.assertNotIn("MSFT|2026-12-03",self.state["processed_candles"])
+
+    def test_rejected_trailing_update_rolls_back_and_does_not_mark_candle(self):
+        b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
+        b.reject_stop_update=True
+        with self.assertRaises(RuntimeError):
+            self.run_session(b,signal=dict(self.buy,signal="HOLD"))
+        self.assertEqual(b.positions["MSFT"]["stop"],90.0)
+        self.assertNotIn("MSFT|2026-12-03",self.state["processed_candles"])
+
     def test_duplicate_session_does_not_trade(self):
         self.state["processed_candles"]["MSFT|2026-12-03"]=True
         b=Broker(); r=self.run_session(b)
