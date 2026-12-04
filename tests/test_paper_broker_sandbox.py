@@ -876,5 +876,36 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(self.state["cash"], before_cash)
                 self.assertEqual(self.state["trades"], [])
 
+    def test_sell_rejects_non_numeric_and_non_finite_position_fields_without_mutation(self):
+        import math
+        invalid_values = [None, "not-a-number", float("nan"), float("inf"), float("-inf")]
+        for field in ("quantity", "entry", "cost"):
+            for invalid in invalid_values:
+                with self.subTest(field=field, invalid=repr(invalid)):
+                    self.state["positions"].clear()
+                    self.state["trades"] = []
+                    self.state["cash"] = 50.0
+                    self.broker.cash = 50.0
+                    self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+                    self.state["positions"]["VUSA.L"][field] = invalid
+                    corrupted = dict(self.state["positions"]["VUSA.L"])
+                    before_cash = self.broker.cash
+                    self.assertFalse(self.broker.sell("VUSA.L", 11.0, "corrupt position"))
+                    self.assertEqual(self.state["positions"]["VUSA.L"], corrupted)
+                    self.assertEqual(self.broker.cash, before_cash)
+                    self.assertEqual(self.state["cash"], before_cash)
+                    self.assertEqual(self.state["trades"], [])
+
+    def test_sell_rejects_non_list_trade_ledger_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        before_position = dict(self.state["positions"]["VUSA.L"])
+        before_cash = self.broker.cash
+        self.state["trades"] = {"corrupt": "ledger"}
+        self.assertFalse(self.broker.sell("VUSA.L", 11.0, "bad ledger"))
+        self.assertEqual(self.state["positions"]["VUSA.L"], before_position)
+        self.assertEqual(self.broker.cash, before_cash)
+        self.assertEqual(self.state["cash"], before_cash)
+        self.assertEqual(self.state["trades"], {"corrupt": "ledger"})
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
