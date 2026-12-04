@@ -135,4 +135,13 @@ class DashboardExecutionTests(unittest.TestCase):
         self.state["processed_candles"]["MSFT|2026-12-03"]=True
         b=Broker(); r=self.run_session(b)
         self.assertEqual(r["action"],"skip_duplicate"); self.assertEqual(b.positions,{})
+
+    def test_duplicate_session_skips_without_dereferencing_malformed_signal(self):
+        self.state["processed_candles"]["MSFT|2026-12-03"] = True
+        b = Broker()
+        result = self.run_session(b, signal=None)
+        self.assertEqual(result["action"], "skip_duplicate")
+        self.assertIsNone(result["signal"])
+        self.assertEqual(b.positions, {})
+        self.assertEqual(b.sells, [])
 if __name__=="__main__": unittest.main(verbosity=2)
