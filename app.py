@@ -12,6 +12,7 @@ from research.revisioned_json_store import (
     RevisionedJsonStore,
 )
 from research.scan_idempotency import has_processed_candle, mark_candle_processed
+from research.dashboard_execution import process_dashboard_session
 from research.streamlit_state_adapter import (
     load_session_state,
     save_session_state,
@@ -25,6 +26,7 @@ from bot import (
     load_prices,
     make_signal,
     price_in_gbp,
+    latest_session_ohlc_in_gbp,
     run_backtest,
 )
 
@@ -218,92 +220,29 @@ if st.button(
                 })
                 continue
 
-            signal = make_signal(prices)
-
-            last_quote = float(prices["Close"].iloc[-1])
-            last_gbp = price_in_gbp(ticker, last_quote)
-
-            action = "No action"
-
-            if ticker in broker.positions:
-
-                new_stop = broker.update_trailing_stop(
-                    ticker,
-                    last_gbp,
-                    signal["atr_pct"],
-                )
-
-                held = broker.positions[ticker]
-
-                if last_gbp <= float(held["stop"]):
-
-                    sold = broker.sell(
-                        ticker,
-                        last_gbp,
-                        "Trailing/initial stop reached",
-                    )
-
-                    action = (
-                        "Paper sell — stop reached"
-                        if sold
-                        else "Paper sell rejected — position unchanged"
-                    )
-
-                elif signal["signal"] == "SELL":
-
-                    sold = broker.sell(
-                        ticker,
-                        last_gbp,
-                        signal["reason"],
-                    )
-
-                    action = (
-                        "Paper sell — strategy exit"
-                        if sold
-                        else "Paper sell rejected — position unchanged"
-                    )
-
-                else:
-
-                    action = (
-                        f"Holding; stop £{new_stop:,.2f}"
-                        if new_stop
-                        else "Holding"
-                    )
-
-            elif signal["signal"] == "BUY":
-
-                opened = broker.buy(
-                    ticker,
-                    last_gbp,
-                    signal["stop_pct"],
-                )
-
-                action = (
-                    "Paper buy opened"
-                    if opened
-                    else "Buy blocked by risk/cash limits"
-                )
-
-            # Persist the per-ticker candle key in the same account snapshot
-            # as its simulated trade mutations. A crash before commit leaves
-            # neither the trade nor the key durable; a crash after commit
-            # prevents replay of the same completed candle.
-            mark_candle_processed(state, ticker, candle_date)
+            # Signals are calculated strictly through the candle before the
+            # session being processed. Current-session close is never used
+            # to generate a same-session fill.
+            prior_prices = prices.iloc[:-1]
+            if len(prior_prices) < CONFIG["trend_ema"] + 10:
+                raise ValueError("Not enough prior completed candles for a next-open signal.")
+            signal = make_signal(prior_prices)
+            session_gbp = latest_session_ohlc_in_gbp(ticker, prices)
+            result = process_dashboard_session(
+                broker, state, ticker, candle_date, session_gbp, signal
+            )
 
             scan_rows.append({
                 "Ticker": ticker,
-                "Latest price (£)": round(last_gbp, 2),
-                "Signal": signal["signal"],
+                "Latest price (£)": round(result["price_gbp"], 2),
+                "Signal": result["signal"],
                 "Trend": signal["trend"],
                 "RSI": round(signal["rsi"], 1),
                 "ADX": round(signal["adx"], 1),
                 "ATR": f"{signal['atr_pct'] * 100:.2f}%",
-                "Initial stop distance": (
-                    f"{signal['stop_pct'] * 100:.1f}%"
-                ),
-                "Action": action,
-                "Reason": signal["reason"],
+                "Initial stop distance": f"{signal['stop_pct'] * 100:.1f}%",
+                "Action": result["action"],
+                "Reason": result["reason"],
             })
 
         except Exception as exc:
