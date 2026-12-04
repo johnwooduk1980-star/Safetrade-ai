@@ -146,4 +146,26 @@ class DashboardExecutionTests(unittest.TestCase):
         self.assertIsNone(result["signal"])
         self.assertEqual(b.positions, {})
         self.assertEqual(b.sells, [])
+
+    def test_real_broker_entry_rolls_back_when_trailing_stop_persistence_step_fails(self):
+        from unittest.mock import patch
+        state = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {},
+        }
+        broker = PaperBroker(state)
+        with patch.object(broker, "update_trailing_stop", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "Entry trailing-stop update rejected"):
+                process_dashboard_session(
+                    broker, state, "MSFT", "2026-12-03", self.ohlc, self.buy
+                )
+        self.assertEqual(state["positions"], {})
+        self.assertEqual(state["trades"], [])
+        self.assertAlmostEqual(broker.cash, 50.0)
+        self.assertAlmostEqual(state["cash"], 50.0)
+        self.assertNotIn("MSFT|2026-12-03", state["processed_candles"])
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
