@@ -552,6 +552,8 @@ class PaperBroker:
             return False
         # Prepare the complete ledger entry before mutating any account state.
         try:
+            if any(isinstance(position.get(key), bool) for key in ("quantity", "entry", "cost")):
+                return False
             quantity = float(position["quantity"])
             entry = float(position["entry"])
             cost = float(position["cost"])
