@@ -19,6 +19,7 @@ from research.dashboard_execution import process_dashboard_session
 from research.dashboard_scan_commit import (
     capture_dashboard_scan_state,
     commit_dashboard_scan,
+    rollback_dashboard_scan,
 )
 from research.streamlit_state_adapter import (
     load_session_state,
@@ -268,6 +269,15 @@ if st.button(
                 "Action": "Not traded",
                 "Reason": str(exc)[:180],
             })
+
+            # A watchlist scan is one account transaction. Do not persist
+            # successful earlier tickers if any later ticker fails.
+            rollback_dashboard_scan(state, broker, scan_snapshot)
+            st.error(
+                f"Scan aborted at {ticker}; all changes from this scan were "
+                f"rolled back. No partial scan was saved: {str(exc)[:180]}"
+            )
+            st.stop()
 
     scan_timestamp = str(
         pd.Timestamp.now(tz="Europe/London").strftime(
