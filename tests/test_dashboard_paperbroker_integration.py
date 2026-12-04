@@ -132,6 +132,45 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertTrue(self.state["locked"])
         self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-03"])
 
+    def test_tiny_balance_entry_rejects_even_sub_nanopound_overspend(self):
+        tiny_cash = 1e-12
+        state = fresh_state()
+        state.update({
+            "starting_cash": tiny_cash, "cash": tiny_cash,
+            "day_start_equity": tiny_cash, "peak_equity": tiny_cash,
+        })
+        broker = PaperBroker(state)
+        before_positions = dict(broker.positions)
+        before_trades = list(state["trades"])
+        # Simulate a sizing result that exceeds available cash by less than
+        # the old 1e-9 tolerance. It must not be silently clamped to zero.
+        with patch("bot._risk_sized_quantity", return_value=1.0005e-12):
+            self.assertFalse(broker.buy("MSFT", 1.0, 0.10))
+        self.assertEqual(broker.cash, tiny_cash)
+        self.assertEqual(state["cash"], tiny_cash)
+        self.assertEqual(broker.positions, before_positions)
+        self.assertEqual(state["trades"], before_trades)
+
+    def test_tiny_balance_fee_aware_sizing_never_creates_negative_cash(self):
+        tiny_cash = 1e-6
+        state = fresh_state()
+        state.update({
+            "starting_cash": tiny_cash, "cash": tiny_cash,
+            "day_start_equity": tiny_cash, "peak_equity": tiny_cash,
+        })
+        broker = PaperBroker(state)
+        result = broker.buy("MSFT", 1.0, 0.10)
+        if result:
+            position = state["positions"]["MSFT"]
+            self.assertGreater(position["cost"], 0)
+            self.assertGreaterEqual(broker.cash, 0.0)
+            self.assertAlmostEqual(
+                broker.cash + position["cost"], tiny_cash, places=15
+            )
+        else:
+            self.assertEqual(broker.cash, tiny_cash)
+            self.assertEqual(state["positions"], {})
+
     def test_broker_rejects_invalid_cash_ledger_before_buy_or_sell(self):
         for invalid_cash in (True, float("nan"), float("inf"), -1.0):
             with self.subTest(invalid_cash=invalid_cash):
