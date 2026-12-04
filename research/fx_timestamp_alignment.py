@@ -18,6 +18,12 @@ def align_fx_observations(asset_times, observations, max_age="2D"):
     if assets.tz is None or assets.hasnans:
         raise ValueError("Asset timestamps must be valid and timezone-aware.")
     assets = assets.tz_convert("UTC")
+    try:
+        tolerance = pd.Timedelta(max_age)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("FX maximum age must be a finite non-negative duration.") from exc
+    if pd.isna(tolerance) or tolerance < pd.Timedelta(0):
+        raise ValueError("FX maximum age must be a finite non-negative duration.")
     if not isinstance(observations, pd.DataFrame) or not {"timestamp", "rate"} <= set(observations):
         raise ValueError("FX observations require timestamp and rate columns.")
     fx = observations[["timestamp", "rate"]].copy()
@@ -40,7 +46,7 @@ def align_fx_observations(asset_times, observations, max_age="2D"):
     }).sort_values("asset_time", kind="stable")
     aligned = pd.merge_asof(
         left, fx, left_on="asset_time", right_on="timestamp",
-        direction="backward", tolerance=pd.Timedelta(max_age),
+        direction="backward", tolerance=tolerance,
         allow_exact_matches=True,
     ).sort_values("_input_order", kind="stable").drop(columns="_input_order").reset_index(drop=True)
     if aligned["rate"].isna().any():
