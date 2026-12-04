@@ -1233,6 +1233,11 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         from threading import Barrier
 
         self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        position = dict(self.state["positions"]["VUSA.L"])
+        cash_after_buy = self.broker.cash
+        expected_cash = cash_after_buy + position["quantity"] * 11.0 * (
+            1 - bot.CONFIG["cost_per_side"]
+        )
         gate = Barrier(2)
 
         def update_stop():
@@ -1254,12 +1259,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertNotIn("VUSA.L", self.state["positions"])
         self.assertEqual(len(self.state["trades"]), 1)
         self.assertAlmostEqual(self.broker.cash, self.state["cash"], places=10)
-        self.assertAlmostEqual(
-            self.broker.cash,
-            50.0 + self.state["trades"][0]["pnl"] +
-            (self.state["trades"][0]["pnl"] - round(self.state["trades"][0]["pnl"], 2)),
-            places=2,
-        )
+        self.assertAlmostEqual(self.broker.cash, expected_cash, places=8)
 
 
 if __name__=="__main__":
