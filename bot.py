@@ -451,7 +451,11 @@ class PaperBroker:
         self.positions = positions
 
     def _cash_ledger_valid(self):
-        """Reject corrupted or divergent cash views before any broker mutation."""
+        """Reject corrupted or divergent cash views before any broker mutation.
+
+        A tiny tolerance permits floating-point rounding only; it must never
+        mask a meaningful difference between the in-memory and persisted cash.
+        """
         import math
         raw_cash = self.cash
         raw_state_cash = self.state.get("cash")
