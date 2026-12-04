@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from research.revisioned_json_store import (  # noqa: E402
+    CommitOutcomeUnknown,
     ConcurrentStateUpdate,
     RevisionedJsonStore,
 )
@@ -261,6 +262,30 @@ class RevisionedJsonStoreTests(unittest.TestCase):
             self.assertEqual(recovered_revision, revision)
 
 
+
+    @unittest.skipIf(__import__("os").name == "nt", "POSIX directory fsync contract")
+    def test_directory_fsync_failure_reports_unknown_after_new_revision_is_visible(self):
+        import os
+
+        first_revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        real_fsync = os.fsync
+        calls = []
+
+        def fail_directory_fsync(fd):
+            calls.append(fd)
+            if len(calls) == 1:
+                return real_fsync(fd)  # temporary file contents are durable
+            raise OSError("synthetic parent-directory fsync failure")
+
+        with patch("research.revisioned_json_store.os.fsync", side_effect=fail_directory_fsync):
+            with self.assertRaises(CommitOutcomeUnknown) as caught:
+                self.store.compare_and_swap(first_revision, {"cash": 45.0})
+
+        self.assertEqual(caught.exception.revision, first_revision + 1)
+        recovered, recovered_revision = self.store.read()
+        self.assertEqual(recovered, {"cash": 45.0})
+        self.assertEqual(recovered_revision, first_revision + 1)
+        # The caller must reload the durable revision rather than replay the save.
 
     def test_temporary_file_write_failure_preserves_snapshot_and_cleans_up(self):
         real_named_temporary_file = tempfile.NamedTemporaryFile
