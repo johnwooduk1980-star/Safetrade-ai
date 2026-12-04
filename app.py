@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+# Research-only transaction boundary: watchlist scans roll back to their
+# pre-scan snapshot if the single revisioned account commit fails.
+
 
 
 from datetime import date
