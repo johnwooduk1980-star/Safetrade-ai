@@ -1413,6 +1413,55 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertIs(state["trades"], original_trades_object)
 
 
+    def test_sell_rejects_malformed_price_and_reason_without_any_mutation(self):
+        invalid_inputs = [
+            ("not-a-price", "bad quote"),
+            (None, "missing quote"),
+            (11.0, ""),
+            (11.0, None),
+            (11.0, True),
+        ]
+        for price, reason in invalid_inputs:
+            with self.subTest(price=price, reason=reason):
+                state = {
+                    "starting_cash": 50.0, "cash": 50.0, "positions": {},
+                    "trades": [], "watchlist": ["VUSA.L"],
+                    "day_start_equity": 50.0, "day": str(date.today()),
+                    "peak_equity": 50.0, "locked": False,
+                }
+                broker = bot.PaperBroker(state)
+                self.assertTrue(broker.buy("VUSA.L", 10.0, 0.10))
+                original_position = dict(state["positions"]["VUSA.L"])
+                original_cash = broker.cash
+                original_trades = list(state["trades"])
+                self.assertFalse(broker.sell("VUSA.L", price, reason))
+                self.assertEqual(state["positions"]["VUSA.L"], original_position)
+                self.assertEqual(broker.cash, original_cash)
+                self.assertEqual(state["cash"], original_cash)
+                self.assertEqual(state["trades"], original_trades)
+
+    def test_sell_fee_rounding_handles_small_and_fractional_cash_values(self):
+        for exit_price in (10.0001, 10.123456, 99.9999):
+            with self.subTest(exit_price=exit_price):
+                state = {
+                    "starting_cash": 50.0, "cash": 50.0, "positions": {},
+                    "trades": [], "watchlist": ["VUSA.L"],
+                    "day_start_equity": 50.0, "day": str(date.today()),
+                    "peak_equity": 50.0, "locked": False,
+                }
+                broker = bot.PaperBroker(state)
+                self.assertTrue(broker.buy("VUSA.L", 10.0, 0.10))
+                position = dict(state["positions"]["VUSA.L"])
+                expected_proceeds = position["quantity"] * exit_price * (
+                    1 - bot.CONFIG["cost_per_side"]
+                )
+                expected_cash = broker.cash + expected_proceeds
+                self.assertTrue(broker.sell("VUSA.L", exit_price, "rounding edge"))
+                self.assertAlmostEqual(broker.cash, expected_cash, places=10)
+                self.assertAlmostEqual(state["cash"], expected_cash, places=10)
+                self.assertEqual(len(state["trades"]), 1)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
