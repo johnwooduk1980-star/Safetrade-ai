@@ -287,6 +287,19 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertEqual(recovered_revision, first_revision + 1)
         # The caller must reload the durable revision rather than replay the save.
 
+    @unittest.skipIf(__import__("os").name == "nt", "POSIX directory open contract")
+    def test_directory_open_failure_reports_unknown_after_replacement(self):
+        import os
+        first_revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        with patch("research.revisioned_json_store.os.open",
+                   side_effect=OSError("synthetic parent-directory open failure")):
+            with self.assertRaises(CommitOutcomeUnknown) as caught:
+                self.store.compare_and_swap(first_revision, {"cash": 45.0})
+        self.assertEqual(caught.exception.revision, first_revision + 1)
+        recovered, recovered_revision = self.store.read()
+        self.assertEqual(recovered, {"cash": 45.0})
+        self.assertEqual(recovered_revision, first_revision + 1)
+
     def test_temporary_file_write_failure_preserves_snapshot_and_cleans_up(self):
         real_named_temporary_file = tempfile.NamedTemporaryFile
 
