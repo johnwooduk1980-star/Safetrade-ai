@@ -40,6 +40,25 @@ class DailyBarPositionTests(unittest.TestCase):
         self.assertEqual(result["reason"], "gap_through_stop")
         self.assertEqual(result["fill_price"], 85)
 
+    def test_stop_touched_exactly_at_open_is_filled_at_open(self):
+        result = self.evaluate(
+            session_open=90.0, session_high=94.0, session_low=88.0
+        )
+        self.assertEqual(result["reason"], "gap_through_stop")
+        self.assertEqual(result["fill_price"], 90.0)
+
+    def test_strategy_exit_at_open_takes_precedence_over_intraday_stop(self):
+        result = self.evaluate(
+            session_open=103.0, session_high=106.0, session_low=80.0,
+            prior_close_strategy_exit=True,
+        )
+        self.assertEqual(result["reason"], "prior_close_strategy_exit")
+        self.assertEqual(result["fill_price"], 103.0)
+
+    def test_strategy_exit_flag_must_be_boolean(self):
+        with self.assertRaises(ValueError):
+            self.evaluate(prior_close_strategy_exit=1)
+
     def test_prior_close_signal_executes_at_open(self):
         result = self.evaluate(
             session_open=103, session_high=106, session_low=88,
