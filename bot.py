@@ -475,11 +475,20 @@ class PaperBroker:
     def equity(self):
         """Return marked-to-market GBP equity; never disguise stale prices as live values."""
         total = self.cash
+        if not isinstance(self.positions, dict):
+            raise RuntimeError("Equity unavailable: paper positions ledger is malformed.")
         for ticker, position in self.positions.items():
             try:
+                if not isinstance(position, dict):
+                    raise ValueError("Position record must be a dictionary.")
+                raw_quantity = position.get("quantity")
+                if isinstance(raw_quantity, bool):
+                    raise ValueError("Position quantity cannot be boolean.")
+                quantity = float(raw_quantity)
+                if not __import__("math").isfinite(quantity) or quantity <= 0:
+                    raise ValueError("Position quantity must be finite and positive.")
                 quote = float(load_prices(ticker)["Close"].iloc[-1])
                 current_gbp = price_in_gbp(ticker, quote)
-                quantity = float(position["quantity"])
                 if not __import__("math").isfinite(current_gbp) or current_gbp <= 0:
                     raise ValueError("Invalid converted market price.")
                 total += quantity * current_gbp
