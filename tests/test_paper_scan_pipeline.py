@@ -132,5 +132,84 @@ class PaperScanPipelineTests(unittest.TestCase):
                 bot.price_in_gbp("MSFT", 100.0)
 
 
+    def test_interrupted_before_commit_recovers_old_position_and_unprocessed_candle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            initial = {
+                "cash": 40.0,
+                "positions": {"MSFT": {"quantity": 1.0, "entry": 10.0}},
+                "trades": [],
+                "processed_candles": {},
+            }
+            revision = store.compare_and_swap(None, initial)
+            # Simulate an in-memory sell and candle mark, followed by process
+            # termination before the durable compare-and-swap.
+            interrupted = {
+                "cash": 49.0,
+                "positions": {},
+                "trades": [{"ticker": "MSFT", "exit": 9.0}],
+                "processed_candles": {"MSFT|2026-12-03": True},
+            }
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered, initial)
+            self.assertEqual(recovered_revision, revision)
+            self.assertIn("MSFT", recovered["positions"])
+            self.assertNotIn("MSFT|2026-12-03", recovered["processed_candles"])
+            self.assertNotEqual(interrupted, recovered)
+
+    def test_commit_persists_trade_and_processed_candle_as_one_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            initial = {
+                "cash": 40.0,
+                "positions": {"MSFT": {"quantity": 1.0, "entry": 10.0}},
+                "trades": [],
+                "processed_candles": {},
+            }
+            revision = store.compare_and_swap(None, initial)
+            committed = {
+                "cash": 49.0,
+                "positions": {},
+                "trades": [{"ticker": "MSFT", "exit": 9.0}],
+                "processed_candles": {"MSFT|2026-12-03": True},
+            }
+            next_revision = store.compare_and_swap(revision, committed)
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered_revision, next_revision)
+            self.assertEqual(recovered, committed)
+            self.assertNotIn("MSFT", recovered["positions"])
+            self.assertEqual(len(recovered["trades"]), 1)
+            self.assertTrue(recovered["processed_candles"]["MSFT|2026-12-03"])
+
+    def test_stale_commit_cannot_persist_trade_without_its_candle_marker(self):
+        from research.revisioned_json_store import ConcurrentStateUpdate
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            initial = {
+                "cash": 40.0,
+                "positions": {"MSFT": {"quantity": 1.0, "entry": 10.0}},
+                "trades": [],
+                "processed_candles": {},
+            }
+            stale_revision = store.compare_and_swap(None, initial)
+            newer = dict(initial)
+            newer["cash"] = 41.0
+            current_revision = store.compare_and_swap(stale_revision, newer)
+            stale_trade = {
+                "cash": 49.0,
+                "positions": {},
+                "trades": [{"ticker": "MSFT", "exit": 9.0}],
+                "processed_candles": {"MSFT|2026-12-03": True},
+            }
+            with self.assertRaises(ConcurrentStateUpdate):
+                store.compare_and_swap(stale_revision, stale_trade)
+            recovered, recovered_revision = store.read()
+            self.assertEqual(recovered_revision, current_revision)
+            self.assertEqual(recovered, newer)
+            self.assertIn("MSFT", recovered["positions"])
+            self.assertEqual(recovered["trades"], [])
+            self.assertEqual(recovered["processed_candles"], {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
