@@ -236,5 +236,44 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         self.assertEqual(recovered_revision, revision + 1)
 
 
+    def test_writer_recovers_after_process_dies_while_holding_lock(self):
+        revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        context = multiprocessing.get_context("spawn")
+        reached = context.Event()
+        process = context.Process(
+            target=_terminate_writer_at_replace,
+            args=(str(self.path), revision, {"cash": 45.0}, reached, False),
+        )
+        process.start()
+        self.assertTrue(reached.wait(10), "writer did not reach pre-replace boundary")
+        process.terminate()
+        process.join(10)
+        self.assertFalse(process.is_alive())
+        self.assertNotEqual(process.exitcode, 0)
+
+        # A fresh process/session must acquire the OS lock and commit normally.
+        recovered, recovered_revision = self.store.read()
+        self.assertEqual(recovered, {"cash": 50.0})
+        next_revision = self.store.compare_and_swap(
+            recovered_revision, {"cash": 47.0}
+        )
+        final_state, final_revision = self.store.read()
+        self.assertEqual(final_state, {"cash": 47.0})
+        self.assertEqual(final_revision, next_revision)
+
+    def test_orphan_temp_file_does_not_block_later_commits(self):
+        revision = self.store.compare_and_swap(None, {"cash": 50.0})
+        orphan = self.path.parent / ".sandbox-state.json.abandoned.tmp"
+        orphan.write_bytes(b'{"incomplete":')
+        next_revision = self.store.compare_and_swap(revision, {"cash": 49.0})
+
+        state, stored_revision = self.store.read()
+        self.assertEqual(state, {"cash": 49.0})
+        self.assertEqual(stored_revision, next_revision)
+        # Cleanup is deliberately not implied: stale-file policy is a separate
+        # requirement and must never delete a file that may belong to a live writer.
+        self.assertTrue(orphan.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
