@@ -906,6 +906,28 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(state["cash"], cash_before)
                 self.assertEqual(state["trades"], trades_before)
 
+
+    def test_sell_rejects_non_string_reason_without_mutation(self):
+        for reason in [None, object(), {"unexpected": "mapping"}]:
+            with self.subTest(reason_type=type(reason).__name__):
+                state = {
+                    "starting_cash": 50.0, "cash": 50.0, "positions": {},
+                    "trades": [], "watchlist": ["VUSA.L"],
+                    "day_start_equity": 50.0, "day": str(date.today()),
+                    "peak_equity": 50.0, "locked": False,
+                }
+                broker = bot.PaperBroker(state)
+                self.assertTrue(broker.buy("VUSA.L", 10.0, 0.10))
+                position_before = dict(state["positions"]["VUSA.L"])
+                cash_before = broker.cash
+                trades_before = list(state["trades"])
+                self.assertFalse(broker.sell("VUSA.L", 11.0, reason))
+                self.assertEqual(state["positions"]["VUSA.L"], position_before)
+                self.assertEqual(broker.cash, cash_before)
+                self.assertEqual(state["cash"], cash_before)
+                self.assertEqual(state["trades"], trades_before)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
