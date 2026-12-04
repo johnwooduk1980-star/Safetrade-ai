@@ -115,6 +115,27 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.broker.cash, 50.0 - expected_cost, places=12)
         self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
 
+    def test_tiny_fractional_sell_preserves_nonzero_quantity_in_trade_history(self):
+        quantity = 1e-8
+        entry = 10.0
+        fee = bot.CONFIG["cost_per_side"]
+        cost = quantity * entry * (1 + fee)
+        self.state["cash"] = 50.0 - cost
+        self.state["positions"]["VUSA.L"] = {
+            "quantity": quantity,
+            "entry": entry,
+            "cost": cost,
+            "stop": 9.0,
+            "high_water": entry,
+        }
+        self.broker = bot.PaperBroker(self.state)
+
+        self.assertTrue(self.broker.sell("VUSA.L", entry, "tiny fractional close"))
+        self.assertEqual(len(self.state["trades"]), 1)
+        self.assertEqual(self.state["trades"][0]["quantity"], quantity)
+        self.assertGreater(self.state["trades"][0]["quantity"], 0.0)
+        self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
+
     def test_separate_broker_instances_cannot_double_sell_shared_position(self):
         self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
         second_broker = bot.PaperBroker(self.state)
