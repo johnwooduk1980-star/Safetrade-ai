@@ -36,6 +36,39 @@ def get_prices(ticker):
     if d.empty: raise ValueError(f"No completed sessions for {ticker}")
     return d[needed],excluded,len(raw)
 
+def align_daily_fx_with_age_limit(asset_index, fx, max_age_days=4):
+    """Align daily FX bars by date, refusing missing history or stale forward fills.
+
+    This is the frozen V48 date-aligned approximation, not timestamp-matched FX.
+    """
+    asset_dates = pd.DatetimeIndex(asset_index)
+    if not isinstance(fx, pd.DataFrame) or not {"Open", "Close"} <= set(fx.columns):
+        raise ValueError("FX frame requires Open and Close columns")
+    if asset_dates.hasnans or fx.index.has_duplicates or not fx.index.is_monotonic_increasing:
+        raise ValueError("Invalid asset or FX date index")
+    if asset_dates.tz != fx.index.tz:
+        raise ValueError("Asset and FX date indexes must use matching timezone conventions")
+    aligned = fx.reindex(asset_dates)
+    missing = aligned["Open"].isna() | aligned["Close"].isna()
+    source_dates = pd.Series(fx.index, index=fx.index).reindex(asset_dates, method="ffill")
+    if source_dates.isna().any():
+        raise ValueError("FX history cannot cover asset dates")
+    asset_series = pd.Series(asset_dates, index=asset_dates)
+    age_days = (asset_series - source_dates).dt.total_seconds() / 86400.0
+    if (age_days > max_age_days).any():
+        worst = float(age_days.max())
+        raise ValueError(f"FX observation exceeds maximum forward-fill age: {worst:.2f} days")
+    filled = aligned.ffill()
+    if filled.isna().any().any():
+        raise ValueError("FX history cannot cover asset dates")
+    return filled, {
+        "exact_date_gaps": int(missing.sum()),
+        "gap_pct": round(100 * int(missing.sum()) / len(asset_dates), 4) if len(asset_dates) else 0.0,
+        "max_forward_fill_calendar_days": int(age_days[missing].max()) if missing.any() else 0,
+        "max_allowed_forward_fill_calendar_days": int(max_age_days),
+    }
+
+
 def signals(close):
     mid=close.rolling(20).mean()
     sd=close.rolling(20).std(ddof=0)
@@ -164,12 +197,7 @@ def main():
     for ticker,d in raw_frames.items():
         d=d.copy()
         if ticker in USD:
-            aligned=fx.reindex(d.index)
-            gaps=int(aligned["Open"].isna().sum())
-            filled=aligned.ffill()
-            if filled.isna().any().any(): raise ValueError(f"FX history cannot cover {ticker}")
-            fx_gaps[ticker]={"exact_date_gaps":gaps,"gap_pct":round(100*gaps/len(d),4),
-                             "max_forward_fill_calendar_days":int(max([(dte-fx.index[fx.index<=dte][-1]).days for dte in d.index if dte not in fx.index and (fx.index<=dte).any()] or [0]))}
+            filled, fx_gaps[ticker] = align_daily_fx_with_age_limit(d.index, fx, max_age_days=4)
             d["Open"]=d["Open"]/filled["Open"]
             d["Close"]=d["Close"]/filled["Close"]
         frames[ticker]=d[["Open","Close"]]
