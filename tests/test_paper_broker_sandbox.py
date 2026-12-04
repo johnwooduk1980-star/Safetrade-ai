@@ -204,20 +204,26 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(len(self.state["trades"]),1)
 
     def test_invalid_sell_price_is_rejected_without_mutating_position(self):
-        for price in [0.0,-1.0,float("nan"),float("inf")]:
+        # A fresh broker gives each invalid quote an independent ledger.
+        # This also avoids accidentally testing a stale positions alias.
+        for price in [0.0, -1.0, float("nan"), float("inf")]:
             with self.subTest(price=price):
-                self.state["cash"]=50.0
-                self.broker.cash=50.0
-                self.broker.positions.clear()
-                self.state["positions"]=self.broker.positions
-                self.state["trades"]=[]
-                self.assertTrue(self.broker.buy("VUSA.L",10.0,0.10))
-                original=dict(self.state["positions"]["VUSA.L"])
-                cash=self.broker.cash
-                self.assertFalse(self.broker.sell("VUSA.L",price,"invalid price"))
-                self.assertEqual(self.state["positions"]["VUSA.L"],original)
-                self.assertAlmostEqual(self.broker.cash,cash,places=8)
-                self.assertEqual(self.state["trades"],[])
+                state = {
+                    "starting_cash": 50.0, "cash": 50.0, "positions": {},
+                    "trades": [], "watchlist": ["VUSA.L"],
+                    "day_start_equity": 50.0, "day": str(date.today()),
+                    "peak_equity": 50.0, "locked": False,
+                }
+                broker = bot.PaperBroker(state)
+                self.assertTrue(broker.buy("VUSA.L", 10.0, 0.10))
+                original = dict(state["positions"]["VUSA.L"])
+                cash_before = broker.cash
+                trades_before = list(state["trades"])
+                self.assertFalse(broker.sell("VUSA.L", price, "invalid price"))
+                self.assertEqual(state["positions"]["VUSA.L"], original)
+                self.assertEqual(broker.cash, cash_before)
+                self.assertEqual(state["cash"], cash_before)
+                self.assertEqual(state["trades"], trades_before)
 
     def test_sell_rejects_boolean_position_numbers_without_mutation(self):
         # bool is a subclass of int in Python; persisted ledger fields must
