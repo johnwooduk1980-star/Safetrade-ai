@@ -19,6 +19,35 @@ class ConcurrentStateUpdate(RuntimeError):
     """Raised when a caller attempts to save a stale state snapshot."""
 
 
+class CommitOutcomeUnknown(OSError):
+    """Replacement is visible, but parent-directory durability was not confirmed."""
+
+    def __init__(self, path: Path, revision: int):
+        self.path = Path(path)
+        self.revision = revision
+        super().__init__(
+            f"State revision {revision} replaced at {self.path}, but syncing "
+            "the parent directory failed; reload before deciding whether to retry."
+        )
+
+
+def _fsync_parent_directory(path: Path, revision: int) -> None:
+    """Persist a rename on POSIX; report uncertainty if post-replace sync fails."""
+    if os.name == "nt":
+        # Python/Windows does not expose a portable parent-directory fsync
+        # contract equivalent to POSIX. Atomic replacement still applies.
+        return
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        directory_fd = os.open(str(path.parent), flags)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError as exc:
+        raise CommitOutcomeUnknown(path, revision) from exc
+
+
 @contextmanager
 def _exclusive_file_lock(lock_path: Path) -> Iterator[None]:
     """Hold an OS-level exclusive lock across processes on Windows and POSIX."""
@@ -131,6 +160,10 @@ class RevisionedJsonStore:
                     os.fsync(handle.fileno())
                 os.replace(temporary_path, self.path)
                 temporary_path = None
+                # The file contents are fsynced before replacement. On POSIX,
+                # also sync the containing directory so the rename is durable.
+                # A failure here is post-replace: callers must reload, not retry.
+                _fsync_parent_directory(self.path, next_revision)
             finally:
                 if temporary_path is not None:
                     temporary_path.unlink(missing_ok=True)
