@@ -472,6 +472,21 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertNotIn("AAPL|2026-12-03", durable_state["processed_candles"])
             self.assertEqual(durable_state["trades"], before_state["trades"])
 
+            # Recovery explicitly reloads the winning durable revision; the
+            # rejected stale scan is not silently replayed.
+            from research.streamlit_state_adapter import (
+                REVISION_SESSION_KEY, load_session_state,
+            )
+            recovered_session = {}
+            recovered_state = load_session_state(store, recovered_session, {})
+            self.assertEqual(recovered_state, concurrent_state)
+            self.assertEqual(
+                recovered_session[REVISION_SESSION_KEY], competing_revision
+            )
+            self.assertNotIn("MSFT|2026-12-03", recovered_state["processed_candles"])
+            self.assertNotIn("AAPL|2026-12-03", recovered_state["processed_candles"])
+            self.assertEqual(len(recovered_state["trades"]), len(before_state["trades"]))
+
 
     def test_dashboard_scan_rolls_back_on_base_exception_during_persist(self):
         from copy import deepcopy
