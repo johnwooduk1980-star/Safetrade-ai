@@ -651,6 +651,8 @@ class PaperBroker:
             )
 
     def _update_trailing_stop_unlocked(self, ticker, current_price_gbp, atr_pct):
+        if not isinstance(ticker, str) or not ticker.strip():
+            return None
         # Validate inputs and the complete position before changing either
         # high-water or stop. Corrupt state must not be partially repaired.
         if isinstance(current_price_gbp, bool) or isinstance(atr_pct, bool):
@@ -703,6 +705,8 @@ class PaperBroker:
             return self._sell_unlocked(ticker, price_gbp, reason)
 
     def _sell_unlocked(self, ticker, price_gbp, reason):
+        if not isinstance(ticker, str) or not ticker.strip():
+            return False
         # Validate every trade field before touching the ledger. Trade history
         # must remain serialisable and useful for audit/recovery.
         if not isinstance(reason, str) or not reason.strip():
