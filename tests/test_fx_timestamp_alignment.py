@@ -92,6 +92,33 @@ class FxTimestampAlignmentTests(unittest.TestCase):
         self.assertEqual(float(result.loc[0, "rate"]), 0.79)
 
 
+    def test_rejects_negative_maximum_fx_age(self):
+        assets = pd.DatetimeIndex(["2026-12-04 10:00:00+00:00"])
+        fx = pd.DataFrame({
+            "timestamp": ["2026-12-04 09:00:00+00:00"],
+            "rate": [0.79],
+        })
+        with self.assertRaisesRegex(ValueError, "maximum age"):
+            align_fx_observations(assets, fx, max_age="-1s")
+
+    def test_rejects_nat_maximum_fx_age(self):
+        assets = pd.DatetimeIndex(["2026-12-04 10:00:00+00:00"])
+        fx = pd.DataFrame({
+            "timestamp": ["2026-12-04 09:00:00+00:00"],
+            "rate": [0.79],
+        })
+        with self.assertRaisesRegex(ValueError, "maximum age"):
+            align_fx_observations(assets, fx, max_age="NaT")
+
+    def test_rejects_unparseable_maximum_fx_age(self):
+        assets = pd.DatetimeIndex(["2026-12-04 10:00:00+00:00"])
+        fx = pd.DataFrame({
+            "timestamp": ["2026-12-04 09:00:00+00:00"],
+            "rate": [0.79],
+        })
+        with self.assertRaisesRegex(ValueError, "maximum age"):
+            align_fx_observations(assets, fx, max_age="not-a-duration")
+
     def test_weekend_uses_friday_rate_within_explicit_age_limit(self):
         assets = pd.DatetimeIndex(["2026-12-06 16:00:00+00:00"])
         fx = pd.DataFrame({
