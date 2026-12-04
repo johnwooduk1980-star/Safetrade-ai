@@ -349,6 +349,57 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertIs(self.broker.positions, self.state["positions"])
 
 
+    def test_dashboard_invalid_or_missing_ohlc_rejects_before_broker_mutation(self):
+        invalid_sessions = (
+            {"open": 10.0, "high": 10.5, "low": 9.5},
+            {"open": 10.0, "high": 9.0, "low": 9.5, "close": 10.2},
+            {"open": 10.0, "high": 10.5, "low": 9.5, "close": float("nan")},
+        )
+        for index, ohlc in enumerate(invalid_sessions):
+            session_date = f"2026-12-0{3 + index}"
+            with self.subTest(ohlc=ohlc):
+                before_cash = self.broker.cash
+                before_positions = {key: dict(value) for key, value in self.broker.positions.items()}
+                before_trades = list(self.state["trades"])
+                with self.assertRaises(ValueError):
+                    process_dashboard_session(
+                        self.broker, self.state, "MSFT", session_date,
+                        ohlc, self.signal_buy,
+                    )
+                self.assertEqual(self.broker.cash, before_cash)
+                self.assertEqual(self.state["cash"], before_cash)
+                self.assertEqual(self.broker.positions, before_positions)
+                self.assertEqual(self.state["trades"], before_trades)
+                self.assertNotIn(f"MSFT|{session_date}", self.state["processed_candles"])
+
+    def test_duplicate_dashboard_candle_is_idempotent_even_with_malformed_signal(self):
+        bars = pd.DataFrame({"Close": [10.0]})
+        with patch("bot.load_prices", return_value=bars), patch(
+            "bot.price_in_gbp", return_value=10.0
+        ):
+            process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-03",
+                {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
+                self.signal_buy,
+            )
+            before_cash = self.broker.cash
+            before_positions = {key: dict(value) for key, value in self.broker.positions.items()}
+            before_trades = list(self.state["trades"])
+            result = process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-03",
+                {"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0},
+                None,
+            )
+
+        self.assertEqual(result["action"], "skip_duplicate")
+        self.assertEqual(self.broker.cash, before_cash)
+        self.assertEqual(self.state["cash"], before_cash)
+        self.assertEqual(self.broker.positions, before_positions)
+        self.assertEqual(self.state["trades"], before_trades)
+        self.assertEqual(len(self.state["processed_candles"]), 1)
+
+
+
     def _open_position_for_exit_test(self):
         bars = pd.DataFrame({"Close": [100.0]})
         with patch("bot.load_prices", return_value=bars), patch(
