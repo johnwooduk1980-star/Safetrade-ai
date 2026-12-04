@@ -80,6 +80,21 @@ class RevisionedJsonStoreTests(unittest.TestCase):
         final_state, _ = self.store.read()
         self.assertEqual(final_state["cash"], 47.0)
 
+    def test_nested_store_path_creates_parent_and_commits_revision_atomically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "research" / "accounts" / "paper-state.json"
+            store = RevisionedJsonStore(target)
+            state, revision = store.read()
+            self.assertEqual(state, {})
+            self.assertIsNone(revision)
+            committed = {"cash": 50.0, "positions": {}, "trades": []}
+            self.assertEqual(store.compare_and_swap(revision, committed), 1)
+            loaded, loaded_revision = store.read()
+            self.assertEqual(loaded, committed)
+            self.assertEqual(loaded_revision, 1)
+            self.assertTrue(target.is_file())
+            self.assertTrue(target.with_name(target.name + ".lock").is_file())
+
     def test_missing_file_has_stable_empty_revision(self):
         state, revision = self.store.read()
         self.assertEqual(state, {})
