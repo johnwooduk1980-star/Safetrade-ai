@@ -523,7 +523,8 @@ class PaperBroker:
                     for v in (current_price, atr_fraction, multiple))
                 or current_price <= 0 or atr_fraction <= 0
                 or multiple <= 0 or multiple * atr_fraction >= 1
-                or not isinstance(self.positions, dict)):
+                or not isinstance(self.positions, dict)
+                or self.state.get("positions") is not self.positions):
             return None
         position = self.positions.get(ticker)
         if not isinstance(position, dict):

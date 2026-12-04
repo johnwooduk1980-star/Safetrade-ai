@@ -936,6 +936,15 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state["cash"], before_cash)
         self.assertEqual(self.state["trades"], [])
 
+    def test_trailing_stop_rejects_detached_position_ledger_without_mutation(self):
+        self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+        before_position = dict(self.broker.positions["VUSA.L"])
+        detached = {"VUSA.L": dict(before_position)}
+        self.state["positions"] = detached
+        self.assertIsNone(self.broker.update_trailing_stop("VUSA.L", 12.0, 0.02))
+        self.assertEqual(self.broker.positions["VUSA.L"], before_position)
+        self.assertEqual(self.state["positions"], detached)
+
     def test_sell_rejects_detached_position_ledger_without_mutation(self):
         self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
         before_position = dict(self.broker.positions["VUSA.L"])
