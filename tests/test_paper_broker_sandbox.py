@@ -907,5 +907,23 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertEqual(self.state["cash"], before_cash)
         self.assertEqual(self.state["trades"], {"corrupt": "ledger"})
 
+    def test_sell_rejects_diverged_or_corrupt_persisted_cash_without_mutation(self):
+        for bad_cash in (True, None, "broken", float("nan"), float("inf"), 49.0):
+            with self.subTest(persisted_cash=repr(bad_cash)):
+                self.state["positions"].clear()
+                self.state["trades"] = []
+                self.state["cash"] = 50.0
+                self.broker.cash = 50.0
+                self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
+                before_position = dict(self.state["positions"]["VUSA.L"])
+                before_runtime_cash = self.broker.cash
+                before_trades = list(self.state["trades"])
+                self.state["cash"] = bad_cash
+                self.assertFalse(self.broker.sell("VUSA.L", 11.0, "cash mismatch"))
+                self.assertEqual(self.state["positions"]["VUSA.L"], before_position)
+                self.assertEqual(self.broker.cash, before_runtime_cash)
+                self.assertEqual(self.state["cash"], bad_cash)
+                self.assertEqual(self.state["trades"], before_trades)
+
 if __name__=="__main__":
     unittest.main(verbosity=2)

@@ -547,6 +547,19 @@ class PaperBroker:
             return False
         if not __import__("math").isfinite(exit_price) or exit_price <= 0:
             return False
+        # The broker's in-memory cash and persisted state cash are one ledger.
+        # Refuse to sell if they have diverged or the persisted value is corrupt.
+        try:
+            state_cash_raw = self.state.get("cash")
+            if isinstance(state_cash_raw, bool):
+                return False
+            state_cash = float(state_cash_raw)
+            if (not __import__("math").isfinite(state_cash)
+                    or not __import__("math").isfinite(float(self.cash))
+                    or state_cash != float(self.cash)):
+                return False
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            return False
         position = self.positions.get(ticker)
         if not position:
             return False
