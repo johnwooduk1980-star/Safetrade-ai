@@ -188,8 +188,9 @@ if state.get("locked"):
 st.subheader("Market scanner")
 
 st.write(
-    "The scanner uses the latest available daily candle. "
-    "It only runs when you press the scan button."
+    "Signals use the prior completed daily candle; paper entries and exits use "
+    "the current completed session open, with OHLC stop checks. "
+    "The scanner only runs when you press the scan button."
 )
 
 if st.button(
