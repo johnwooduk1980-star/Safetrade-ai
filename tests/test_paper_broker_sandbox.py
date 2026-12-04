@@ -930,3 +930,29 @@ class PaperBrokerSandboxTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
+
+    def test_backtest_gap_through_stop_fills_at_session_open(self):
+        # Synthetic three-session path: enter at 100, then gap below the
+        # ratcheted stop. The conservative daily-bar rule must fill at open 95,
+        # not at the higher stop price.
+        rows = [
+            {"Open": 100.0, "High": 100.0, "Low": 100.0, "Close": 100.0,
+             "ema_fast": 11.0, "ema_slow": 10.0, "ema_trend": 9.0,
+             "ema_trend_rising": True, "adx": 30.0, "rsi": 55.0, "atr": 1.0},
+            {"Open": 100.0, "High": 100.5, "Low": 99.0, "Close": 100.0,
+             "ema_fast": 11.0, "ema_slow": 10.0, "ema_trend": 9.0,
+             "ema_trend_rising": True, "adx": 30.0, "rsi": 55.0, "atr": 1.0},
+            {"Open": 95.0, "High": 96.0, "Low": 94.0, "Close": 95.0,
+             "ema_fast": 11.0, "ema_slow": 10.0, "ema_trend": 9.0,
+             "ema_trend_rising": True, "adx": 30.0, "rsi": 55.0, "atr": 1.0},
+        ]
+        frame = bot.pd.DataFrame(rows, index=bot.pd.date_range("2025-01-01", periods=3))
+        curve, _, trades = bot._simulate_backtest(frame)
+        quantity = bot._risk_sized_quantity(10000.0, 10000.0, 100.0, 2.0,
+                                            bot.CONFIG["cost_per_side"])
+        expected_pnl = quantity * 95.0 * (1 - bot.CONFIG["cost_per_side"]) - (
+            quantity * 100.0 * (1 + bot.CONFIG["cost_per_side"])
+        )
+        self.assertEqual(len(trades), 1)
+        self.assertAlmostEqual(trades[0], expected_pnl, places=8)
+        self.assertAlmostEqual(curve.iloc[-1], 10000.0 + expected_pnl, places=8)
