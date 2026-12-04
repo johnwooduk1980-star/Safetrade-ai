@@ -51,6 +51,16 @@ class DashboardExecutionTests(unittest.TestCase):
         b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
         self.run_session(b,signal=dict(self.buy,signal="SELL"))
         self.assertEqual(b.sells[0][0],100.0)
+    def test_existing_stop_gap_through_open_fills_at_open(self):
+        b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
+        self.run_session(
+            b,
+            dict(self.ohlc,open=85.0,high=88.0,low=80.0,close=82.0),
+            dict(self.buy,signal="HOLD"),
+        )
+        self.assertEqual(b.sells,[(85.0,"gap_through_stop")])
+        self.assertNotIn("MSFT",b.positions)
+
     def test_trailing_reference_uses_high_after_stop_check(self):
         b=Broker({"MSFT":{"entry":100.0,"stop":90.0,"quantity":1.0,"cost":100.0}})
         self.run_session(b,signal=dict(self.buy,signal="HOLD"))
