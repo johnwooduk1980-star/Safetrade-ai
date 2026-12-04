@@ -774,7 +774,7 @@ class PaperBroker:
                 "date": str(date.today()), "ticker": ticker,
                 "entry": round(entry, 4),
                 "exit": round(exit_price, 4),
-                "quantity": round(quantity, 6),
+                "quantity": quantity,  # Preserve fractional execution precision in the audit ledger.
                 "pnl": round(pnl, 2), "reason": reason,
             }
             new_cash = self.cash + proceeds
