@@ -15,6 +15,17 @@ REVISION_SESSION_KEY = "_safetrade_paper_state_revision"
 _MISSING = object()
 
 
+class SessionRevisionAcknowledgementUnknown(OSError):
+    """Disk CAS committed, but this browser session could not record its revision."""
+
+    def __init__(self, revision: int):
+        self.revision = revision
+        super().__init__(
+            f"Paper state revision {revision} was committed, but the browser "
+            "session could not record the new revision; reload before retrying."
+        )
+
+
 def load_session_state(
     store: RevisionedJsonStore,
     session_state: MutableMapping[str, Any],
@@ -40,5 +51,8 @@ def save_session_state(
             "Paper state has not been loaded in this session; refusing an unversioned save."
         )
     next_revision = store.compare_and_swap(expected_revision, state)
-    session_state[REVISION_SESSION_KEY] = next_revision
+    try:
+        session_state[REVISION_SESSION_KEY] = next_revision
+    except Exception as exc:
+        raise SessionRevisionAcknowledgementUnknown(next_revision) from exc
     return next_revision
