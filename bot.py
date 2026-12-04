@@ -561,7 +561,7 @@ class PaperBroker:
         except (AttributeError, TypeError, ValueError, OverflowError):
             return False
         position = self.positions.get(ticker)
-        if not position:
+        if not isinstance(position, dict):
             return False
         # Prepare the complete ledger entry before mutating any account state.
         try:

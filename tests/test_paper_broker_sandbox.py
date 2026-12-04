@@ -896,6 +896,23 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                     self.assertEqual(self.state["cash"], before_cash)
                     self.assertEqual(self.state["trades"], [])
 
+    def test_sell_rejects_malformed_position_container_without_mutation(self):
+        for malformed in (["not", "a", "position"], "corrupt-position", 17):
+            with self.subTest(malformed=repr(malformed)):
+                self.state["positions"].clear()
+                self.state["trades"] = []
+                self.state["cash"] = 50.0
+                self.broker.cash = 50.0
+                self.state["positions"]["VUSA.L"] = malformed
+                before_positions = dict(self.state["positions"])
+                before_cash = self.broker.cash
+                before_trades = list(self.state["trades"])
+                self.assertFalse(self.broker.sell("VUSA.L", 11.0, "malformed position"))
+                self.assertEqual(self.state["positions"], before_positions)
+                self.assertEqual(self.broker.cash, before_cash)
+                self.assertEqual(self.state["cash"], before_cash)
+                self.assertEqual(self.state["trades"], before_trades)
+
     def test_sell_rejects_non_list_trade_ledger_without_mutation(self):
         self.assertTrue(self.broker.buy("VUSA.L", 10.0, 0.10))
         before_position = dict(self.state["positions"]["VUSA.L"])
