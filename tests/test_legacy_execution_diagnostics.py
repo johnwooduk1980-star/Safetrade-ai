@@ -86,7 +86,7 @@ class LegacyExecutionDiagnostics(unittest.TestCase):
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.},
             {"Open": 100., "High": 101., "Low": 99., "Close": 100.,
              "ema_fast": 80., "ema_slow": 100.},
-            {"Open": 105., "High": 106., "Low": 104., "Close": 100.},
+            {"Open": 105., "High": 106., "Low": 99., "Close": 100.},
         ])
         curve, dd, trades = bot._simulate_backtest(x)
         quantity = bot._risk_sized_quantity(10000.0, 10000.0, 100.0, 10.0, 0.001)
