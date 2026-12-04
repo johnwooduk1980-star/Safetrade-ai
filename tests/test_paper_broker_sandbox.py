@@ -872,10 +872,18 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                 self.assertEqual(len(self.state["trades"]), cycle + 1)
                 self.assertAlmostEqual(self.state["cash"], self.broker.cash, places=12)
                 self.assertAlmostEqual(self.broker.cash, starting_cash + realised_pnl, places=8)
+                # Trade-history P&L is intentionally rounded to cents for
+                # display; cash retains full execution precision. Bound the
+                # cumulative display-rounding difference, rather than treating
+                # rounded history as the authoritative cash ledger.
+                displayed_pnl = sum(float(t["pnl"]) for t in self.state["trades"])
+                self.assertLessEqual(
+                    abs(self.broker.cash - starting_cash - displayed_pnl),
+                    0.005 * len(self.state["trades"]) + 1e-8,
+                )
                 self.assertAlmostEqual(
                     self.broker.cash + sum(p["cost"] for p in self.state["positions"].values()),
-                    starting_cash + sum(float(t["pnl"]) for t in self.state["trades"]),
-                    places=8,
+                    starting_cash + realised_pnl, places=8,
                 )
 
     def test_daily_lock_resets_on_new_day_but_peak_drawdown_is_retained(self):
