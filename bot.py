@@ -837,3 +837,4 @@ def run_backtest(df):
         "test_stats": test_stats,
     }
 
+# Research-only regression trigger: validate latest paper-ledger test suite.
