@@ -64,5 +64,14 @@ class V48LedgerTests(unittest.TestCase):
                 )
 
 
+    def test_final_liquidation_is_counted_as_a_trade_event(self):
+        self.enter.loc[self.index[260]] = True
+        result = self.run_case(ticker="VUSA.L")
+        # One entry plus one final liquidation, despite no strategy exit.
+        self.assertEqual(result["rebalance_events"], 2)
+        self.assertTrue(result["final_units_zero"])
+        self.assertGreater(result["trading_cost_gbp"], 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
