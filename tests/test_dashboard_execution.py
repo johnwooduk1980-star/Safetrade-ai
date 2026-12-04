@@ -693,6 +693,78 @@ class DashboardExecutionTests(unittest.TestCase):
             self.assertIs(broker_b.positions, session_b_state["positions"])
 
 
+    def test_directory_fsync_unknown_outcome_rolls_back_memory_and_reloads_commit(self):
+        import os
+        from copy import deepcopy
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from research.dashboard_scan_commit import capture_dashboard_scan_state, commit_dashboard_scan
+        from research.revisioned_json_store import CommitOutcomeUnknown, RevisionedJsonStore
+        from research.streamlit_state_adapter import REVISION_SESSION_KEY, load_session_state, save_session_state
+
+        if os.name == "nt":
+            self.skipTest("POSIX directory fsync contract")
+
+        initial = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
+            "watchlist": ["MSFT"], "day_start_equity": 50.0,
+            "day": "2026-12-03", "peak_equity": 50.0, "locked": False,
+            "processed_candles": {}, "last_scan": [], "last_scan_date": None,
+        }
+        seed = PaperBroker(initial)
+        self.assertTrue(seed.buy("MSFT", 10.0, 0.10))
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "paper-state.json")
+            initial_revision = store.compare_and_swap(None, initial)
+            session = {}
+            state = load_session_state(store, session, {})
+            broker = PaperBroker(state)
+            before_state = deepcopy(state)
+            before_cash = broker.cash
+            snapshot = capture_dashboard_scan_state(state, broker)
+            process_dashboard_session(
+                broker, state, "MSFT", "2026-12-03", self.ohlc,
+                dict(self.buy, signal="SELL", reason="directory fsync uncertainty"),
+            )
+            real_fsync = os.fsync
+            calls = []
+
+            def fail_parent_directory_sync(fd):
+                calls.append(fd)
+                if len(calls) == 1:
+                    return real_fsync(fd)
+                raise OSError("synthetic parent directory fsync failure")
+
+            with patch("research.revisioned_json_store.os.fsync", side_effect=fail_parent_directory_sync):
+                with self.assertRaises(CommitOutcomeUnknown):
+                    commit_dashboard_scan(
+                        state, broker, [{"Ticker": "MSFT", "Action": "Paper sell"}],
+                        ["MSFT"], "directory-sync scan",
+                        lambda committed: save_session_state(store, session, committed),
+                        before_snapshot=snapshot,
+                    )
+
+            # Dashboard rolls memory back even though atomic replacement already happened.
+            self.assertEqual(state, before_state)
+            self.assertAlmostEqual(broker.cash, before_cash)
+            self.assertIn("MSFT", broker.positions)
+            self.assertEqual(session[REVISION_SESSION_KEY], initial_revision)
+
+            # A fresh run reconciles from disk; the trade is present exactly once.
+            recovered_session = {}
+            recovered = load_session_state(store, recovered_session, {})
+            recovered_broker = PaperBroker(recovered)
+            self.assertEqual(recovered_session[REVISION_SESSION_KEY], initial_revision + 1)
+            self.assertEqual(len(recovered["trades"]), 1)
+            self.assertNotIn("MSFT", recovered_broker.positions)
+            duplicate = process_dashboard_session(
+                recovered_broker, recovered, "MSFT", "2026-12-03", self.ohlc, None
+            )
+            self.assertEqual(duplicate["action"], "skip_duplicate")
+            self.assertEqual(len(recovered["trades"]), 1)
+
     def test_uncertain_commit_ack_failure_recovers_durable_scan_without_duplicate_trade(self):
         from copy import deepcopy
         import tempfile
