@@ -1142,6 +1142,22 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         self.assertAlmostEqual(self.state["cash"], expected_cash, places=8)
 
 
+    def test_invalid_sizing_config_on_day_rollover_does_not_mutate_risk_state(self):
+        from copy import deepcopy
+
+        self.state["day"] = "1900-01-01"
+        self.state["day_start_equity"] = 48.0
+        self.state["peak_equity"] = 55.0
+        self.state["locked"] = True
+        before = deepcopy(self.state)
+        bot.CONFIG["risk_per_trade"] = float("nan")
+
+        self.assertFalse(self.broker.buy("VUSA.L", 10.0, 0.10))
+        self.assertEqual(self.state, before)
+        self.assertEqual(self.broker.cash, 50.0)
+        self.assertIs(self.broker.positions, self.state["positions"])
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
 
