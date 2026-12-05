@@ -3,10 +3,13 @@ import sys
 import unittest
 from pathlib import Path
 
-import pandas as pd\nfrom unittest.mock import patch\n\nimport bot
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+from unittest.mock import patch
+import bot
 
 from research.market_data_reliability import (
     EXCHANGE_CALENDAR_BY_TICKER,
@@ -115,8 +118,6 @@ class MarketDataReliabilityTests(unittest.TestCase):
         self.assertTrue(ny.is_session(early_close))
         self.assertLess(ny.session_close(early_close), ny.session_close(pd.Timestamp('2026-11-25')))
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
     def test_fx_weekend_gap_is_not_counted_as_trading_session(self):
@@ -142,3 +143,29 @@ if __name__ == "__main__":
             london.session_open(pd.Timestamp("2026-07-06")),
             ny.session_open(pd.Timestamp("2026-07-06")),
         )
+
+    def test_fx_weekend_gap_is_not_counted_as_trading_session(self):
+        from research.market_data_reliability import fx_trading_sessions_elapsed
+        self.assertEqual(fx_trading_sessions_elapsed(
+            "2026-12-04T17:00:00Z", "2026-12-06T12:00:00Z"), 0)
+
+    def test_fx_rate_never_uses_future_close_and_allows_weekend_age(self):
+        from research.market_data_reliability import select_fx_for_asset
+        fx = pd.DataFrame({"Close": [0.80, 0.82]},
+            index=pd.to_datetime(["2026-12-04T17:00:00Z", "2026-12-07T17:00:00Z"]))
+        stamp, rate = select_fx_for_asset("2026-12-06T12:00:00Z", fx)
+        self.assertEqual(stamp, pd.Timestamp("2026-12-04T17:00:00Z"))
+        self.assertEqual(rate, 0.80)
+
+    def test_london_and_new_york_calendar_holidays_and_different_opens(self):
+        import exchange_calendars as xcals
+        london, ny = xcals.get_calendar("XLON"), xcals.get_calendar("XNYS")
+        christmas = pd.Timestamp("2026-12-25")
+        self.assertFalse(london.is_session(christmas))
+        self.assertFalse(ny.is_session(christmas))
+        self.assertNotEqual(london.session_open(pd.Timestamp("2026-07-06")),
+                            ny.session_open(pd.Timestamp("2026-07-06")))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
