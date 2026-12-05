@@ -83,5 +83,25 @@ class DailyBarExecutionTests(unittest.TestCase):
         )
 
 
+    def test_open_below_stop_and_low_geometry_are_validated(self):
+        result = self.resolve(session_open=89.5, session_low=88.0)
+        self.assertEqual(result, {"reason": "gap_through_stop", "fill_price": 89.5})
+        with self.assertRaises(ValueError):
+            self.resolve(session_open=100.0, session_low=101.0)
+
+    def test_nonfinite_and_boolean_stop_inputs_fail_closed(self):
+        for value in (float("inf"), float("-inf"), float("nan"), True, 0.0, -1.0):
+            with self.subTest(stop_price=value):
+                with self.assertRaises(ValueError):
+                    self.resolve(stop_price=value)
+
+    def test_nonfinite_and_boolean_session_prices_fail_closed(self):
+        for field in ("session_open", "session_low"):
+            for value in (float("inf"), float("nan"), True, 0.0, -1.0):
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ValueError):
+                        self.resolve(**{field: value})
+
+
 if __name__ == "__main__":
     unittest.main()
