@@ -7,6 +7,7 @@ to prevent duplicate submissions after a crash or timeout.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import math
 from typing import Any
 
 from research.revisioned_json_store import RevisionedJsonStore
@@ -55,8 +56,14 @@ class OrderIntentJournal:
             raise ValueError("side must be BUY or SELL.")
         if intent["order_type"] not in {"MARKET", "LIMIT", "STOP", "STOP_LIMIT"}:
             raise ValueError("Unsupported order type.")
-        if isinstance(intent["quantity"], bool) or float(intent["quantity"]) <= 0:
-            raise ValueError("quantity must be positive.")
+        if isinstance(intent["quantity"], bool):
+            raise ValueError("quantity must be a finite positive number.")
+        try:
+            quantity = float(intent["quantity"])
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("quantity must be a finite positive number.") from None
+        if not math.isfinite(quantity) or quantity <= 0:
+            raise ValueError("quantity must be a finite positive number.")
         _utc(intent["created_at"])
         state, revision = self.store.read()
         intents = state.setdefault("intents", {})
@@ -66,7 +73,7 @@ class OrderIntentJournal:
             raise ValueError("Duplicate intent_id; refusing to overwrite an existing intent.")
         record = {
             **intent,
-            "quantity": float(intent["quantity"]),
+            "quantity": quantity,
             "status": "PREPARED",
             "broker_order_id": None,
             "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -154,8 +161,9 @@ def recover_uncertain_intent(
         raise ValueError("Broker order snapshots must be lists.")
     if not isinstance(history_complete, bool):
         raise ValueError("history_complete must be boolean.")
-    if isinstance(window_seconds, bool) or window_seconds <= 0:
-        raise ValueError("window_seconds must be positive.")
+    if (isinstance(window_seconds, bool) or not isinstance(window_seconds, int)
+            or window_seconds <= 0):
+        raise ValueError("window_seconds must be a positive integer.")
     intent_time = _utc(intent["created_at"])
     expected_quantity = float(intent["quantity"])
     candidates: dict[int, dict[str, Any]] = {}
