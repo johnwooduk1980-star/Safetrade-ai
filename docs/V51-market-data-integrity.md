@@ -95,3 +95,10 @@ This branch is research/validation work. It does not connect to Trading 212, pla
 The transaction store now exposes a checksummed JSON snapshot operation. It first recovers any pending journal under the account lock, validates the financial ledger, and writes a versioned snapshot through the same fsync/atomic-replace primitive. Restore validates the format, ledger and SHA-256 state digest before committing through the write-ahead journal. It requires the caller to provide the expected current target revision, preventing a stale restore from overwriting a newer account.
 
 Hosted regression coverage checks an exact snapshot round trip, tampered-backup rejection without target mutation, and stale-target rejection. These are local snapshot mechanics and application-level restore tests only. They do not constitute an off-host backup, cloud retention policy, credential isolation, independent storage, or a disaster-recovery drill. A real off-host backup destination and restore into a separately provisioned environment remain release blockers.
+
+
+### Extended backup fault-injection coverage
+
+The backup writer now exposes test-only fault-injection boundaries after the temporary snapshot has been fsynced and after the atomic replacement plus directory fsync. Regression tests terminate a child process at both boundaries: before replacement the previous backup remains byte-for-byte intact; after replacement the new backup must parse and pass its checksum. Additional tests reject malformed JSON, unsupported backup versions and invalid financial ledgers; repeat restore 25 times with a fresh expected revision each time; and race a backup process against a transaction process, verifying the backup represents one complete lock-serialized before/after revision.
+
+These tests simulate process termination and concurrent application processes. They do not prove power-loss behavior, storage-controller cache guarantees, off-host replication or recovery from physical media loss.
