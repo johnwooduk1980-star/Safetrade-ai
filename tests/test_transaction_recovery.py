@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import bot
@@ -147,7 +148,7 @@ class PaperBrokerTransactionTests(unittest.TestCase):
 
     def test_buy_and_sell_keep_cash_positions_and_trade_ledger_consistent(self):
         broker = bot.PaperBroker(copy.deepcopy(self.state))
-        with unittest.mock.patch.object(bot.PaperBroker, "equity", return_value=50.0):
+        with patch.object(bot.PaperBroker, "equity", return_value=50.0):
             self.assertTrue(broker.buy("AAPL", 100.0, 0.05))
         saved_buy = load_transactional_state(self.path)
         self.assertIn("AAPL", saved_buy["positions"])
