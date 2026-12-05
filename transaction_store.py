@@ -140,6 +140,7 @@ def _paths(path: str | Path) -> tuple[Path, Path, Path]:
 
 def _recover_locked(path: Path, journal_path: Path) -> str:
     if not journal_path.exists():
+        validate_account_ledger(_read_json(path, default={}))
         return "clean"
     journal = _read_json(journal_path)
     required = {"tx_id", "operation", "before_hash", "after_hash", "after_state"}
@@ -180,7 +181,9 @@ def load_transactional_state(path: str | Path, default: Any = None) -> Any:
     try:
         with FileLock(str(lock_path), timeout=10):
             _recover_locked(target, journal)
-            return _read_json(target, default=default)
+            state = _read_json(target, default=default)
+            validate_account_ledger(state)
+            return state
     except Timeout as exc:
         raise StateIntegrityError("Timed out waiting for the paper-account state lock.") from exc
 
