@@ -19,6 +19,7 @@ on:
       - "tests/test_dashboard_multiday_recovery.py"
       - "tests/test_dashboard_30day_recovery.py"
       - "tests/test_dashboard_90day_stress.py"
+      - "tests/test_dashboard_180day_fault_injection.py"
       - ".github/workflows/revisioned-state-store-tests.yml"
 permissions:
   contents: read
@@ -52,4 +53,5 @@ jobs:
           python tests/test_dashboard_multiday_recovery.py -v
           python tests/test_dashboard_30day_recovery.py -v
           python tests/test_dashboard_90day_stress.py -v
+          python tests/test_dashboard_180day_fault_injection.py -v
           python -m py_compile app.py
