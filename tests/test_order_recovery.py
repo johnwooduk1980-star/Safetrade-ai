@@ -36,6 +36,24 @@ class OrderRecoveryTests(unittest.TestCase):
         self.assertEqual(recovered[0]["status"], "UNCERTAIN")
         self.assertEqual(restarted.recover_after_restart()[0]["status"], "UNCERTAIN")
 
+    def test_corrupted_json_journal_fails_closed(self):
+        Path(self.path).write_text("{truncated", encoding="utf-8")
+        restarted = OrderIntentJournal(self.path)
+        with self.assertRaises(ValueError):
+            restarted.recover_after_restart()
+
+    def test_malformed_intents_container_fails_closed(self):
+        Path(self.path).write_text('{"intents": []}', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            OrderIntentJournal(self.path).recover_after_restart()
+
+    def test_invalid_intent_status_fails_closed(self):
+        Path(self.path).write_text(
+            '{"intents":{"bad":{"status":"UNKNOWN"}}}', encoding="utf-8"
+        )
+        with self.assertRaises(ValueError):
+            OrderIntentJournal(self.path).recover_after_restart()
+
     def test_duplicate_intent_id_cannot_overwrite_record(self):
         self.journal.prepare(self.intent)
         with self.assertRaises(ValueError):
