@@ -88,3 +88,10 @@ GitHub Actions runs compile and the complete discovered unit-test suite on this 
 ## Safety boundary
 
 This branch is research/validation work. It does not connect to Trading 212, place real orders, alter the existing paper account file, or deploy itself. Do not merge until the independent feed adapter, real-market-calendar coverage, dated FX integration, and dashboard-to-shared-engine tests have passed.
+
+
+## Paper-account backup and restore verification
+
+The transaction store now exposes a checksummed JSON snapshot operation. It first recovers any pending journal under the account lock, validates the financial ledger, and writes a versioned snapshot through the same fsync/atomic-replace primitive. Restore validates the format, ledger and SHA-256 state digest before committing through the write-ahead journal. It requires the caller to provide the expected current target revision, preventing a stale restore from overwriting a newer account.
+
+Hosted regression coverage checks an exact snapshot round trip, tampered-backup rejection without target mutation, and stale-target rejection. These are local snapshot mechanics and application-level restore tests only. They do not constitute an off-host backup, cloud retention policy, credential isolation, independent storage, or a disaster-recovery drill. A real off-host backup destination and restore into a separately provisioned environment remain release blockers.
