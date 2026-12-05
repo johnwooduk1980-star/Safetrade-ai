@@ -103,7 +103,7 @@ def _fsync_directory(directory: Path) -> None:
         os.close(fd)
 
 
-def atomic_write_json(path: str | Path, value: Any) -> None:
+def atomic_write_json(path: str | Path, value: Any, *, fault_hook=None) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(_json_safe(value), indent=2, sort_keys=True, allow_nan=False) + "\n"
@@ -113,8 +113,12 @@ def atomic_write_json(path: str | Path, value: Any) -> None:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
+        if fault_hook:
+            fault_hook("backup_temp_durable")
         os.replace(temporary, target)
         _fsync_directory(target.parent)
+        if fault_hook:
+            fault_hook("backup_replaced_durable")
     except Exception:
         try:
             os.unlink(temporary)
@@ -257,7 +261,7 @@ def commit_state(
 _BACKUP_FORMAT_VERSION = 1
 
 
-def create_state_backup(source_path: str | Path, backup_path: str | Path) -> str:
+def create_state_backup(source_path: str | Path, backup_path: str | Path, *, fault_hook=None) -> str:
     """Create a checksummed, atomically replaced snapshot of a recovered paper account."""
     source, journal, lock_path = _paths(source_path)
     destination = Path(backup_path)
@@ -275,7 +279,7 @@ def create_state_backup(source_path: str | Path, backup_path: str | Path) -> str
                 "state_hash": digest,
                 "state": snapshot,
             }
-            atomic_write_json(destination, envelope)
+            atomic_write_json(destination, envelope, fault_hook=fault_hook)
             return digest
     except Timeout as exc:
         raise StateIntegrityError("Timed out waiting to create a consistent account backup.") from exc
