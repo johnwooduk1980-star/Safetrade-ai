@@ -28,10 +28,18 @@ that losses will be limited to the risk budget.
 
 ## Trading 212 DEMO integration
 
-The V63 branch contains `integrations/trading212_demo.py`, a read-only client
-pinned to `https://demo.trading212.com/api/v0`. It can retrieve the account
-summary, open positions, pending orders and instrument metadata. It has no
-order placement, cancellation or live-environment methods.
+The V63 branch contains a read-only client pinned to
+`https://demo.trading212.com/api/v0`, explicit ISIN-based watchlist mapping,
+strict account/position normalization, and read-only reconciliation. The
+client can also retrieve historical order pages for recovery checks. It has
+no order placement, cancellation or live-environment methods.
+
+The four Yahoo symbols are identified by ISIN/type/currency, then mapped to
+the exact broker ticker returned by the authenticated instrument list:
+VUSA.L (IE00B3XXRP09), VUAG.L (IE00BFMXXD54), MSFT (US5949181045), and
+AAPL (US0378331005). Missing or ambiguous matches stop the integration;
+broker ticker suffixes are never guessed. The live DEMO account's actual
+broker ticker values remain unverified until its instrument list is retrieved.
 
 Credentials are read only from deployment secrets:
 - `TRADING212_DEMO_API_KEY`
@@ -40,13 +48,14 @@ Credentials are read only from deployment secrets:
 Never paste API credentials into chat, source code, logs or Git. Do not use
 LIVE credentials in this adapter.
 
-Run its offline unit tests with:
+Run the offline V63 integration and recovery suite with:
 
 ```bash
-python -m unittest tests.test_trading212_demo -v
+python -m unittest tests.test_trading212_demo tests.test_reconciliation tests.test_instrument_mapping tests.test_broker_snapshot tests.test_order_recovery -v
 ```
 
-The tests use a fake HTTP transport and do not contact Trading 212.
+The tests use fake HTTP payloads and temporary local files; they do not contact
+Trading 212 and do not require credentials.
 
 ## API constraints
 
