@@ -222,5 +222,74 @@ class DashboardUncertainCommitTests(unittest.TestCase):
 
 
 
+    def test_concurrent_dashboard_scans_allow_only_one_same_revision_commit(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        import pandas as pd
+        from bot import PaperBroker
+        from research.dashboard_execution import process_dashboard_session
+        from research.revisioned_json_store import ConcurrentStateUpdate
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RevisionedJsonStore(Path(directory) / "isolated-paper-state.json")
+            defaults = {
+                "starting_cash": 50.0, "cash": 50.0, "positions": {},
+                "trades": [], "processed_candles": {}, "last_scan": [],
+                "last_scan_date": "Not scanned yet", "watchlist": ["MSFT"],
+                "day_start_equity": 50.0, "day": "2026-12-03",
+                "peak_equity": 50.0, "locked": False,
+            }
+            seed_session = {}
+            seed_state = load_session_state(store, seed_session, defaults)
+            save_session_state(store, seed_session, seed_state)
+
+            ready = Barrier(2)
+            signal = {"signal": "BUY", "stop_pct": 0.10, "atr_pct": 0.02}
+            ohlc = {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2}
+
+            def scan_once():
+                session = {}
+                state = load_session_state(store, session, defaults)
+                broker = PaperBroker(state)
+                before = capture_dashboard_scan_state(state, broker)
+                ready.wait(timeout=10)
+                process_dashboard_session(
+                    broker, state, "MSFT", "2026-12-04", ohlc, signal
+                )
+                try:
+                    commit_dashboard_scan(
+                        state, broker,
+                        [{"Ticker": "MSFT", "Action": "Paper buy opened"}],
+                        ["MSFT"], "04 Dec 2026, 16:30",
+                        lambda snapshot: save_session_state(store, session, snapshot),
+                        before_snapshot=before,
+                    )
+                    return "committed", state, broker
+                except ConcurrentStateUpdate:
+                    # The stale session must restore its own speculative buy.
+                    self.assertEqual(state, before["state"])
+                    self.assertEqual(broker.cash, before["cash"])
+                    self.assertEqual(broker.positions, before["positions"])
+                    self.assertIs(broker.positions, state["positions"])
+                    return "conflict", state, broker
+
+            with patch("bot.load_prices", return_value=pd.DataFrame({"Close": [10.0]})), patch(
+                "bot.price_in_gbp", return_value=10.0
+            ):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    outcomes = list(pool.map(lambda _: scan_once(), range(2)))
+
+            self.assertEqual(sorted(item[0] for item in outcomes), ["committed", "conflict"])
+            recovered_session = {}
+            recovered = load_session_state(store, recovered_session, defaults)
+            recovered_broker = PaperBroker(recovered)
+            self.assertEqual(recovered_session[REVISION_SESSION_KEY], 2)
+            self.assertEqual(list(recovered["positions"]), ["MSFT"])
+            self.assertTrue(recovered["processed_candles"]["MSFT|2026-12-04"])
+            self.assertAlmostEqual(recovered_broker.cash, recovered["cash"], places=12)
+            self.assertEqual(len(recovered["trades"]), 0)
+
+
+
 if __name__ == "__main__":
     unittest.main()
