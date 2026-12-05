@@ -70,7 +70,7 @@ V50 run 47496560224 completed successfully on commit a546df0cb9471a80f51eb8f8fc9
 
 ### External cost and API constraints reviewed
 
-- Trading 212 Invest/Stocks ISA fee schedule currently states 0.15% FX fee, no platform commission/custody fee, 0.5% UK stamp duty on qualifying LSE share purchases, and specified regulatory fees. These are account/instrument dependent and do not replace an instrument-level cost review: https://helpcentre.trading212.com/hc/en-us/articles/11471996799517-What-are-the-fees-in-the-Invest-ISAs-and-SIPP
+- Trading 212 Invest/Stocks ISA fee schedule currently states 0.15% FX fee, no platform commission/custody fee, 0.5% UK stamp duty on qualifying LSE share purchases (ETFs are exempt), and specified regulatory fees. The bot's generic 0.10% per-side assumption does not accurately represent these instrument/account-specific costs. For US shares converted from GBP, FX cost can apply on conversion; US sale regulatory fees may also apply. Fund ongoing charges and market bid/ask spread are not modelled. These are account/instrument dependent and do not replace an instrument-level cost review: https://helpcentre.trading212.com/hc/en-us/articles/11471996799517-What-are-the-fees-in-the-Invest-ISAs-and-SIPP
 - Trading 212's API is documented as beta, restricted to Invest and Stocks ISA, and order execution is limited to the primary account currency: https://docs.trading212.com/api/section/general-information/quickstart
 - Trading 212's order-cost screen is an estimate and actual execution costs may differ: https://helpcentre.trading212.com/hc/en-us/articles/37664081239709-How-can-I-see-the-cost-of-a-trade-before-I-place-it
 - SAFETRADE does not currently connect to that API; no API keys or live endpoints are added by V51.
