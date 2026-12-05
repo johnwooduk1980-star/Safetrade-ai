@@ -154,3 +154,30 @@ This is an accidental-corruption and package-substitution check within the downl
 
 
 The restore workflow performs a standard-library-only preflight verification of the backup, recovery scripts and every dependency wheel before installing any bundled package. The restore program repeats the manifest checks after installation and before modifying the target. This prevents an unverified wheel from being executed merely to enable the later integrity check. The preflight still trusts the manifest delivered in the same artifact; detached signing and an independently anchored verification key remain necessary to establish authenticity across a hostile artifact-service boundary.
+
+
+## Detached backup authenticity and external trust anchor
+
+V51 now includes `scripts/backup_signature.py`, a verifier for detached Ed25519 signatures over the exact raw bytes of `manifest.json`. It uses the system OpenSSL executable and accepts the verification public-key path as a separate argument:
+
+```bash
+python scripts/backup_signature.py /path/to/recovery-artifact /secure/offline/backup-verify-public.pem
+```
+
+The signing authority must sign the manifest after the artifact has been assembled and before it is transferred to backup storage. For example, in a separately controlled signing environment, create an Ed25519 signature with `openssl pkeyutl -sign -inkey /secure/signing-private.pem -rawin -in manifest.json -out manifest.sig`. The private key must never be included in the repository, workflow logs, recovery artifact, or the same storage account as the backup. Restore operators must obtain the public key through an independently authenticated channel and verify the detached signature before trusting the manifest or installing any bundled code/dependency. A public key stored only beside the artifact is not a trust anchor.
+
+Automated tests generate disposable keys solely to test valid-signature acceptance, manifest-tamper rejection, missing-signature rejection and missing-external-key rejection. Those ephemeral test keys do not authenticate production backups. The current hosted backup workflow does not yet receive a production signature or independently administered public key, so its existing SHA-256 checks remain corruption/transfer checks, not cryptographic provenance. Production detached-signature enforcement remains NO-GO until the signing key is provisioned and controlled outside the GitHub/recovery-storage trust boundary, and the verification key is supplied independently to the restore environment.
+
+## Independent storage and GitHub-outage recovery boundary
+
+The current cross-runner drill proves that a fresh GitHub-hosted runner can restore without checking out the repository, provided GitHub Actions can still serve the workflow and artifact. It does not prove recovery when GitHub Actions, GitHub artifact storage, the account, or its credentials are unavailable. No independent object-storage provider or credentials are configured in this project. Do not treat GitHub Actions artifacts as the independent backup copy.
+
+The next production design requires a separately administered storage account/provider, separate credentials and access policy, encryption, object versioning/retention lock, lifecycle/retention policy, audit logs, and a restore operator able to retrieve the signed recovery kit without GitHub. The signing authority and verification-key distribution must not depend solely on that same storage account. A recovery drill must download from that external provider into a clean environment with network access to GitHub blocked, verify the detached signature before executing/installing any bundled content, restore the synthetic paper account, and reconcile its digest. Provider selection, account creation, credentials, retention settings and any paid service require explicit owner approval; none have been provisioned.
+
+## Branch protection and independent repository verification status
+
+The current integration can inspect repository rulesets (none were returned) but its attempt to read the main branch protection endpoint returned HTTP 403 `Resource not accessible by integration`. Earlier repository metadata recorded `protected: false` for main and V51. This integration cannot independently confirm current branch-protection settings or create/update them. An owner/admin must enable protection and provide an independently verifiable settings snapshot or grant a suitable read/write GitHub App permission. Required settings are listed in the repository security section above. Until verified, protection is unconfirmed and release remains NO-GO.
+
+## Live market-data and FX reconciliation status
+
+The read-only audit remains implemented in `scripts/live_data_audit.py`, but the latest hosted run reports `OHLC_API_KEY` is not configured and therefore did not query the secondary OHLC provider. No live reconciliation result may be inferred from mocked tests or a green CI job. The provider's paid tier/credential must be explicitly approved and configured before the 2-year OHLC and exact-session ECB FX audit can run. Missing exact-date FX remains a rejection, not a forward-filled value. No live orders are involved.
