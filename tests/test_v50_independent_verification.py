@@ -43,7 +43,7 @@ DEFAULTS = {
 
 # This code is executed by a new Python interpreter for every account restart.
 RESTART_WORKER = r'''
-import sys
+import sys, json
 from pathlib import Path
 import pandas as pd
 import bot
