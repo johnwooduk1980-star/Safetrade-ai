@@ -2,7 +2,7 @@ name: SAFETRADE end-to-end paper scan pipeline research tests
 on:
   workflow_dispatch:
   push:
-    branches: [v46-v24-independent-ledger-tests]
+    branches: [v46-v24-independent-ledger-tests, v63-trading212-demo-foundation]
     paths:
       - "bot.py"
       - "research/daily_bar_position.py"
