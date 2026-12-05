@@ -7,6 +7,9 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
+from integrations.demo_diagnostics import collect_demo_diagnostics
+from integrations.trading212_demo import Trading212DemoClient
+
 from research.revisioned_json_store import (
     ConcurrentStateUpdate,
     RevisionedJsonStore,
@@ -45,8 +48,9 @@ st.caption(
 )
 
 st.warning(
-    "PAPER MODE ONLY — This application cannot access Trading 212 "
-    "or place real orders. All balances, positions and trades are simulated."
+    "PAPER MODE ONLY — No live orders can be placed. The paper account "
+    "remains simulated. A separate Trading 212 DEMO diagnostics panel is "
+    "read-only and never changes paper balances, positions or trades."
 )
 
 # --------------------------------------------------
@@ -177,6 +181,65 @@ if state.get("locked"):
     st.error(
         "Risk lock is active. New paper entries are blocked "
         "until the lock resets or the state is reviewed."
+    )
+
+# --------------------------------------------------
+# TRADING 212 DEMO — READ-ONLY DIAGNOSTICS
+# --------------------------------------------------
+
+st.subheader("Trading 212 DEMO diagnostics")
+st.caption(
+    "Separate DEMO connection. Manual refresh only. This panel reads broker "
+    "metadata and account snapshots for validation; it cannot place orders "
+    "or change the simulated paper account."
+)
+
+try:
+    demo_api_key = st.secrets.get("TRADING212_DEMO_API_KEY", "")
+    demo_api_secret = st.secrets.get("TRADING212_DEMO_API_SECRET", "")
+except Exception:
+    demo_api_key = ""
+    demo_api_secret = ""
+
+if st.button("Run Trading 212 DEMO diagnostics", key="run_t212_demo_diagnostics"):
+    if not demo_api_key or not demo_api_secret:
+        st.warning(
+            "DEMO credentials are not configured. Add TRADING212_DEMO_API_KEY "
+            "and TRADING212_DEMO_API_SECRET in Streamlit App settings → Secrets, "
+            "then rerun this manual check."
+        )
+    else:
+        with st.spinner("Reading Trading 212 DEMO data (read-only)..."):
+            try:
+                demo_client = Trading212DemoClient(
+                    api_key=demo_api_key,
+                    api_secret=demo_api_secret,
+                )
+                # Pass the current paper snapshot by reference for comparison only.
+                # The diagnostics service never mutates or persists this state.
+                demo_report = collect_demo_diagnostics(
+                    demo_client, local_state=state
+                )
+                st.session_state["t212_demo_diagnostics_report"] = demo_report
+            except Exception:
+                # Do not display exception text: it may contain private response data.
+                st.session_state["t212_demo_diagnostics_report"] = {
+                    "environment": "DEMO",
+                    "read_only": True,
+                    "paper_broker_mutated": False,
+                    "status": "UNAVAILABLE_MANUAL_REVIEW",
+                    "error_type": "UnexpectedClientError",
+                    "checks": {},
+                }
+
+if "t212_demo_diagnostics_report" in st.session_state:
+    demo_report = st.session_state["t212_demo_diagnostics_report"]
+    st.write(f"DEMO diagnostics status: **{demo_report.get('status', 'Unknown')}**")
+    st.json(demo_report)
+    st.caption(
+        "Paper-vs-DEMO reconciliation is a read-only comparison between separate "
+        "ledgers. Differences do not alter either account and require manual review. "
+        "A successful schema check is not permission to trade."
     )
 
 # --------------------------------------------------
@@ -671,7 +734,7 @@ st.divider()
 
 st.caption(
     "SAFETRADE AI V7 is an experimental paper-trading tool. "
-    "It does not connect to Trading 212 or execute real orders. "
+    "The separate Trading 212 DEMO panel is read-only; no live orders are executed. "
     "Market data may be delayed or unavailable. "
     "Backtests do not guarantee future profitability."
 )
