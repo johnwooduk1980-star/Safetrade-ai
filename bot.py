@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
-from market_data_validation import DataRejected, build_signal, dated_fx_rate, validate_market_calendar, validate_ohlc
+from market_data_validation import DataRejected, build_signal, calculate_indicators, dated_fx_rate, validate_market_calendar, validate_ohlc
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
 DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
@@ -121,28 +121,24 @@ def price_in_gbp(ticker, quote_price, quote_date=None):
 
 
 def indicators(df):
-    x = df.copy()
-    close = x["Close"]
-    x["ema_fast"] = close.ewm(span=CONFIG["fast_ema"], adjust=False).mean()
-    x["ema_slow"] = close.ewm(span=CONFIG["slow_ema"], adjust=False).mean()
-    x["ema_trend"] = close.ewm(span=CONFIG["trend_ema"], adjust=False).mean()
+    """Shared EMA/RSI/ATR calculations; ADX retained for legacy diagnostics only."""
+    x = calculate_indicators(df)
+    x = x.rename(columns={
+        "ema_20": "ema_fast",
+        "ema_50": "ema_slow",
+        "ema_200": "ema_trend",
+        "rsi_14": "rsi",
+        "atr_14": "atr",
+    })
     slope_lookback = CONFIG["trend_slope_lookback"]
     x["ema_trend_rising"] = x["ema_trend"] > x["ema_trend"].shift(slope_lookback)
-    delta = close.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1 / CONFIG["rsi_period"], adjust=False).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1 / CONFIG["rsi_period"], adjust=False).mean()
-    rs = gain / loss.replace(0, float("nan"))
-    x["rsi"] = 100 - (100 / (1 + rs))
-    previous_close = close.shift(1)
+
+    # ADX remains a legacy reporting/backtest diagnostic; it is not an entry gate.
     true_range = pd.concat([
         (x["High"] - x["Low"]).abs(),
-        (x["High"] - previous_close).abs(),
-        (x["Low"] - previous_close).abs(),
+        (x["High"] - x["Close"].shift(1)).abs(),
+        (x["Low"] - x["Close"].shift(1)).abs(),
     ], axis=1).max(axis=1)
-    x["atr"] = true_range.rolling(CONFIG["atr_period"]).mean()
-    x["atr_pct"] = x["atr"] / close
-
-    # ADX trend-strength filter for balanced-growth entries
     up_move = x["High"].diff()
     down_move = -x["Low"].diff()
     plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
@@ -321,7 +317,7 @@ def _simulate_backtest(x):
                 candidate = high_water - CONFIG["trailing_atr_multiple"] * float(previous["atr"])
                 stop = max(float(stop), candidate)
                 exit_condition = (float(previous["ema_fast"]) < float(previous["ema_slow"])
-                                  or float(previous["Close"]) < float(previous["ema_fast"])
+                                  or float(previous["Close"]) < float(previous["ema_slow"])
                                   or float(previous["rsi"]) < CONFIG["rsi_exit"])
                 if exit_condition:
                     proceeds = quantity * op * (1 - fee)
