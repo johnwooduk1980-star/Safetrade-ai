@@ -2,7 +2,9 @@
 
 ## Current status
 
-This repository is a local, manually triggered Streamlit research dashboard. Yahoo Finance's exchange coverage table lists LSE .L quotes as 20-minute delayed; availability varies by market and instrument. The current daily-OHLC yfinance integration has no live bid/ask feed or quote-level freshness guarantee. Yahoo states that Finance data is informational, not intended for trading/investing, and must not be redistributed. See https://help.yahoo.com/kb/finance/article-exchanges-data-delays-sln2310.html. No hosting provider, production deployment, persistent volume, DNS, TLS configuration, secret store, uptime monitor, alert destination or backup target has been connected or independently verified. This document is a deployment gate, not evidence that hosting is complete.
+An existing Streamlit Community Cloud app was previously deployed at https://safetrade-ai-nz7squiegg5cn35gumjg9u.streamlit.app using this repository's main branch and app.py entrypoint. The repository main branch is currently unprotected. The app URL could not be inspected through the available browser access, and no Streamlit Cloud settings, logs, secrets, sharing controls or account console are connected for this audit. Therefore the deployment's visibility, current deployed commit, configured Python version, secret store, and logs remain unverified.
+
+This repository is a local, manually triggered Streamlit research dashboard. Yahoo Finance's exchange coverage table lists LSE .L quotes as 20-minute delayed; availability varies by market and instrument. The current daily-OHLC yfinance integration has no live bid/ask feed or quote-level freshness guarantee. Yahoo states that Finance data is informational, not intended for trading/investing, and must not be redistributed. See https://help.yahoo.com/kb/finance/article-exchanges-data-delays-sln2310.html. The existing Streamlit Community Cloud deployment is known, but its app settings, persistent storage, DNS/TLS, secrets, uptime monitor, alert destination and backup target have not been independently verified. This document is a deployment gate, not evidence that hosting is complete.
 
 Do not deploy the protected paper account or copy its state into CI. All drills must use a disposable fixture account in a temporary directory.
 
@@ -10,7 +12,7 @@ Do not deploy the protected paper account or copy its state into CI. All drills 
 
 - Use a dedicated, non-root service identity and a private application endpoint protected by strong authentication and TLS.
 - Restrict inbound network access; do not expose an unauthenticated Streamlit port to the public internet.
-- Mount a persistent encrypted volume for paper state. Confirm the host filesystem supports the application's locking and atomic-replacement assumptions. Do not put the state file on an unverified network filesystem.
+- For the existing Streamlit Community Cloud deployment, do not assume local files persist: Streamlit explicitly says Community Cloud does not guarantee persistence of local file storage and may delete it. The app currently stores account state in a local paper_state.json file. Do not rely on this file as the durable £50 account record. Before any hosted use of account state, migrate to a durable external database/storage service with transactional compare-and-swap semantics, encryption, access controls and a tested backup process. A persistent volume on another host is acceptable only after its locking, atomic replacement and fsync behaviour are verified.
 - Create the state directory with owner-only permissions (directory 0700, state and backup files 0600 on POSIX). Confirm ownership and permissions after every deploy and restart.
 - Store secrets only in the host's secret manager. No Trading 212 credentials are required or permitted for this paper-only phase. Keep .env, paper_state.json, lock files, backups and logs out of source control and public artifacts.
 - Pin the deployed source to an immutable commit. Deploy only from the reviewed paper-only branch after CI and a human release review. Do not deploy from a moving branch name.
@@ -30,6 +32,8 @@ The V51 CI backup test is a local temporary-file round trip only. It does not pr
 ## Monitoring and alerting
 
 The application is button-triggered, not an always-on scanner. Do not describe it as continuous trading or assume that a healthy web process means data is fresh.
+
+For Streamlit Community Cloud specifically, use the app's Manage app / Cloud logs and settings pages. Community Cloud hibernates apps after 12 hours without traffic, so availability checks must distinguish hibernation from a failure. Its local filesystem is not a durable monitoring or account-storage layer.
 
 Monitor at minimum:
 - process/HTTP health and restart count;
@@ -52,4 +56,18 @@ Alert on missing/stale market data, FX older than the configured tolerance, any 
 
 ## Release gate
 
-Hosting is not approved until a named provider and deployment target are selected, the controls above are implemented on that host, a real host backup/restore drill is witnessed, monitoring alerts are demonstrated, and branch rules/dependency alerts are independently verified. Keep SAFETRADE paper-only.
+Hosted account-state use is not approved until the existing Streamlit Community Cloud storage limitation is addressed, a durable external store is selected and tested, and the actual app settings/logs are inspected. Hosting is not approved until a named provider and deployment target are selected, the controls above are implemented on that host, a real host backup/restore drill is witnessed, monitoring alerts are demonstrated, and branch rules/dependency alerts are independently verified. Keep SAFETRADE paper-only.
+
+
+## Existing Streamlit Community Cloud operator checks
+
+Open the known app URL and, while signed into the owning Streamlit account, use Manage app to inspect Cloud logs and Settings. Confirm:
+- Sharing is private or otherwise deliberately restricted to the intended audience.
+- No Trading 212 keys or other broker secrets are present in Streamlit Secrets. This paper-only phase needs no broker credentials.
+- The app is configured to run app.py from the intended repository and branch. The previously recorded deployment used main; V51 is not deployed.
+- The Python version and installed dependency versions are recorded.
+- The actual app URL responds and its Cloud logs show a clean startup and no unexpected exceptions.
+- Any state storage is external and durable. Streamlit Community Cloud does not guarantee persistence of local files, so the current local JSON account file must not be treated as durable.
+- A separate external backup and restore process is demonstrated before using the hosted instance as an account ledger.
+
+Streamlit's documentation: app settings and access controls https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app/app-settings ; app logs and hibernation https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app ; secrets https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management ; local file persistence warning https://docs.streamlit.io/develop/concepts/connections/connecting-to-data .
