@@ -43,8 +43,6 @@ def normalize_account_summary(raw: Any) -> dict[str, Any]:
     invested_value = _number(
         investments.get("currentValue"), "investments.currentValue", minimum=0
     )
-    if total_value + 0.01 < available + reserved + in_pies:
-        raise BrokerSnapshotError("Account total value is inconsistent with cash components.")
     return {
         "currency": currency.upper(),
         "available_to_trade": available,
@@ -122,14 +120,18 @@ def reconcile_trading212_snapshot(
     local_currency: str = "GBP",
 ) -> dict[str, Any]:
     """Validate raw API payloads, map symbols and run a read-only reconciliation."""
+    if not isinstance(local_state, dict):
+        raise BrokerSnapshotError("Local paper state must be an object.")
     account = normalize_account_summary(account_summary)
     if not account["cash_fully_reconcilable"]:
         raise BrokerSnapshotError(
             "Cash held inside Trading 212 Pies is outside the local paper ledger; "
             "cash reconciliation is blocked."
         )
-    if not isinstance(pending_orders, list):
-        raise BrokerSnapshotError("Pending orders response must be a list.")
+    if not isinstance(pending_orders, list) or any(
+        not isinstance(item, dict) for item in pending_orders
+    ):
+        raise BrokerSnapshotError("Pending orders response must be a list of objects.")
     broker_to_local = {}
     for local_symbol, instrument in local_to_broker.items():
         if not isinstance(instrument, dict) or not isinstance(instrument.get("ticker"), str):
