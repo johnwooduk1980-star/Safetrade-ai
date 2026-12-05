@@ -8,11 +8,11 @@ This integration is paper-state backup only. It does not connect to a broker, su
 - Region: `eu-north-1` (Europe/Stockholm; this is the region shown in the AWS console screenshots)
 - Target default retention: 30 days, Governance mode (not yet configured; console currently shows Default retention Disabled)
 - Versioning and Object Lock are both enabled in the console; verify via CLI before applying retention
-- Public access block: all four controls enabled
-- Default encryption: SSE-S3 (AES-256)
+- Public access block: **not yet verified**; the supplied screenshots do not show this setting
+- Default encryption: SSE-S3 (Amazon S3 managed keys); confirm the exact CLI response before relying on the setting
 - Signing: AWS KMS asymmetric RSA-3072 SIGN_VERIFY key; private key material remains in KMS
 
-CloudShell `get-caller-identity` confirmed account `930307946704` under `AccountFullAccessRole`. `list-buckets` returned `safetrade-ai-independant-backups`, and `list-objects-v2` against that exact name succeeded with an empty result (bucket currently contains no listed objects). The console showed region `eu-north-1`, Versioning Enabled, Object Lock Enabled, but Object Lock default retention Disabled. The earlier `NoSuchBucket` results came from using the different spelling `independent` rather than the actual `independant`.
+CloudShell `get-caller-identity` confirmed account `930307946704` under `AccountFullAccessRole`. `list-buckets` returned `safetrade-ai-independant-backups`, and `list-objects-v2` against that exact name succeeded with an empty result (bucket currently contains no listed objects). The console screenshots showed region `eu-north-1`, Versioning Enabled, Object Lock Enabled, Object Lock default retention Disabled, and default encryption set to SSE-S3. They did not show the Public Access Block controls. The earlier `NoSuchBucket` results came from using the different spelling `independent` rather than the actual `independant`.
 
 ## Read-only S3 endpoint diagnostic
 
@@ -57,14 +57,14 @@ export SAFETRADE_AWS_ACCOUNT_ID=<verified-12-digit-account-id>
 python scripts/aws_backup.py preflight
 ```
 
-Only after preflight identifies the correct account and bucket:
+Only after preflight identifies the correct account and bucket, and after reviewing the proposed changes:
 
 ```bash
 python scripts/aws_backup.py configure
 python scripts/aws_backup.py verify
 ```
 
-The configure command is idempotent for the selected baseline and applies:
+The configure command is intended to apply the selected baseline. It is a write operation and must only be run after explicit operator approval. It applies:
 - S3 Versioning = Enabled
 - Object Lock default retention = Governance, 30 days
 - Default encryption = SSE-S3 AES-256
@@ -282,5 +282,6 @@ The trust policy is deliberately restricted to this repository and this branch. 
 - Caller role: `arn:aws:sts::930307946704:assumed-role/AccountFullAccessRole/...`.
 - `aws s3api list-buckets --query 'Buckets[].Name' --output json` returned `safetrade-ai-independant-backups`.
 - `aws s3api list-objects-v2 --bucket safetrade-ai-independant-backups --max-items 1` succeeded and returned an empty result (`KeyCount` omitted by the displayed response; no object keys were listed).
-- Console screenshot showed bucket region `eu-north-1`, Versioning Enabled, Object Lock Enabled, and Default retention Disabled.
+- Console screenshots showed bucket region `eu-north-1`, Versioning Enabled, Object Lock Enabled, Default retention Disabled, and SSE-S3 default encryption.
+- Public Access Block settings are not visible in the supplied screenshots and remain unverified.
 - No bucket configuration or object upload has yet been performed. Next steps are read-only verification of location, encryption and public access block, followed by explicit approval before applying any configuration changes.
