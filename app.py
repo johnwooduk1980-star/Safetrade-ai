@@ -11,8 +11,7 @@ from bot import (
     CONFIG,
     DEFAULT_WATCHLIST,
     PaperBroker,
-    load_prices,
-    load_secondary_prices,
+    load_reconciled_prices,
     load_state,
     make_signal,
     price_in_gbp,
@@ -170,8 +169,7 @@ if st.button(
     for ticker in watchlist:
 
         try:
-            prices = load_prices(ticker)
-            secondary_prices = load_secondary_prices(ticker)
+            prices, secondary_prices = load_reconciled_prices(ticker)
             signal = make_signal(prices, ticker=ticker, secondary_ohlc=secondary_prices)
 
             if signal.get("signal") == "DATA REJECTED":
@@ -321,7 +319,7 @@ if broker.positions:
     for ticker, position in broker.positions.items():
 
         try:
-            position_history = load_prices(ticker)
+            position_history, _ = load_reconciled_prices(ticker)
             latest = float(position_history["Close"].iloc[-1])
             current_gbp = price_in_gbp(
                 ticker, latest, position_history.index[-1]
@@ -424,7 +422,7 @@ if st.button("Run V7 5-year profitability test"):
             "Downloading history and testing the strategy..."
         ):
 
-            history = load_prices(
+            history, _ = load_reconciled_prices(
                 backtest_ticker,
                 period="5y",
             )
