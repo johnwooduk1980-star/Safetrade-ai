@@ -1,6 +1,8 @@
-# SAFETRADE V50 — Independent Release-Readiness Audit
+# SAFETRADE V50/V51 — Independent Release-Readiness Audit
 
-Audit branch: v50-independent-release-readiness
+V50 audit branch: v50-independent-release-readiness
+V51 follow-on branch: v51-risk-deploy-hardening
+V51 baseline: V50 successful audit commit a546df0cb9471a80f51eb8f8fc96e0f45c33253f
 Baseline: V49 commit 347592a7d776bbd8b7a798de34986fcae4432de8
 Baseline verification: workflow 47495861198 completed successfully on 5 December 2026.
 
@@ -42,10 +44,10 @@ Positive controls observed: paper_state.json and .env are in .gitignore; the V49
 
 Release blockers and limitations:
 
-1. bot.CONFIG differs from the previously approved paper settings: current code is 0.5% risk per trade and 1% daily-loss lock; previously agreed values were 1% and 2%. Maximum position allocation (20%) and drawdown lock (5%) match. V50 does not change settings; confirm intended values before release.
+1. V51 restores the owner-confirmed paper configuration to 1% risk per trade and a 2% daily-loss lock. Maximum position allocation remains 20% and maximum drawdown lock remains 5%. The change is isolated to the V51 branch and must pass the new config assertion and full regression workflow. It does not change the protected paper account or enable live trading.
 2. .gitignore reduces accidental commits but does not enforce OS permissions, encryption at rest, secure backups, host isolation or deployed-state access control.
 3. GitHub branch-protection settings could not be independently inspected with available permissions. Do not assume V50 is protected.
-4. Workflow actions use version tags (e.g. checkout@v4) rather than immutable SHAs; dependencies use version ranges and there is no lockfile.
+4. V51's new assurance workflow pins checkout and setup-python to the exact action commit SHAs observed in the successful V50 run. Earlier V49/V50 workflows still contain version tags. Dependencies remain ranged rather than locked; V51 adds weekly Dependabot updates and a pip-audit gate, but a successful scan is still required.
 5. Windows does not receive the POSIX parent-directory fsync guarantee; atomic replacement is tested, but durability differs by OS.
 
 ## 5. Paper-only deployment and monitoring
@@ -54,6 +56,25 @@ The repository describes a local, button-triggered Streamlit scanner, not a cont
 
 Before hosted paper deployment require explicit host/persistent-volume confirmation; state-file permission and secret-store verification; health checks and scan freshness/stale-price/FX-age/failed-commit alerts; a backup/restore drill with revision and ledger reconciliation; a kill switch and recovery procedure; and proof that no live credentials or order endpoint are in the deployed artifact.
 
+## V50 status (baseline)
+
+V50 run 47496560224 completed successfully on commit a546df0cb9471a80f51eb8f8fc96e0f45c33253f. Its recorded 180-day recovery stage (3 tests), repeated uncertain-commit/concurrency test (1), and dashboard integration suite (65) passed; the earlier independent fee/accounting step also passed. V50's 1%/2% mismatch was a release blocker, now addressed only in V51.
+
+## V51 follow-on status
+
+- Paper configuration: changed on V51 branch to 1% risk per trade and 2% daily loss lock; pending V51 CI confirmation.
+- Deployment: runbook and temporary backup/restore test added. No host is connected, so production TLS, persistent volume, secret store, access control, monitoring route and real cloud restore remain unverified and cannot be completed from repository access alone.
+- Branch protection: repository rulesets endpoint returned an empty list; branch protection API returned 403 for this integration. Required branch protection is therefore NOT independently confirmed.
+- Dependencies: weekly Dependabot configuration and pip-audit CI gate added; results pending. Requirements remain broad version ranges with no committed lockfile.
+- Market data and execution: current implementation uses Yahoo Finance daily OHLC and daily FX closes; it has no bid/ask feed, order-book depth, quote-level timestamp/latency measurement, live broker fills, partial-fill simulation or market-impact model. Daily-bar stop fills are modelling assumptions, not executable broker evidence. Point-in-time FX alignment and stale FX rejection are unit-tested.
+
+### External cost and API constraints reviewed
+
+- Trading 212 Invest/Stocks ISA fee schedule currently states 0.15% FX fee, no platform commission/custody fee, 0.5% UK stamp duty on qualifying LSE share purchases, and specified regulatory fees. These are account/instrument dependent and do not replace an instrument-level cost review: https://helpcentre.trading212.com/hc/en-us/articles/11471996799517-What-are-the-fees-in-the-Invest-ISAs-and-SIPP
+- Trading 212's API is documented as beta, restricted to Invest and Stocks ISA, and order execution is limited to the primary account currency: https://docs.trading212.com/api/section/general-information/quickstart
+- Trading 212's order-cost screen is an estimate and actual execution costs may differ: https://helpcentre.trading212.com/hc/en-us/articles/37664081239709-How-can-I-see-the-cost-of-a-trade-before-I-place-it
+- SAFETRADE does not currently connect to that API; no API keys or live endpoints are added by V51.
+
 ## V50 status
 
 | Workstream | Initial finding | Status |
@@ -61,9 +82,9 @@ Before hosted paper deployment require explicit host/persistent-volume confirmat
 | V49 evidence review | 7/7 jobs passed; first soak failure and correction disclosed | Reviewed; assumptions still need challenge |
 | Cash, P&L and fees | Existing multi-process tests pass; V50 adds fee-focused checks | In progress |
 | Historical market gaps | Three documented SPY sessions added as fixtures | In progress |
-| Security/config/state | State file absent from tree; config drift identified | Blocked pending config decision and host controls |
-| Paper deployment/monitoring | No production deployment or monitoring evidence found | Not demonstrated |
+| Security/config/state | State file absent from tree; config drift identified | V51 config change pending CI; branch protection still unverified |
+| Paper deployment/monitoring | No production deployment or monitoring evidence found | Runbook and local drill added; host-level controls not demonstrated |
 
 ## Safety boundary
 
-All V50 tests use temporary directories and synthetic/in-memory paper state. Do not read or write the protected paper_state.json, change the £50 paper account, add broker credentials, connect Trading 212, place orders, or merge to main. A green V50 CI run is not authorization for live trading.
+All V50/V51 tests use temporary directories and synthetic/in-memory paper state. Do not read or write the protected paper_state.json, change the £50 paper account, add broker credentials, connect Trading 212, place orders, or merge to main. A green CI run is not authorization for live trading.
