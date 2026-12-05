@@ -64,7 +64,7 @@ def validate_ohlc(
     if data.loc[:, list(REQUIRED_OHLC)].isna().any().any():
         raise DataRejected(f"DATA REJECTED: missing/non-numeric OHLC value for {ticker}")
     values = data.loc[:, list(REQUIRED_OHLC)]
-    if not values.map(lambda value: math.isfinite(float(value))).all().all():
+    if not values.apply(lambda column: column.map(lambda value: math.isfinite(float(value)))).all().all():
         raise DataRejected(f"DATA REJECTED: non-finite OHLC value for {ticker}")
     if (values <= 0).any().any():
         raise DataRejected(f"DATA REJECTED: non-positive OHLC value for {ticker}")
@@ -106,7 +106,18 @@ def validate_market_calendar(
     completed = schedule.index
     if len(completed) == 0:
         raise DataRejected(f"DATA REJECTED: no {calendar_name} sessions found")
-    expected = pd.Timestamp(completed[-1]).tz_localize(None).normalize()
+    sessions = pd.DatetimeIndex(completed)
+    if sessions.tz is not None:
+        sessions = sessions.tz_convert(None)
+    sessions = sessions.normalize()
+    observed = pd.DatetimeIndex(frame.index).tz_localize(None).normalize()
+    non_sessions = observed.difference(sessions)
+    if len(non_sessions):
+        raise DataRejected(
+            f"DATA REJECTED: {ticker} contains non-trading dates: "
+            f"{non_sessions.strftime("%Y-%m-%d").tolist()[:3]}"
+        )
+    expected = pd.Timestamp(sessions[-1])
     actual = pd.Timestamp(frame.index[-1]).tz_localize(None).normalize()
     if actual != expected:
         raise DataRejected(
