@@ -306,13 +306,23 @@ class PaperBroker:
 
     def update_trailing_stop(self, ticker, current_price_gbp, atr_pct):
         position = self.positions.get(ticker)
-        if not position or current_price_gbp <= 0 or atr_pct <= 0:
+        if (not position or not __import__("math").isfinite(float(current_price_gbp))
+                or not __import__("math").isfinite(float(atr_pct))
+                or current_price_gbp <= 0 or atr_pct <= 0):
             return None
-        position["high_water"] = max(float(position.get("high_water", position["entry"])),
-                                     current_price_gbp)
-        candidate = position["high_water"] * (1 - CONFIG["trailing_atr_multiple"] * atr_pct)
-        position["stop"] = max(float(position["stop"]), candidate)
-        return float(position["stop"])
+        updated = copy.deepcopy(self.state)
+        candidate_position = updated["positions"][ticker]
+        candidate_position["high_water"] = max(
+            float(candidate_position.get("high_water", candidate_position["entry"])),
+            current_price_gbp,
+        )
+        candidate_stop = candidate_position["high_water"] * (
+            1 - CONFIG["trailing_atr_multiple"] * atr_pct
+        )
+        candidate_position["stop"] = max(float(candidate_position["stop"]), candidate_stop)
+        if candidate_position != position:
+            self._persist_candidate(updated, f"TRAILING_STOP:{ticker}")
+        return float(self.positions[ticker]["stop"])
 
     def sell(self, ticker, price_gbp, reason):
         if not __import__("math").isfinite(float(price_gbp)) or price_gbp <= 0:
