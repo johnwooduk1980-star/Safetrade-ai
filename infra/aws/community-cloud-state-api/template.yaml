@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: SAFETRADE paper-only durable state API and signed S3 backups for Streamlit Community Cloud.
+Description: SAFETRADE paper-only Community Cloud API and signed scheduled backups.
 
 Parameters:
   BackupBucket:
@@ -9,7 +9,7 @@ Parameters:
   AppTokenSha256:
     Type: String
     NoEcho: true
-    Description: SHA-256 hex digest of a randomly generated high-entropy bearer token; store raw token only in Streamlit secrets.
+    Description: SHA-256 hex digest of a high-entropy token stored only in Streamlit secrets.
   ScheduleExpression:
     Type: String
     Default: cron(15 3 * * ? *)
@@ -34,7 +34,7 @@ Resources:
   StateApi:
     Type: AWS::Serverless::HttpApi
     Properties:
-      StageName: prod
+      StageName: '$default'
 
   StateApiFunction:
     Type: AWS::Serverless::Function
@@ -49,8 +49,11 @@ Resources:
           STATE_TABLE: !Ref PaperStateTable
           APP_TOKEN_SHA256: !Ref AppTokenSha256
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref PaperStateTable
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt PaperStateTable.Arn
       Events:
         GetState:
           Type: HttpApi
@@ -74,20 +77,11 @@ Resources:
       KeyPolicy:
         Version: '2012-10-17'
         Statement:
-          - Sid: AccountRootAdministration
+          - Sid: AccountRootEnablesScopedIamPolicies
             Effect: Allow
             Principal:
               AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
             Action: kms:*
-            Resource: '*'
-          - Sid: BackupLambdaSigningAndVerification
-            Effect: Allow
-            Principal:
-              AWS: !GetAtt BackupFunctionRole.Arn
-            Action:
-              - kms:Sign
-              - kms:Verify
-              - kms:DescribeKey
             Resource: '*'
 
   BackupSigningKeyAlias:
@@ -112,25 +106,16 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
-                Action:
-                  - dynamodb:GetItem
+                Action: [dynamodb:GetItem]
                 Resource: !GetAtt PaperStateTable.Arn
               - Effect: Allow
-                Action:
-                  - s3:PutObject
-                  - s3:GetObject
+                Action: [s3:PutObject, s3:GetObject]
                 Resource: !Sub arn:${AWS::Partition}:s3:::${BackupBucket}/paper-state/*
               - Effect: Allow
-                Action:
-                  - kms:Sign
-                  - kms:Verify
-                  - kms:DescribeKey
+                Action: [kms:Sign, kms:Verify, kms:DescribeKey]
                 Resource: !GetAtt BackupSigningKey.Arn
               - Effect: Allow
-                Action:
-                  - logs:CreateLogGroup
-                  - logs:CreateLogStream
-                  - logs:PutLogEvents
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
                 Resource: arn:aws:logs:*:*:*
 
   BackupFunction:
@@ -158,7 +143,7 @@ Resources:
 
 Outputs:
   StateApiUrl:
-    Description: Set as SAFETRADE_API_URL in Streamlit app secrets
+    Description: Set SAFETRADE_API_URL in Streamlit app secrets
     Value: !Sub https://${StateApi}.execute-api.${AWS::Region}.amazonaws.com/state
   StateTableName:
     Value: !Ref PaperStateTable
