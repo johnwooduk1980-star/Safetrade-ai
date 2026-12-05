@@ -1,0 +1,108 @@
+name: SAFETRADE extended recovery and regression matrix
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "tests/test_daily_bar_execution.py"
+      - "tests/test_dashboard_repeated_recovery.py"
+      - "tests/test_dashboard_execution_contract.py"
+      - "tests/test_v47_calendar_fx_audit_output.py"
+      - "tests/test_paper_broker_sandbox.py"
+      - "tests/test_revisioned_json_store.py"
+      - "tests/test_streamlit_state_adapter.py"
+      - "tests/test_fx_timestamp_alignment.py"
+      - "tests/test_v48_calendar_comparison.py"
+      - "tests/test_dashboard_180day_fault_injection.py"
+      - "scripts/run_v47_calendar_fx_audit.py"
+      - ".github/workflows/extended-verification-matrix.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  regression-matrix:
+    name: Unit and accounting regressions (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run daily-bar exit sequencing independently
+        run: python tests/test_daily_bar_execution.py -v
+      - name: Run timestamp-aware FX alignment
+        run: python tests/test_fx_timestamp_alignment.py -v
+      - name: Run synthetic calendar and fee ledger regressions
+        run: python tests/test_v48_calendar_comparison.py -v
+      - name: Run PaperBroker cash, fee, risk and concurrency regressions
+        run: python tests/test_paper_broker_sandbox.py -v
+      - name: Verify revisioned state-store and session adapter
+        run: |
+          python tests/test_revisioned_json_store.py -v
+          python tests/test_streamlit_state_adapter.py -v
+
+  dashboard-recovery-stress:
+    name: Dashboard, 180-day and repeated recovery stress
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Verify dashboard shared execution contract
+        run: python tests/test_dashboard_execution_contract.py -v
+      - name: Run dashboard execution and real PaperBroker integration
+        run: |
+          python -m unittest -v tests.test_dashboard_execution tests.test_dashboard_paperbroker_integration tests.test_dashboard_revision_integration
+      - name: Run transaction uncertainty, crash and recovery regressions
+        run: |
+          python -m unittest -v tests.test_dashboard_uncertain_commit tests.test_dashboard_process_crash_audit tests.test_dashboard_consecutive_scan_recovery tests.test_dashboard_multiday_recovery
+      - name: Run 30-day and 90-day recovery stress
+        run: |
+          python -m unittest -v tests.test_dashboard_30day_recovery tests.test_dashboard_90day_stress
+      - name: Run 180-day repeated crash and concurrency fault injection
+        run: python tests/test_dashboard_180day_fault_injection.py -v
+      - name: Run repeated uncertain-commit recovery and three 32-session races
+        run: python tests/test_dashboard_repeated_recovery.py -v
+      - name: Compile dashboard
+        run: python -m py_compile app.py
+
+  calendar-fx-audit:
+    name: Native calendar and FX audit output verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Download native asset calendars and GBP/USD FX history
+        run: python scripts/run_v47_calendar_fx_audit.py
+      - name: Validate calendar intersections, exclusions and FX forward-fill counts
+        run: python tests/test_v47_calendar_fx_audit_output.py -v
+      - name: Upload calendar and FX audit evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v47-calendar-fx-audit
+          path: test-results/v47-calendar-fx-audit.json
+          if-no-files-found: error
