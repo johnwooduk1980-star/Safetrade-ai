@@ -90,6 +90,23 @@ class Trading212DemoClientTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.historical_orders(limit=51)
 
+    def test_rate_limit_is_reported_without_automatic_retry(self):
+        from urllib.error import HTTPError
+        from io import BytesIO
+        calls = []
+        def opener(*_args, **_kwargs):
+            calls.append("request")
+            raise HTTPError("https://demo.trading212.com", 429, "rate limited",
+                            {"Retry-After": "50"}, BytesIO(b"private"))
+        from integrations.trading212_demo import Trading212RateLimitError
+        client = Trading212DemoClient("k", "s", opener=opener)
+        with self.assertRaises(Trading212RateLimitError) as caught:
+            client.instruments()
+        self.assertEqual(caught.exception.status_code, 429)
+        self.assertEqual(caught.exception.retry_after, "50")
+        self.assertEqual(calls, ["request"])
+        self.assertNotIn("private", str(caught.exception))
+
     def test_http_error_is_sanitised(self):
         from urllib.error import HTTPError
         from io import BytesIO
