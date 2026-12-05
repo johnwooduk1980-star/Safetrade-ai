@@ -55,6 +55,26 @@ class DetachedBackupSignatureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "External verification public key is unavailable"):
             verify_manifest_signature(self.artifact, self.root / "missing-public.pem")
 
+    def test_signature_from_different_key_is_rejected(self):
+        other_private = self.root / "other-private.pem"
+        other_public = self.root / "other-public.pem"
+        subprocess.run(
+            ["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(other_private)],
+            check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["openssl", "pkey", "-in", str(other_private), "-pubout", "-out", str(other_public)],
+            check=True, capture_output=True,
+        )
+        with self.assertRaisesRegex(ValueError, "signature verification failed"):
+            verify_manifest_signature(self.artifact, other_public)
+
+    def test_tampered_signature_is_rejected(self):
+        raw = self.signature.read_bytes()
+        self.signature.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        with self.assertRaisesRegex(ValueError, "signature verification failed"):
+            verify_manifest_signature(self.artifact, self.public)
+
 
 if __name__ == "__main__":
     unittest.main()
