@@ -269,6 +269,56 @@ class TransactionStoreTests(unittest.TestCase):
             commit_state(self.path, invalid, operation="INVALID:POSITION")
         self.assertEqual(load_transactional_state(self.path), self.before)
 
+    def test_corrupt_financial_ledger_fails_closed_even_without_journal(self):
+        invalid = copy.deepcopy(self.before)
+        invalid["cash"] = -5.0
+        atomic_write_json(self.path, invalid)
+        with self.assertRaisesRegex(StateIntegrityError, "cash is negative"):
+            load_transactional_state(self.path)
+
+    def test_long_dashboard_and_broker_session_interleaving_survives_reloads(self):
+        for index in range(120):
+            current = load_transactional_state(self.path)
+            financial_revision = __import__(
+                "transaction_store"
+            ).financial_state_digest(current)
+
+            dashboard = copy.deepcopy(current)
+            dashboard["scan_sequence"] = index + 1
+            dashboard["last_scan_date"] = f"cycle-{index + 1}"
+            commit_state(
+                self.path, dashboard, operation=f"DASHBOARD:{index + 1}",
+                expected_financial_hash=financial_revision,
+            )
+
+            broker_candidate = copy.deepcopy(current)
+            broker_candidate["cash"] -= 0.001
+            broker_candidate["broker_sequence"] = index + 1
+            commit_state(
+                self.path, broker_candidate, operation=f"BROKER:{index + 1}",
+                expected_financial_hash=financial_revision,
+                replace_financial=True,
+            )
+
+            saved = load_transactional_state(self.path)
+            self.assertAlmostEqual(saved["cash"], 50.0 - (index + 1) * 0.001)
+            self.assertEqual(saved["scan_sequence"], index + 1)
+            self.assertEqual(saved["last_scan_date"], f"cycle-{index + 1}")
+            self.assertEqual(saved["broker_sequence"], index + 1)
+
+            if (index + 1) % 10 == 0:
+                script = (
+                    "from transaction_store import load_transactional_state; "
+                    f"s=load_transactional_state({str(self.path)!r}); "
+                    f"assert s['scan_sequence'] == {index + 1}; "
+                    f"assert s['broker_sequence'] == {index + 1}"
+                )
+                restarted = subprocess.run(
+                    [sys.executable, "-c", script],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(restarted.returncode, 0, restarted.stderr)
+
     def test_corrupt_journal_fails_closed(self):
         atomic_write_json(
             self.path.with_name(self.path.name + ".transaction.json"),
