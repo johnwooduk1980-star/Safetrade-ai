@@ -9,6 +9,10 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
+from research.market_data_reliability import (
+    exchange_calendar_for, select_fx_for_asset, validate_daily_ohlc,
+)
+
 from research.revisioned_json_store import _exclusive_file_lock
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
