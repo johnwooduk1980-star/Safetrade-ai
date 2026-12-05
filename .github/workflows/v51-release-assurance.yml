@@ -44,8 +44,14 @@ jobs:
         run: |
           python tests/test_dashboard_fx_conversion.py -v
           python tests/test_fx_timestamp_alignment.py -v
+      - name: Verify historical gap execution fixtures
+        run: python tests/test_v50_historical_gap_fixtures.py -v
       - name: Verify temporary backup and restore drill
         run: python tests/test_v51_deployment_controls.py -v
+      - name: Re-run extended crash recovery and concurrency
+        run: |
+          python tests/test_dashboard_180day_fault_injection.py -v
+          python tests/test_dashboard_repeated_recovery.py -v
       - name: Re-run accounting, ledger and dashboard execution checks
         run: |
           python tests/test_v50_fee_reconciliation.py -v
