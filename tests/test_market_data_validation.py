@@ -110,6 +110,41 @@ class MarketDataValidationTests(unittest.TestCase):
                 as_of=pd.Timestamp("2026-12-05", tz="UTC"),
             )
 
+    def test_calendar_rejects_unfinished_current_session_candle(self):
+        import pandas_market_calendars as mcal
+
+        calendar = mcal.get_calendar("NASDAQ")
+        schedule = calendar.schedule("2025-06-02", "2025-06-06")
+        frame = pd.DataFrame(
+            {
+                "Open": 100.0,
+                "High": 102.0,
+                "Low": 99.0,
+                "Close": 101.0,
+            },
+            index=schedule.index,
+        )
+        before_close = schedule.iloc[-1]["market_open"] + pd.Timedelta(minutes=5)
+        with self.assertRaisesRegex(DataRejected, "expected latest completed"):
+            validate_market_calendar(frame, "AAPL", as_of=before_close)
+
+    def test_calendar_accepts_latest_session_after_exchange_close(self):
+        import pandas_market_calendars as mcal
+
+        calendar = mcal.get_calendar("NASDAQ")
+        schedule = calendar.schedule("2025-06-02", "2025-06-06")
+        frame = pd.DataFrame(
+            {
+                "Open": 100.0,
+                "High": 102.0,
+                "Low": 99.0,
+                "Close": 101.0,
+            },
+            index=schedule.index,
+        )
+        after_close = schedule.iloc[-1]["market_close"] + pd.Timedelta(minutes=1)
+        validate_market_calendar(frame, "AAPL", as_of=after_close)
+
     def test_calendar_rejects_missing_exchange_session(self):
         import pandas_market_calendars as mcal
 
