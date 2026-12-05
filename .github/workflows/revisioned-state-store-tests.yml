@@ -2,7 +2,7 @@ name: SAFETRADE revisioned state store regression
 on:
   workflow_dispatch:
   push:
-    branches: [v46-v24-independent-ledger-tests, v47-recovery-lock-regressions, v48-orphan-temp-cleanup]
+    branches: [v46-v24-independent-ledger-tests, v47-recovery-lock-regressions, v48-orphan-temp-cleanup, v62-aws-independent-backup]
     paths:
       - "research/revisioned_json_store.py"
       - "research/streamlit_state_adapter.py"
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
