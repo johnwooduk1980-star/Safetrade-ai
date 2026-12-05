@@ -51,6 +51,17 @@ def read_manifest(artifact_dir: Path) -> tuple[Path, dict]:
         candidate = kit / filename
         if not candidate.is_file() or hashlib.sha256(candidate.read_bytes()).hexdigest() != manifest.get(key):
             raise StateIntegrityError(f"Recovery kit integrity check failed: {filename}")
+    wheel_dir = kit / "wheels"
+    wheel_hashes = manifest.get("dependency_wheels_sha256")
+    if not isinstance(wheel_hashes, dict) or not wheel_hashes:
+        raise StateIntegrityError("Recovery kit dependency-wheel manifest is missing.")
+    for filename, expected_hash in wheel_hashes.items():
+        candidate = wheel_dir / filename
+        if not candidate.is_file() or hashlib.sha256(candidate.read_bytes()).hexdigest() != expected_hash:
+            raise StateIntegrityError(f"Recovery kit dependency integrity check failed: {filename}")
+    actual_wheels = {item.name for item in wheel_dir.glob("*.whl")}
+    if actual_wheels != set(wheel_hashes):
+        raise StateIntegrityError("Recovery kit contains missing or unmanifested dependency wheels.")
     return backup, manifest
 
 
@@ -75,6 +86,9 @@ def create(artifact_dir: Path) -> None:
         "restore ARTIFACT_DIR. Verify manifest hashes before restoring.\n",
         encoding="utf-8",
     )
+    wheels = sorted((kit / "wheels").glob("*.whl"))
+    if not wheels:
+        raise StateIntegrityError("Recovery kit must contain its offline dependency wheel.")
     manifest = {
         "format": "SAFETRADE_V51_CROSS_RUNNER_RESTORE",
         "state_hash": digest,
@@ -83,6 +97,9 @@ def create(artifact_dir: Path) -> None:
         "backup_file_sha256": hashlib.sha256(backup.read_bytes()).hexdigest(),
         "transaction_store_sha256": hashlib.sha256(store_file.read_bytes()).hexdigest(),
         "restore_tool_sha256": hashlib.sha256(tool_file.read_bytes()).hexdigest(),
+        "dependency_wheels_sha256": {
+            wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in wheels
+        },
     }
     (artifact_dir / "manifest.json").write_text(
         json.dumps(manifest, sort_keys=True), encoding="utf-8"
