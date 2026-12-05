@@ -28,6 +28,17 @@ def state_digest(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
+_FINANCIAL_KEYS = (
+    "starting_cash", "cash", "positions", "trades",
+    "day_start_equity", "day", "peak_equity", "locked",
+)
+
+
+def financial_state_digest(value: dict) -> str:
+    projection = {key: value.get(key) for key in _FINANCIAL_KEYS}
+    return state_digest(projection)
+
+
 def _fsync_directory(directory: Path) -> None:
     # Directory fsync is supported on POSIX; Windows does not expose it this way.
     if os.name == "nt":
@@ -126,6 +137,7 @@ def commit_state(
     *,
     operation: str,
     expected_before_hash: str | None = None,
+    expected_financial_hash: str | None = None,
 ) -> str:
     """Commit a complete account snapshot using a recoverable write-ahead journal."""
     target, journal_path, lock_path = _paths(path)
@@ -139,7 +151,19 @@ def commit_state(
                 raise ConcurrentStateError(
                     "Paper account changed in another session. Reload and reconcile before retrying."
                 )
-            after = copy.deepcopy(next_state)
+            if expected_financial_hash is not None:
+                if financial_state_digest(before) != expected_financial_hash:
+                    raise ConcurrentStateError(
+                        "Paper account balances, positions or trades changed in another session. "
+                        "Reload and reconcile before retrying."
+                    )
+                # Preserve the latest account ledger while accepting dashboard-only metadata.
+                after = copy.deepcopy(before)
+                for key, value in next_state.items():
+                    if key not in _FINANCIAL_KEYS:
+                        after[key] = copy.deepcopy(value)
+            else:
+                after = copy.deepcopy(next_state)
             after_hash = state_digest(after)
             journal = {
                 "tx_id": str(uuid.uuid4()),
