@@ -4,7 +4,7 @@ This integration is paper-state backup only. It does not connect to a broker, su
 
 ## Current target
 
-- S3 bucket: `safetrade-ai-independent-backups`
+- S3 bucket: **not yet confirmed**. The script intentionally requires the exact bucket name from the AWS console; `<confirmed-bucket-name>` is only a proposed example and is not assumed to exist.
 - Region: `eu-north-1` (Europe/Stockholm; this is the region shown in the AWS console screenshots)
 - Default retention: 30 days, Governance mode
 - Versioning and Object Lock must both be enabled
@@ -226,3 +226,5 @@ journalctl -u safetrade-backup.service --since today
 ```
 
 This systemd unit is a deployment example, not an installed service. Configure alerting on failed service runs and stale backup age; a timer without monitoring is not an operational backup control.
+
+**Important bucket-name safeguard:** the repository does not know the bucket name from your AWS screenshot or account. The name shown in examples is a placeholder only. Set `SAFETRADE_S3_BUCKET` to the exact name you confirm in the AWS console. The CLI exits before making AWS calls if that variable is empty.
