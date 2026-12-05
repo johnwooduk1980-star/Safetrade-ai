@@ -1,9 +1,13 @@
 name: V51 market data integrity
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
       - v51-market-data-integrity
+  workflow_dispatch:
   pull_request:
     branches:
       - main
