@@ -6,10 +6,15 @@ installs or executes recovery code bundled inside the artifact.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
-from scripts.backup_signature import verify_manifest_signature
-from scripts.hosted_restore_drill import read_manifest
+# Support both repository execution and a self-contained recovery-kit directory.
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+sys.path.insert(1, str(_HERE.parent))
+from backup_signature import verify_manifest_signature
+from hosted_restore_drill import read_manifest
 from transaction_store import restore_state_backup
 
 
