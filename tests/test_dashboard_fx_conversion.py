@@ -62,4 +62,19 @@ class DashboardFxConversionTests(unittest.TestCase):
         download.assert_not_called()
 
 
+    def test_stale_fx_close_is_rejected_instead_of_forward_filled(self):
+        prices = pd.DataFrame(
+            {"Open":[100.0],"High":[105.0],"Low":[95.0],"Close":[102.0]},
+            index=pd.DatetimeIndex(["2026-12-04"], tz="UTC"),
+        )
+        stale_fx = pd.DataFrame(
+            {"Close":[0.79]},
+            index=pd.DatetimeIndex(["2026-11-28"], tz="UTC"),
+        )
+        with patch.object(bot.yf, "Ticker") as ticker, patch.object(bot.yf, "download", return_value=stale_fx):
+            ticker.return_value.fast_info = {"currency":"USD"}
+            with self.assertRaises(ValueError):
+                bot.latest_session_ohlc_in_gbp("MSFT", prices)
+
+
 if __name__=="__main__": unittest.main(verbosity=2)
