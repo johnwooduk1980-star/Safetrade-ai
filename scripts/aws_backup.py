@@ -55,6 +55,60 @@ def _bucket_location(s3, bucket: str) -> str:
     return location or "us-east-1"
 
 
+
+def diagnose_s3(sts, s3, bucket: str) -> dict[str, Any]:
+    """Collect read-only S3 diagnostics, preserving per-operation AWS errors."""
+    identity = sts.get_caller_identity()
+    account = str(identity.get("Account", ""))
+    try:
+        names = [item["Name"] for item in s3.list_buckets().get("Buckets", [])]
+        list_result: dict[str, Any] = {"ok": True, "bucket_visible": bucket in names, "bucket_names": names}
+    except Exception as exc:
+        names = []
+        list_result = {"ok": False, "error": _aws_error(exc)}
+    result: dict[str, Any] = {
+        "account": account,
+        "caller_arn": identity.get("Arn"),
+        "bucket": bucket,
+        "client_region": getattr(getattr(s3, "meta", None), "region_name", None),
+        "endpoint_url": getattr(getattr(s3, "meta", None), "endpoint_url", None),
+        "list_buckets": list_result,
+        "operations": {},
+        "read_only": True,
+    }
+    operations = (
+        ("get_bucket_location", lambda: s3.get_bucket_location(Bucket=bucket)),
+        ("head_bucket", lambda: s3.head_bucket(Bucket=bucket, ExpectedBucketOwner=account)),
+        ("get_bucket_versioning", lambda: s3.get_bucket_versioning(Bucket=bucket)),
+        ("get_object_lock_configuration", lambda: s3.get_object_lock_configuration(Bucket=bucket)),
+        ("get_public_access_block", lambda: s3.get_public_access_block(Bucket=bucket)),
+        ("get_bucket_encryption", lambda: s3.get_bucket_encryption(Bucket=bucket)),
+    )
+    for name, operation in operations:
+        try:
+            value = operation()
+            if name == "get_bucket_location":
+                location = value.get("LocationConstraint") or "us-east-1"
+                value = {"location": location}
+            result["operations"][name] = {"ok": True, "result": value}
+        except Exception as exc:
+            result["operations"][name] = {"ok": False, "error": _aws_error(exc)}
+    return result
+
+
+def _aws_error(exc: Exception) -> dict[str, Any]:
+    response = getattr(exc, "response", None)
+    if isinstance(response, dict):
+        error = response.get("Error", {})
+        metadata = response.get("ResponseMetadata", {})
+        return {
+            "code": error.get("Code"),
+            "message": error.get("Message"),
+            "http_status": metadata.get("HTTPStatusCode"),
+        }
+    return {"type": type(exc).__name__, "message": str(exc)[:500]}
+
+
 def preflight(sts, s3, bucket: str, region: str, expected_account: str | None = None) -> dict[str, Any]:
     """Read-only identity and bucket discovery; never changes AWS resources."""
     identity = sts.get_caller_identity()
@@ -320,7 +374,7 @@ def _clients(region: str):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="SAFETRADE paper-state S3 backup utility")
-    parser.add_argument("command", choices=("preflight", "configure", "verify", "backup", "restore"))
+    parser.add_argument("command", choices=("diagnose", "preflight", "configure", "verify", "backup", "restore"))
     parser.add_argument("--state-file", default="paper_state.json")
     parser.add_argument("--manifest-key")
     parser.add_argument("--target-file", default="paper_state.restored.json")
@@ -335,6 +389,9 @@ def main() -> None:
     region = os.environ.get("SAFETRADE_AWS_REGION", REGION_DEFAULT)
     expected_account = os.environ.get("SAFETRADE_AWS_ACCOUNT_ID")
     sts, s3, kms = _clients(region)
+    if args.command == "diagnose":
+        print(json.dumps(diagnose_s3(sts, s3, bucket), indent=2))
+        return
     identity = preflight(sts, s3, bucket, region, expected_account)
     print(json.dumps(identity, indent=2))
     if args.command == "preflight":
