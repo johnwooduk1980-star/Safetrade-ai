@@ -149,7 +149,7 @@ if mode in ("crash_before_replace","crash_after_replace","crash_after_directory_
         store_module._fsync_parent_directory = stop_after_directory_sync
     else:
         def uncertain_directory_sync(path_value,revision):
-            raise OSError("injected directory-sync acknowledgement loss")
+            raise CommitOutcomeUnknown(Path(path_value), revision)
         store_module._fsync_parent_directory = uncertain_directory_sync
 
 try:
