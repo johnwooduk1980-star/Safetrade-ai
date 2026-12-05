@@ -226,6 +226,54 @@ class AwsBackupTests(unittest.TestCase):
                 )
             lock.assert_called_once_with(source.with_name("paper_state.json.lock"))
 
+
+    def test_backup_rejects_malformed_json_before_any_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "paper_state.json"
+            source.write_text('{"cash":', encoding="utf-8")
+            with self.assertRaises(json.JSONDecodeError):
+                backup_state(
+                    self.s3, self.kms, source, "safetrade-ai-independent-backups",
+                    "eu-north-1", "kms-key", "930307946704",
+                )
+            self.assertFalse(any(call[0] == "put_object" for call in self.s3.calls))
+
+    def test_backup_rejects_malformed_revision_envelope_before_any_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "paper_state.json"
+            source.write_text(json.dumps({
+                "_store_revision": 0,
+                "_store_state": {"cash": 50.0},
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid revision"):
+                backup_state(
+                    self.s3, self.kms, source, "safetrade-ai-independent-backups",
+                    "eu-north-1", "kms-key", "930307946704",
+                )
+            self.assertFalse(any(call[0] == "put_object" for call in self.s3.calls))
+
+    def test_restore_rejects_signed_manifest_for_different_bucket_before_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "paper_state.json"
+            target = Path(tmp) / "restored.json"
+            source.write_text('{"cash":50}', encoding="utf-8")
+            backup = backup_state(
+                self.s3, self.kms, source, "safetrade-ai-independent-backups",
+                "eu-north-1", "kms-key", "930307946704",
+            )
+            manifest_key = backup["manifest_key"]
+            manifest = json.loads(self.s3.objects[manifest_key].decode("utf-8"))
+            manifest["bucket"] = "different-bucket"
+            manifest_bytes = aws_backup_module._canonical_json(manifest)
+            self.s3.objects[manifest_key] = manifest_bytes
+            self.s3.objects[backup["signature_key"]] = hashlib.sha256(manifest_bytes).digest()
+            with self.assertRaisesRegex(BackupConfigurationError, "identity or schema mismatch"):
+                restore_state(
+                    self.s3, self.kms, "safetrade-ai-independent-backups", "eu-north-1",
+                    manifest_key, "kms-key", target,
+                )
+            self.assertFalse(target.exists())
+
     def test_restore_verifies_signature_and_exact_state_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "paper_state.json"
