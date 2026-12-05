@@ -37,7 +37,7 @@ class FakeS3:
         self.objects = {}
         self.calls = []
         self.location = "eu-north-1"
-        self.lock = {"ObjectLockEnabled": "Enabled"}
+        self.lock = {"ObjectLockEnabled": "Enabled", "Rule": {"DefaultRetention": {"Mode": "GOVERNANCE", "Days": 30}}}
         self.versioning = {"Status": "Enabled"}
         self.encryption = {"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]}
         self.public = {
