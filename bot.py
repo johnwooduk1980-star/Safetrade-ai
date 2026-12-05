@@ -46,12 +46,24 @@ def _default_state():
 
 def load_state():
     state = load_transactional_state(STATE_FILE, default={})
+    original_hash = state_digest(state)
     defaults = _default_state()
+    changed = False
     for key, value in defaults.items():
-        state.setdefault(key, value.copy() if isinstance(value, (dict, list)) else value)
+        if key not in state:
+            state[key] = value.copy() if isinstance(value, (dict, list)) else value
+            changed = True
     if not STATE_FILE.exists():
         # Initial account creation is an atomic replacement, not an in-place write.
         atomic_write_json(STATE_FILE, state)
+    elif changed:
+        # Persist legacy defaults under the same revision guard used by broker writes.
+        commit_state(
+            STATE_FILE,
+            state,
+            operation="account_schema_normalization",
+            expected_before_hash=original_hash,
+        )
     return state
 
 
