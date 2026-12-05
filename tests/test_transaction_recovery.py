@@ -469,13 +469,14 @@ class TransactionStoreTests(unittest.TestCase):
             commit_future = pool.submit(_backup_or_commit, str(self.path), str(backup_path), expected, "commit")
             backup_result = backup_future.result()
             commit_result = commit_future.result()
-        self.assertEqual(backup_result, state_digest(before))
         self.assertIn(commit_result, ("committed", "stale"))
         envelope = __import__("json").loads(backup_path.read_text(encoding="utf-8"))
         self.assertEqual(state_digest(envelope["state"]), envelope["state_hash"])
-        self.assertIn(envelope["state"], (before, load_transactional_state(self.path)))
         saved = load_transactional_state(self.path)
-        self.assertIn(saved, (before, {**before, "cash": 48.0, "transaction_marker": "committed"}))
+        expected_after = {**before, "cash": 48.0, "transaction_marker": "committed"}
+        self.assertIn(envelope["state"], (before, expected_after))
+        self.assertEqual(backup_result, envelope["state_hash"])
+        self.assertEqual(saved, expected_after)
 
     def test_corrupt_journal_fails_closed(self):
         atomic_write_json(
