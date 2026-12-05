@@ -4,21 +4,6 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths:
-      - "bot.py"
-      - "app.py"
-      - "tests/test_v50_release_readiness.py"
-      - "tests/test_dashboard_fx_conversion.py"
-      - "tests/test_v51_deployment_controls.py"
-      - "tests/test_dashboard_execution_contract.py"
-      - "tests/test_dashboard_process_crash_audit.py"
-      - "tests/test_dashboard_30day_recovery.py"
-      - "tests/test_dashboard_90day_stress.py"
-      - "tests/test_v49_recovery_stop_calendar_audit.py"
-      - "tests/test_v48_calendar_comparison.py"
-      - "ops/PAPER_DEPLOYMENT_HARDENING.md"
-      - ".github/dependabot.yml"
-      - ".github/workflows/v51-release-assurance.yml"
   push:
     branches: [v51-risk-deploy-hardening]
     paths:
