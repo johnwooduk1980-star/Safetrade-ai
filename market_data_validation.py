@@ -172,14 +172,7 @@ def reconcile_ohlc(primary: pd.DataFrame, secondary: Optional[pd.DataFrame], *, 
     left = validate_ohlc(primary, ticker, minimum_candles=250)
     if not all(column in secondary.columns for column in REQUIRED_OHLC):
         raise DataRejected(f"DATA REJECTED: secondary OHLC columns incomplete for {ticker}")
-    right = secondary.loc[:, list(REQUIRED_OHLC)].copy()
-    right.index = _normalise_session_index(right.index)
-    if right.index.has_duplicates or not right.index.is_monotonic_increasing:
-        raise DataRejected(f"DATA REJECTED: secondary OHLC dates invalid for {ticker}")
-    for column in REQUIRED_OHLC:
-        right[column] = pd.to_numeric(right[column], errors="coerce")
-    if right.isna().any().any() or not right.apply(lambda col: col.map(lambda value: math.isfinite(float(value)))).all().all():
-        raise DataRejected(f"DATA REJECTED: secondary OHLC has missing/non-finite values for {ticker}")
+    right = validate_ohlc(secondary.loc[:, list(REQUIRED_OHLC)], ticker, minimum_candles=250)
     aligned = left.join(right, how="left", lsuffix="_primary", rsuffix="_secondary")
     secondary_cols = [f"{name}_secondary" for name in REQUIRED_OHLC]
     if aligned[secondary_cols].isna().any().any() or len(aligned) != len(right):
