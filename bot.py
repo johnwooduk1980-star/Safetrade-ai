@@ -85,7 +85,7 @@ def price_in_gbp(ticker, quote_price, quote_date=None):
         currency = None
     if not currency:
         if ticker.upper().endswith(".L"):
-            currency = "GBP"
+            currency = "GBp"
         elif ticker.upper() in {"MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA"}:
             currency = "USD"
         else:
@@ -331,7 +331,6 @@ def _simulate_backtest(x):
                    and float(previous["Close"]) > float(previous["ema_trend"])
                    and bool(previous["ema_trend_rising"]))
         entry_ok = (quantity == 0 and not exited_this_bar and aligned
-                    and float(previous["adx"]) >= CONFIG["min_adx"]
                     and CONFIG["rsi_min"] <= float(previous["rsi"]) <= CONFIG["rsi_max"])
         if entry_ok:
             fill = op
