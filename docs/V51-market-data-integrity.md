@@ -144,3 +144,10 @@ A separate deliberately truncated backup payload is also uploaded as its own tes
 The second-runner recovery kit now includes controlled transfer fault injection for both upload and download directions. Each simulated transfer writes half the payload to a staging filename, flushes it, then raises an injected interruption. The test asserts that no final backup filename is published and that the partial staging file is cleaned up. It then retries the full copy, verifies SHA-256 against the independently recorded backup digest, and repeats the same sequence for the download side. This validates the recovery tooling's atomic-publication pattern under an interrupted copy and a subsequent retry.
 
 This does not inject a network fault into GitHub's artifact service itself. GitHub's upload/download actions remain responsible for their own transfer protocol and archive digest. A real GitHub artifact-service outage cannot be simulated from inside a hosted job that depends on that same service; an independently operated storage provider and credentials are still needed to test that failure domain.
+
+
+### Offline dependency integrity check
+
+The recovery-kit manifest now includes SHA-256 hashes for every bundled Python dependency wheel. Restore validation requires the wheel directory to contain exactly the manifest-listed wheel files, rejects missing or extra wheels, and verifies each wheel before restore. The workflow downloads the dependency wheel before creating the manifest, so the sealed file inventory includes the offline installation input as well as the recovery code and account snapshot.
+
+This is an accidental-corruption and package-substitution check within the downloaded artifact. Because the manifest is stored beside the files it describes, it is not a cryptographic authenticity guarantee against an attacker able to replace the entire artifact. A detached signature or manifest anchored in a separately controlled account/key remains necessary for independent authenticity.
