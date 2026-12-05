@@ -104,3 +104,48 @@ def validate_daily_ohlc(frame: pd.DataFrame) -> pd.DataFrame:
     if invalid.any():
         raise ValueError("Price provider returned inconsistent OHLC candles.")
     return result
+
+
+def fx_trading_sessions_elapsed(observation_time, asset_time) -> int:
+    """Count weekday FX sessions, excluding weekends and dates both XLON/XNYS close."""
+    import exchange_calendars as xcals
+    start, end = pd.Timestamp(observation_time), pd.Timestamp(asset_time)
+    if start.tzinfo is None or end.tzinfo is None:
+        raise ValueError("FX and asset timestamps must be timezone-aware.")
+    start, end = start.tz_convert("UTC"), end.tz_convert("UTC")
+    if end < start:
+        raise ValueError("FX observation is later than the asset timestamp.")
+    london, ny = xcals.get_calendar("XLON"), xcals.get_calendar("XNYS")
+    count, day = 0, start.normalize() + pd.Timedelta(days=1)
+    while day <= end.normalize():
+        if day.weekday() < 5:
+            session_day = day.tz_localize(None)
+            if london.is_session(session_day) or ny.is_session(session_day):
+                count += 1
+        day += pd.Timedelta(days=1)
+    return count
+
+
+def select_fx_for_asset(asset_time, observations: pd.DataFrame, *, max_trading_sessions=1):
+    """Select latest valid FX close no later than asset time, within open-session age."""
+    asset = pd.Timestamp(asset_time)
+    if asset.tzinfo is None:
+        raise ValueError("Asset timestamp must be timezone-aware.")
+    if not isinstance(observations, pd.DataFrame) or "Close" not in observations:
+        raise ValueError("FX provider response is missing Close data.")
+    rates = observations["Close"].dropna()
+    if rates.empty:
+        raise ValueError("FX provider returned no complete closing rates.")
+    candidates = []
+    for stamp, raw_rate in rates.items():
+        timestamp = pd.Timestamp(stamp)
+        timestamp = timestamp.tz_localize("UTC") if timestamp.tzinfo is None else timestamp.tz_convert("UTC")
+        rate = float(raw_rate)
+        if not math.isfinite(rate) or rate <= 0:
+            raise ValueError("FX provider returned an invalid rate.")
+        if timestamp <= asset.tz_convert("UTC"):
+            if fx_trading_sessions_elapsed(timestamp, asset) <= max_trading_sessions:
+                candidates.append((timestamp, rate))
+    if not candidates:
+        raise ValueError("No sufficiently recent point-in-time FX rate for asset candle.")
+    return max(candidates, key=lambda item: item[0])
