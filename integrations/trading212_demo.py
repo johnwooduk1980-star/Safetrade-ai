@@ -115,3 +115,23 @@ class Trading212DemoClient:
         if not isinstance(result, list):
             raise Trading212APIError("Unexpected instruments response shape.")
         return result
+
+    def historical_orders(
+        self, *, limit: int = 50, cursor: int | None = None
+    ) -> dict[str, Any]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("Historical-order limit must be between 1 and 50.")
+        if cursor is not None and (
+            isinstance(cursor, bool) or not isinstance(cursor, int) or cursor < 0
+        ):
+            raise ValueError("Historical-order cursor must be a non-negative integer.")
+        result = self._get(
+            "/equity/history/orders", {"limit": limit, "cursor": cursor}
+        )
+        if (not isinstance(result, dict)
+                or not isinstance(result.get("items"), list)
+                or ("nextPagePath" in result
+                    and result["nextPagePath"] is not None
+                    and not isinstance(result["nextPagePath"], str))):
+            raise Trading212APIError("Unexpected historical-orders response shape.")
+        return result
