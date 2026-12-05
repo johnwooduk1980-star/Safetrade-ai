@@ -115,7 +115,7 @@ with __import__("research.dashboard_scan_commit", fromlist=["dashboard_scan_guar
         # by the prior-close SELL signal, not by an intraday stop touch.
         ohlc = {
             "open": opening, "high": opening + 1.0,
-            "low": opening + 0.5, "close": opening + 0.8,
+            "low": opening - 0.2, "close": opening + 0.8,
         }
         result = process_dashboard_session(
             broker, state, ticker, candle_day, ohlc, signal,
