@@ -1,0 +1,21 @@
+name: Trading 212 reconciliation tests
+
+on:
+  push:
+    branches: [v63-trading212-demo-foundation]
+  pull_request:
+    branches: [v63-trading212-demo-foundation]
+
+permissions:
+  contents: read
+
+jobs:
+  reconciliation-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run read-only reconciliation tests
+        run: python -m unittest tests.test_reconciliation -v
