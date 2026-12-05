@@ -21,3 +21,10 @@ Once the user configures TRADING212_DEMO_API_KEY and TRADING212_DEMO_API_SECRET 
 - avoid automatic retries after HTTP 429 or uncertain transport failures.
 
 No account-specific verification can be claimed until the configured secrets produce successful authenticated DEMO responses.
+
+
+## Privacy-minimised DEMO diagnostics service
+
+V63 now includes `integrations.demo_diagnostics.collect_demo_diagnostics(client)`. It performs read-only account summary, instrument, position and pending-order reads and returns only endpoint success, record counts, record-shape checks and allowlisted field-presence flags. It does not return ticker values, balances, quantities, account identifiers, raw payloads or exception messages. Exceptions are reduced to their type and produce a manual-review status.
+
+The field-presence list is a diagnostic checklist only; it is not proof that the live DEMO API uses those exact field names or that values have been reconciled correctly. Actual account schema and ticker identity still require an authenticated DEMO response and a separate verified mapping/reconciliation pass. This service is not wired into `app.py`; no dashboard execution or state path is changed.
