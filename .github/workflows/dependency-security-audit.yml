@@ -1,0 +1,46 @@
+name: SAFETRADE dependency security audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "requirements.txt"
+      - ".github/workflows/dependency-security-audit.yml"
+  pull_request:
+    branches: [v46-v24-independent-ledger-tests]
+    paths:
+      - "requirements.txt"
+      - ".github/workflows/dependency-security-audit.yml"
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Audit resolved Python dependencies
+        run: |
+          python -m pip install pip-audit
+          mkdir -p test-results
+          pip-audit -r requirements.txt --format json --output test-results/pip-audit.json
+      - name: Preserve audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-dependency-security-audit
+          path: test-results/pip-audit.json
+          if-no-files-found: warn
+          retention-days: 30
