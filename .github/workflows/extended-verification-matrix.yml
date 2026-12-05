@@ -3,7 +3,7 @@ name: SAFETRADE extended recovery and regression matrix
 on:
   workflow_dispatch:
   push:
-    branches: [v46-v24-independent-ledger-tests]
+    branches: [v46-v24-independent-ledger-tests, v46-fix-test-import-path]
     paths:
       - "tests/test_daily_bar_execution.py"
       - "tests/test_dashboard_repeated_recovery.py"
