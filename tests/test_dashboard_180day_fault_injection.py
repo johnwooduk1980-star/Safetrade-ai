@@ -275,8 +275,12 @@ class OneHundredEightyDayFaultInjectionTests(unittest.TestCase):
         barrier.write_text("release")
         results = [process.communicate(timeout=120) + (process.returncode,) for process in processes]
         codes = [result[2] for result in results]
-        self.assertEqual(codes.count(0), 1, msg=f"browser winners: {codes}")
-        self.assertEqual(codes.count(91), count - 1, msg=f"stale browser rejections: {codes}")
+        unexpected = [
+            {"index":i,"returncode":result[2],"stdout":result[0],"stderr":result[1]}
+            for i,result in enumerate(results) if result[2] not in (0,91)
+        ]
+        self.assertEqual(codes.count(0), 1, msg=f"browser winners: {codes}; unexpected={unexpected}")
+        self.assertEqual(codes.count(91), count - 1, msg=f"stale browser rejections: {codes}; unexpected={unexpected}")
         state, next_revision = RevisionedJsonStore(path).read()
         self.assertEqual(next_revision, revision + 1)
         self.assertIn(state["browser_stress_winner"], {f"browser-{i:02d}" for i in range(count)})
