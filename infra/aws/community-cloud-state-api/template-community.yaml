@@ -1,0 +1,151 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: SAFETRADE paper-only Community Cloud API and signed scheduled backups.
+
+Parameters:
+  BackupBucket:
+    Type: String
+    Default: safetrade-ai-independant-backups
+  AppTokenSha256:
+    Type: String
+    NoEcho: true
+    Description: SHA-256 hex digest of a high-entropy token stored only in Streamlit secrets.
+  ScheduleExpression:
+    Type: String
+    Default: cron(15 3 * * ? *)
+
+Resources:
+  PaperStateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: safetrade-paper-state
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: account_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: account_id
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  StateApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+
+  StateApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: app.lambda_handler
+      Runtime: python3.12
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          STATE_TABLE: !Ref PaperStateTable
+          APP_TOKEN_SHA256: !Ref AppTokenSha256
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt PaperStateTable.Arn
+      Events:
+        GetState:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref StateApi
+            Path: /state
+            Method: GET
+        PutState:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref StateApi
+            Path: /state
+            Method: PUT
+
+  BackupSigningKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: SAFETRADE paper backup manifest signing key
+      KeyUsage: SIGN_VERIFY
+      KeySpec: RSA_3072
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AccountRootEnablesScopedIamPolicies
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:*
+            Resource: '*'
+
+  BackupSigningKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/safetrade-backup-signing
+      TargetKeyId: !Ref BackupSigningKey
+
+  BackupFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: PaperBackupOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem]
+                Resource: !GetAtt PaperStateTable.Arn
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject]
+                Resource: !Sub arn:${AWS::Partition}:s3:::${BackupBucket}/paper-state/*
+              - Effect: Allow
+                Action: [kms:Sign, kms:Verify, kms:DescribeKey]
+                Resource: !GetAtt BackupSigningKey.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: arn:aws:logs:*:*:*
+
+  BackupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: backup.handler
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 256
+      Role: !GetAtt BackupFunctionRole.Arn
+      Environment:
+        Variables:
+          STATE_TABLE: !Ref PaperStateTable
+          BACKUP_BUCKET: !Ref BackupBucket
+          SIGNING_KEY_ARN: !GetAtt BackupSigningKey.Arn
+          AWS_ACCOUNT_ID: !Ref AWS::AccountId
+          BACKUP_PREFIX: paper-state/
+      Events:
+        DailyBackup:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref ScheduleExpression
+            Enabled: true
+
+Outputs:
+  StateApiUrl:
+    Description: Set SAFETRADE_API_URL in Streamlit app secrets
+    Value: !Sub https://${StateApi}.execute-api.${AWS::Region}.amazonaws.com/state
+  StateTableName:
+    Value: !Ref PaperStateTable
+  SigningKeyArn:
+    Value: !GetAtt BackupSigningKey.Arn
