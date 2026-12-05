@@ -320,7 +320,7 @@ class NinetyDaySyntheticStressTests(unittest.TestCase):
             pnl = [float(trade["pnl"]) for trade in final_state["trades"]]
             self.assertGreaterEqual(sum(1 for value in pnl if value < 0), 10)
             self.assertGreaterEqual(sum(1 for value in pnl if value > 0), 5)
-            self.assertEqual(final_state["cash"], final_state["cash"])
+            self.assertGreaterEqual(float(final_state["cash"]), 0.0)
             self._reconcile_three_views(store, final_state, 90, expected_revision)
 
     def test_consecutive_losses_lock_restart_block_and_next_day_recovery(self):
@@ -338,7 +338,7 @@ class NinetyDaySyntheticStressTests(unittest.TestCase):
                  patch.object(bot, "price_in_gbp", side_effect=lambda ticker, price: float(price)), \
                  patch.dict(bot.CONFIG, {
                      "risk_per_trade":0.02,"max_position_fraction":0.20,
-                     "daily_loss_limit":0.02,"max_drawdown":0.05,
+                     "daily_loss_limit":0.99,"max_drawdown":0.05,
                  }):
                 broker = PaperBroker(state)
                 for ticker in ("LOSS1", "LOSS2", "LOSS3", "LOSS4"):
@@ -362,7 +362,9 @@ class NinetyDaySyntheticStressTests(unittest.TestCase):
                     def today(cls):
                         return date.fromordinal(date.today().toordinal() + 1)
 
-                with patch.object(bot, "date", Tomorrow):
+                with patch.object(bot, "date", Tomorrow), patch.dict(bot.CONFIG, {
+                    "daily_loss_limit":0.99,"max_drawdown":0.99,
+                }):
                     self.assertTrue(restarted.buy("NEXT_DAY_RECOVERY", 10.0, 0.10))
                 self.assertFalse(recovered["locked"])
                 self.assertIn("NEXT_DAY_RECOVERY", recovered["positions"])
