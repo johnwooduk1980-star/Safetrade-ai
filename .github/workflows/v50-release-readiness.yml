@@ -7,6 +7,7 @@ on:
     paths:
       - "tests/test_v50_historical_gap_fixtures.py"
       - "tests/test_v50_release_readiness.py"
+      - "tests/test_v50_fee_reconciliation.py"
       - "tests/test_v50_independent_verification.py"
       - "tests/test_paper_broker_sandbox.py"
       - "tests/test_revisioned_json_store.py"
@@ -44,6 +45,7 @@ jobs:
         run: |
           python tests/test_v50_independent_verification.py -v
           python tests/test_paper_broker_sandbox.py -v
+          python tests/test_v50_fee_reconciliation.py -v
       - name: Reconcile revisioned state and browser session protection
         run: |
           python tests/test_revisioned_json_store.py -v
