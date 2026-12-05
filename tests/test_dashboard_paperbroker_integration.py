@@ -349,6 +349,27 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertIs(self.broker.positions, self.state["positions"])
 
 
+    def test_missing_session_bar_rejects_without_broker_or_idempotency_mutation(self):
+        before_cash = self.broker.cash
+        before_positions = {key: dict(value) for key, value in self.broker.positions.items()}
+        before_trades = list(self.state["trades"])
+        before_markers = dict(self.state["processed_candles"])
+
+        # A missing exchange session is not a zero-price candle and must not
+        # be silently converted into a stop fill or a processed session.
+        with self.assertRaises(ValueError):
+            process_dashboard_session(
+                self.broker, self.state, "MSFT", "2026-12-05",
+                None, self.signal_buy,
+            )
+
+        self.assertEqual(self.broker.cash, before_cash)
+        self.assertEqual(self.state["cash"], before_cash)
+        self.assertEqual(self.broker.positions, before_positions)
+        self.assertEqual(self.state["trades"], before_trades)
+        self.assertEqual(self.state["processed_candles"], before_markers)
+        self.assertNotIn("MSFT|2026-12-05", self.state["processed_candles"])
+
     def test_dashboard_invalid_or_missing_ohlc_rejects_before_broker_mutation(self):
         invalid_sessions = (
             {"open": 10.0, "high": 10.5, "low": 9.5},
