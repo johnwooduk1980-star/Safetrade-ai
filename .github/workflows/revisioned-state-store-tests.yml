@@ -16,6 +16,7 @@ on:
       - "tests/test_dashboard_uncertain_commit.py"
       - "tests/test_dashboard_process_crash_audit.py"
       - "tests/test_dashboard_consecutive_scan_recovery.py"
+      - "tests/test_dashboard_multiday_recovery.py"
       - ".github/workflows/revisioned-state-store-tests.yml"
 permissions:
   contents: read
@@ -46,4 +47,5 @@ jobs:
           python tests/test_dashboard_uncertain_commit.py -v
           python tests/test_dashboard_process_crash_audit.py -v
           python tests/test_dashboard_consecutive_scan_recovery.py -v
+          python tests/test_dashboard_multiday_recovery.py -v
           python -m py_compile app.py
