@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 
-import pandas as pd
+import pandas as pd\nfrom unittest.mock import patch\n\nimport bot
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -81,6 +81,39 @@ class MarketDataReliabilityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_daily_ohlc(frame)
 
+
+    def test_provider_timeout_and_rate_limit_fail_closed(self):
+        with patch.object(bot.yf, 'download', side_effect=TimeoutError('request timed out')):
+            with self.assertRaisesRegex(ValueError, 'timed out'):
+                bot.load_prices('MSFT')
+        with patch.object(bot.yf, 'download', side_effect=RuntimeError('HTTP 429 Too Many Requests')):
+            with self.assertRaisesRegex(ValueError, 'rate-limited'):
+                bot.load_prices('MSFT')
+
+    def test_provider_empty_and_partial_download_fail_closed_in_scan(self):
+        with patch.object(bot.yf, 'download', return_value=pd.DataFrame()):
+            with self.assertRaisesRegex(ValueError, 'No price history'):
+                bot.load_prices('MSFT')
+        partial = pd.DataFrame({'Open':[10.0], 'High':[11.0], 'Low':[9.0], 'Close':[float('nan')]}, index=pd.to_datetime(['2026-12-04']))
+        with patch.object(bot.yf, 'download', return_value=partial):
+            with self.assertRaisesRegex(ValueError, 'incomplete'):
+                bot.load_prices('MSFT')
+
+    def test_dst_transitions_preserve_exchange_session_closes(self):
+        import exchange_calendars as xcals
+        london, ny = xcals.get_calendar('XLON'), xcals.get_calendar('XNYS')
+        for day in ('2026-03-09', '2026-03-30', '2026-11-02', '2026-11-09'):
+            session = pd.Timestamp(day)
+            self.assertTrue(london.is_session(session))
+            self.assertTrue(ny.is_session(session))
+            self.assertNotEqual(london.session_close(session), ny.session_close(session))
+
+    def test_early_close_is_taken_from_exchange_calendar(self):
+        import exchange_calendars as xcals
+        ny = xcals.get_calendar('XNYS')
+        early_close = pd.Timestamp('2026-11-27')
+        self.assertTrue(ny.is_session(early_close))
+        self.assertLess(ny.session_close(early_close), ny.session_close(pd.Timestamp('2026-11-25')))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
