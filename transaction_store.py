@@ -192,6 +192,7 @@ def commit_state(
     operation: str,
     expected_before_hash: str | None = None,
     expected_financial_hash: str | None = None,
+    replace_financial: bool = False,
     fault_hook=None,
 ) -> str:
     """Commit a complete account snapshot using a recoverable write-ahead journal."""
@@ -212,11 +213,16 @@ def commit_state(
                         "Paper account balances, positions or trades changed in another session. "
                         "Reload and reconcile before retrying."
                     )
-                # Preserve the latest account ledger while accepting dashboard-only metadata.
+                # Preserve the current side of the account that this writer does not own.
                 after = copy.deepcopy(before)
-                for key, value in next_state.items():
-                    if key not in _FINANCIAL_KEYS:
-                        after[key] = copy.deepcopy(value)
+                if replace_financial:
+                    for key in _FINANCIAL_KEYS:
+                        if key in next_state:
+                            after[key] = copy.deepcopy(next_state[key])
+                else:
+                    for key, value in next_state.items():
+                        if key not in _FINANCIAL_KEYS:
+                            after[key] = copy.deepcopy(value)
             else:
                 after = copy.deepcopy(next_state)
             validate_account_ledger(after)
