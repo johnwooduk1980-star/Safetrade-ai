@@ -27,4 +27,4 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Run isolated paper pipeline regressions
-        run: python tests/test_paper_scan_pipeline.py -v
+        run: |\n          python tests/test_paper_scan_pipeline.py -v\n          python tests/test_market_data_reliability.py -v
