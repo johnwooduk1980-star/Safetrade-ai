@@ -38,7 +38,7 @@ class DashboardSharedEngineTests(unittest.TestCase):
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 calls.append((node.func.id, node))
-        self.assertTrue(any(name == "load_secondary_prices" for name, _ in calls))
+        self.assertGreaterEqual(sum(name == "load_reconciled_prices" for name, _ in calls), 3, "scanner, open-position marks and backtest must all use reconciled history")
         shared_calls = [
             node for name, node in calls
             if name == "make_signal"
@@ -53,11 +53,9 @@ class DashboardSharedEngineTests(unittest.TestCase):
         }
         broker = bot.PaperBroker(state)
         prices = pd.DataFrame({"Close": [100.0]}, index=[pd.Timestamp("2025-06-02")])
-        with patch("bot.load_prices", return_value=prices):
-            with patch("bot.load_secondary_prices", side_effect=DataRejected("missing second feed")):
-                with patch("bot.reconcile_ohlc", side_effect=DataRejected("feeds do not reconcile")):
-                    with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
-                        broker.equity()
+        with patch("bot.load_reconciled_prices", side_effect=DataRejected("feeds do not reconcile")):
+            with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                broker.equity()
 
     def test_portfolio_valuation_reconciles_both_feeds_before_marking(self):
         state = {
@@ -67,12 +65,10 @@ class DashboardSharedEngineTests(unittest.TestCase):
         broker = bot.PaperBroker(state)
         prices = pd.DataFrame({"Close": [100.0]}, index=[pd.Timestamp("2025-06-02")])
         secondary = prices.copy()
-        with patch("bot.load_prices", return_value=prices):
-            with patch("bot.load_secondary_prices", return_value=secondary):
-                with patch("bot.reconcile_ohlc") as reconcile:
-                    with patch("bot.price_in_gbp", return_value=75.0):
-                        self.assertAlmostEqual(broker.equity(), 155.0)
-        reconcile.assert_called_once_with(prices, secondary, ticker="AAPL")
+        with patch("bot.load_reconciled_prices", return_value=(prices, secondary)) as load:
+            with patch("bot.price_in_gbp", return_value=75.0):
+                self.assertAlmostEqual(broker.equity(), 155.0)
+        load.assert_called_once_with("AAPL")
 
     def test_usd_conversion_uses_exact_dated_external_rate(self):
         with patch("bot.yf.Ticker") as ticker:
