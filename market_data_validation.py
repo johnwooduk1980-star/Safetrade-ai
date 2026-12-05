@@ -164,6 +164,37 @@ def reconcile_closes(
         )
 
 
+
+def reconcile_ohlc(primary: pd.DataFrame, secondary: Optional[pd.DataFrame], *, ticker: str, tolerance_pct: float = 0.25) -> None:
+    """Reconcile all four adjusted OHLC fields on every primary session."""
+    if secondary is None or secondary.empty:
+        raise DataRejected(f"DATA REJECTED: independent secondary OHLC feed unavailable for {ticker}")
+    left = validate_ohlc(primary, ticker, minimum_candles=250)
+    if not all(column in secondary.columns for column in REQUIRED_OHLC):
+        raise DataRejected(f"DATA REJECTED: secondary OHLC columns incomplete for {ticker}")
+    right = secondary.loc[:, list(REQUIRED_OHLC)].copy()
+    right.index = _normalise_session_index(right.index)
+    if right.index.has_duplicates or not right.index.is_monotonic_increasing:
+        raise DataRejected(f"DATA REJECTED: secondary OHLC dates invalid for {ticker}")
+    for column in REQUIRED_OHLC:
+        right[column] = pd.to_numeric(right[column], errors="coerce")
+    if right.isna().any().any() or not right.apply(lambda col: col.map(lambda value: math.isfinite(float(value)))).all().all():
+        raise DataRejected(f"DATA REJECTED: secondary OHLC has missing/non-finite values for {ticker}")
+    aligned = left.join(right, how="left", lsuffix="_primary", rsuffix="_secondary")
+    secondary_cols = [f"{name}_secondary" for name in REQUIRED_OHLC]
+    if aligned[secondary_cols].isna().any().any() or len(aligned) != len(right):
+        raise DataRejected(f"DATA REJECTED: secondary OHLC does not cover identical sessions for {ticker}")
+    for name in REQUIRED_OHLC:
+        a = aligned[f"{name}_primary"].astype(float)
+        b = aligned[f"{name}_secondary"].astype(float)
+        if (b <= 0).any():
+            raise DataRejected(f"DATA REJECTED: non-positive secondary {name} for {ticker}")
+        discrepancy = (a - b).abs() / a * 100
+        if (discrepancy > tolerance_pct).any():
+            raise DataRejected(f"DATA REJECTED: {ticker} {name} feeds differ by {float(discrepancy.max()):.3f}% (limit {tolerance_pct:.3f}%)")
+
+
+
 def dated_fx_rate(
     fx_frame: pd.DataFrame,
     *,
@@ -242,14 +273,18 @@ def build_signal(
     frame: pd.DataFrame,
     *,
     ticker: str,
-    secondary_close: Optional[pd.Series],
+    secondary_close: Optional[pd.Series] = None,
+    secondary_ohlc: Optional[pd.DataFrame] = None,
     as_of: Optional[pd.Timestamp] = None,
 ) -> dict:
     """Return DATA REJECTED unless all required validations pass."""
     try:
         data = validate_ohlc(frame, ticker)
         validate_market_calendar(data, ticker, as_of=as_of)
-        reconcile_closes(data["Close"], secondary_close, ticker=ticker)
+        if secondary_ohlc is not None:
+            reconcile_ohlc(data, secondary_ohlc, ticker=ticker)
+        else:
+            reconcile_closes(data["Close"], secondary_close, ticker=ticker)
         calculated = calculate_indicators(data)
         last = calculated.iloc[-1]
         required = ["ema_20", "ema_50", "ema_200", "rsi_14", "atr_14"]
