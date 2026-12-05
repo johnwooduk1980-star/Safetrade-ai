@@ -377,6 +377,34 @@ class PaperBrokerTransactionTests(unittest.TestCase):
         self.assertEqual(saved["cash"], 45.0)
         self.assertEqual(saved["last_scan_date"], "05 Dec 2026, 13:00")
 
+    def test_broker_financial_commit_preserves_newer_dashboard_metadata(self):
+        broker = bot.PaperBroker(copy.deepcopy(self.state))
+        metadata = copy.deepcopy(self.state)
+        metadata["last_scan_date"] = "05 Dec 2026, 14:00"
+        commit_state(
+            self.path, metadata, operation="DASHBOARD:SCAN",
+            expected_financial_hash=bot.financial_state_digest(self.state),
+        )
+        with patch.object(bot.PaperBroker, "equity", return_value=50.0):
+            self.assertTrue(broker.buy("AAPL", 100.0, 0.05))
+        saved = load_transactional_state(self.path)
+        self.assertEqual(saved["last_scan_date"], "05 Dec 2026, 14:00")
+        self.assertIn("AAPL", saved["positions"])
+
+    def test_dashboard_metadata_update_does_not_invalidate_broker_revision(self):
+        broker = bot.PaperBroker(copy.deepcopy(self.state))
+        metadata = copy.deepcopy(self.state)
+        metadata["last_scan_date"] = "05 Dec 2026, 14:01"
+        commit_state(
+            self.path, metadata, operation="DASHBOARD:SCAN",
+            expected_financial_hash=bot.financial_state_digest(self.state),
+        )
+        with patch.object(bot.PaperBroker, "equity", return_value=50.0):
+            self.assertTrue(broker.buy("AAPL", 100.0, 0.05))
+        saved = load_transactional_state(self.path)
+        self.assertEqual(saved["last_scan_date"], "05 Dec 2026, 14:01")
+        self.assertEqual(saved["cash"], broker.cash)
+
     def test_two_broker_sessions_cannot_both_commit_from_same_snapshot(self):
         first = bot.PaperBroker(copy.deepcopy(self.state))
         second = bot.PaperBroker(copy.deepcopy(self.state))
