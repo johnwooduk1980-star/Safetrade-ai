@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from independent_market_data import fetch_dated_usd_gbp_rate, fetch_ohlc_history, ohlc_symbol
+from independent_market_data import fetch_dated_usd_gbp_history, fetch_dated_usd_gbp_rate, fetch_ohlc_history, ohlc_symbol
 from market_data_validation import DataRejected, reconcile_ohlc
 
 
@@ -84,6 +84,19 @@ class IndependentProviderTests(unittest.TestCase):
         secondary = primary.drop(primary.index[10])
         with self.assertRaisesRegex(DataRejected, "identical sessions"):
             reconcile_ohlc(primary, secondary, ticker="AAPL")
+
+    def test_historical_fx_series_does_not_fill_missing_sessions(self):
+        payload = {
+            "rates": {
+                "2025-06-02": {"GBP": 0.74},
+                "2025-06-04": {"GBP": 0.75},
+            }
+        }
+        with patch("independent_market_data._request_json", return_value=payload):
+            rates = fetch_dated_usd_gbp_history(date(2025, 6, 2), date(2025, 6, 4))
+        self.assertEqual(len(rates), 2)
+        self.assertNotIn(pd.Timestamp("2025-06-03"), rates.index)
+        self.assertAlmostEqual(float(rates.loc[pd.Timestamp("2025-06-04")]), 0.75)
 
     def test_dated_fx_rate_requires_exact_requested_date(self):
         with patch(
