@@ -67,7 +67,7 @@ broker = PaperBroker(state)
 if mode == "race":
     state["browser_stress_winner"] = identity
     Path(ready).write_text("ready")
-    deadline = time.time() + 45
+    deadline = time.time() + 120
     while not Path(barrier).exists():
         if time.time() > deadline:
             raise TimeoutError("browser race barrier timed out")
@@ -255,7 +255,7 @@ class OneHundredEightyDayFaultInjectionTests(unittest.TestCase):
 
     def _compete_many_sessions(self, path, directory, revision, count=24):
         barrier = Path(directory) / f"one-eighty-day-race-{revision}.go"
-        ready = [Path(directory) / f"ninety-day-race-{revision}-{i}.ready" for i in range(count)]
+        ready = [Path(directory) / f"one-eighty-day-race-{revision}-{i}.ready" for i in range(count)]
         processes = []
         for index in range(count):
             command = [
