@@ -172,7 +172,6 @@ class DashboardProcessCrashAuditTests(unittest.TestCase):
 
     def _assert_complete_snapshot(self, recovered, revision, initial):
         self.assertEqual(revision, 2)
-        self.assertAlmostEqual(recovered["cash"], recovered["cash"], places=12)
         self.assertEqual(recovered["watchlist"], list(TICKERS))
         self.assertEqual(
             set(recovered["processed_candles"]),
@@ -180,6 +179,7 @@ class DashboardProcessCrashAuditTests(unittest.TestCase):
         )
         self.assertTrue(all(value is True for value in recovered["processed_candles"].values()))
         self.assertEqual([row["Ticker"] for row in recovered["last_scan"]], list(TICKERS))
+        self.assertEqual(recovered["last_scan_date"], "05 Dec 2026, 04:00")
         self.assertEqual([trade["ticker"] for trade in recovered["trades"]], ["MSFT", "AAPL"])
         self.assertEqual(
             [trade["reason"] for trade in recovered["trades"]],
