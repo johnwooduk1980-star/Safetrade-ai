@@ -632,9 +632,9 @@ with st.expander("V7 strategy and risk settings"):
 
         **Risk controls**
 
-        - Risk per trade: 0.5%
+        - Risk per trade: 1.0%
         - Maximum position allocation: 20%
-        - Daily loss limit: 1%
+        - Daily loss limit: 2.0%
         - Maximum account drawdown: 5%
         - Estimated transaction cost: 0.1% per side
         - ADX filter is a testable research rule, not proof of an edge
