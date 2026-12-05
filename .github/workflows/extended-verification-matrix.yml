@@ -42,6 +42,8 @@ jobs:
           pip install -r requirements.txt
       - name: Run daily-bar exit sequencing independently
         run: python tests/test_daily_bar_execution.py -v
+      - name: Run V49 recovery, stop, DST and GBP/pence research regressions
+        run: python tests/test_v49_recovery_stop_calendar_audit.py -v
       - name: Run timestamp-aware FX alignment
         run: python tests/test_fx_timestamp_alignment.py -v
       - name: Run synthetic calendar and fee ledger regressions
@@ -68,6 +70,8 @@ jobs:
           pip install -r requirements.txt
       - name: Verify dashboard shared execution contract
         run: python tests/test_dashboard_execution_contract.py -v
+      - name: Run V49 restart idempotency, stale-session and execution edge cases
+        run: python tests/test_v49_recovery_stop_calendar_audit.py -v
       - name: Run dashboard execution and real PaperBroker integration
         run: |
           python -m unittest -v tests.test_dashboard_execution tests.test_dashboard_paperbroker_integration tests.test_dashboard_revision_integration
