@@ -30,7 +30,9 @@ USD-to-GBP conversion now requests the exact historical date from the independen
 
 ## Tests
 
-The independent adapter and reconciliation tests use mocked provider responses. They verify symbol mapping, secret handling, pagination, all-four-field OHLC reconciliation, missing-session rejection, and exact-date FX rejection. They do not establish live provider access or prove that current market prices reconcile.
+The independent adapter and reconciliation tests use mocked provider responses. They verify symbol mapping, secret handling, pagination, all-four-field OHLC reconciliation, missing-session rejection, exact-date FX rejection, and no-forward-fill historical FX behaviour. They do not establish live provider access or prove that current market prices reconcile.
+
+After configuring `OHLC_API_KEY`, run `python scripts/live_data_audit.py` to retrieve both providers' live 2-year histories, reconcile every OHLC field, calculate the latest EMA20/50/200, Wilder RSI14 and Wilder ATR14 values, and audit dated FX coverage for every US trading session. The script is read-only and never modifies the paper account state.
 
 Run locally:
 
