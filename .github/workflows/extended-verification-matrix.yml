@@ -5,7 +5,8 @@ on:
   push:
     branches: [v46-v24-independent-ledger-tests, v47-recovery-calendar-stop-audit]
     paths:
-      - "tests/test_daily_bar_execution.py"\n      - "tests/test_v49_recovery_stop_calendar_audit.py"
+      - "tests/test_daily_bar_execution.py"
+      - "tests/test_v49_recovery_stop_calendar_audit.py"
       - "tests/test_dashboard_repeated_recovery.py"
       - "tests/test_dashboard_execution_contract.py"
       - "tests/test_v47_calendar_fx_audit_output.py"
