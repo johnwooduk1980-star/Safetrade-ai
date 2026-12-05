@@ -252,3 +252,57 @@ def commit_state(
             return after_hash
     except Timeout as exc:
         raise StateIntegrityError("Timed out waiting for the paper-account state lock.") from exc
+
+
+_BACKUP_FORMAT_VERSION = 1
+
+
+def create_state_backup(source_path: str | Path, backup_path: str | Path) -> str:
+    """Create a checksummed, atomically replaced snapshot of a recovered paper account."""
+    source, journal, lock_path = _paths(source_path)
+    destination = Path(backup_path)
+    if source.resolve() == destination.resolve():
+        raise ValueError("Backup destination must differ from the live account file.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(str(lock_path), timeout=10):
+            _recover_locked(source, journal)
+            snapshot = _read_json(source, default={})
+            validate_account_ledger(snapshot)
+            digest = state_digest(snapshot)
+            envelope = {
+                "format_version": _BACKUP_FORMAT_VERSION,
+                "state_hash": digest,
+                "state": snapshot,
+            }
+            atomic_write_json(destination, envelope)
+            return digest
+    except Timeout as exc:
+        raise StateIntegrityError("Timed out waiting to create a consistent account backup.") from exc
+
+
+def restore_state_backup(
+    backup_path: str | Path,
+    target_path: str | Path,
+    *,
+    expected_before_hash: str,
+) -> str:
+    """Restore a verified snapshot only if the caller's target revision still matches."""
+    backup = _read_json(Path(backup_path))
+    required = {"format_version", "state_hash", "state"}
+    if not isinstance(backup, dict) or not required.issubset(backup):
+        raise StateIntegrityError("Backup file is incomplete or has an unsupported format.")
+    if backup["format_version"] != _BACKUP_FORMAT_VERSION:
+        raise StateIntegrityError("Backup format version is not supported.")
+    snapshot = backup["state"]
+    validate_account_ledger(snapshot)
+    if state_digest(snapshot) != backup["state_hash"]:
+        raise StateIntegrityError("Backup checksum failed; restore refused.")
+    if not expected_before_hash:
+        raise ValueError("An expected target revision hash is required for safe restore.")
+    return commit_state(
+        target_path,
+        snapshot,
+        operation="BACKUP_RESTORE",
+        expected_before_hash=expected_before_hash,
+    )
