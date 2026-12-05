@@ -23,3 +23,5 @@ jobs:
         run: python tests/test_aws_backup.py -v
       - name: Compile backup utility
         run: python -m py_compile scripts/aws_backup.py
+      - name: Verify standalone CLI entry point
+        run: python scripts/aws_backup.py --help
