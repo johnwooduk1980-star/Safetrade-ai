@@ -4,15 +4,15 @@ This integration is paper-state backup only. It does not connect to a broker, su
 
 ## Current target
 
-- S3 bucket: **not yet confirmed**. The script intentionally requires the exact bucket name from the AWS console; `<confirmed-bucket-name>` is only a proposed example and is not assumed to exist.
+- S3 bucket: `safetrade-ai-independant-backups` (confirmed visible in account `930307946704` from CloudShell on 2026-12-05). The spelling is **independant** (not independent).
 - Region: `eu-north-1` (Europe/Stockholm; this is the region shown in the AWS console screenshots)
-- Default retention: 30 days, Governance mode
-- Versioning and Object Lock must both be enabled
+- Target default retention: 30 days, Governance mode (not yet configured; console currently shows Default retention Disabled)
+- Versioning and Object Lock are both enabled in the console; verify via CLI before applying retention
 - Public access block: all four controls enabled
 - Default encryption: SSE-S3 (AES-256)
 - Signing: AWS KMS asymmetric RSA-3072 SIGN_VERIFY key; private key material remains in KMS
 
-The bucket was created successfully in the console, but CloudShell later returned `NoSuchBucket`. The CloudShell screenshot showed caller account `930307946704` and an `AccountFullAccessRole` assumed role. That is not enough to prove the console bucket belongs to that account. A bucket ARN such as `arn:aws:s3:::bucket-name` does not include its owning account ID.
+CloudShell `get-caller-identity` confirmed account `930307946704` under `AccountFullAccessRole`. `list-buckets` returned `safetrade-ai-independant-backups`, and `list-objects-v2` against that exact name succeeded with an empty result (bucket currently contains no listed objects). The console showed region `eu-north-1`, Versioning Enabled, Object Lock Enabled, but Object Lock default retention Disabled. The earlier `NoSuchBucket` results came from using the different spelling `independent` rather than the actual `independant`.
 
 ## Read-only S3 endpoint diagnostic
 
@@ -21,7 +21,7 @@ The CLI also provides a `diagnose` command. It reports the active account, calle
 Run it from the same CloudShell session where the mismatch was observed:
 
 ```bash
-export SAFETRADE_S3_BUCKET=safetrade-ai-independent-backups
+export SAFETRADE_S3_BUCKET=safetrade-ai-independant-backups
 export SAFETRADE_AWS_REGION=eu-north-1
 python scripts/aws_backup.py diagnose
 ```
@@ -35,7 +35,7 @@ In the same AWS console session where the bucket is visible, open CloudShell in 
 ```bash
 aws sts get-caller-identity
 aws s3api list-buckets --query 'Buckets[].Name' --output table
-aws s3api get-bucket-location --bucket <exact-bucket-name-from-console> --region eu-north-1
+aws s3api get-bucket-location --bucket safetrade-ai-independant-backups --region eu-north-1
 ```
 
 Expected:
@@ -274,3 +274,13 @@ The trust policy is deliberately restricted to this repository and this branch. 
 - A separate runtime identity on the actual SAFETRADE host is still the preferred mechanism for scheduled state backups. Do not use a GitHub runner as a substitute for access to the host's persistent paper-state file.
 - Do not grant this role broad administrator permissions, `s3:PutObject`, `s3:DeleteObject`, KMS signing, or KMS decryption.
 - No AWS account resources are created by committing these templates. The one-time identity-provider and role setup must be performed by an authorised AWS administrator.
+
+
+## Confirmed CloudShell findings (2026-12-05)
+
+- Caller account: `930307946704`.
+- Caller role: `arn:aws:sts::930307946704:assumed-role/AccountFullAccessRole/...`.
+- `aws s3api list-buckets --query 'Buckets[].Name' --output json` returned `safetrade-ai-independant-backups`.
+- `aws s3api list-objects-v2 --bucket safetrade-ai-independant-backups --max-items 1` succeeded and returned an empty result (`KeyCount` omitted by the displayed response; no object keys were listed).
+- Console screenshot showed bucket region `eu-north-1`, Versioning Enabled, Object Lock Enabled, and Default retention Disabled.
+- No bucket configuration or object upload has yet been performed. Next steps are read-only verification of location, encryption and public access block, followed by explicit approval before applying any configuration changes.
