@@ -228,3 +228,35 @@ journalctl -u safetrade-backup.service --since today
 This systemd unit is a deployment example, not an installed service. Configure alerting on failed service runs and stale backup age; a timer without monitoring is not an operational backup control.
 
 **Important bucket-name safeguard:** the repository does not know the bucket name from your AWS screenshot or account. The name shown in examples is a placeholder only. Set `SAFETRADE_S3_BUCKET` to the exact name you confirm in the AWS console. The CLI exits before making AWS calls if that variable is empty.
+
+
+## GitHub OIDC read-only preflight (no static AWS keys)
+
+The repository includes:
+- `infra/aws/github-oidc-trust-policy.template.json`
+- `infra/aws/github-oidc-preflight-policy.template.json`
+- `.github/workflows/aws-readonly-preflight.yml`
+
+This is a **manual, read-only preflight only**. It does not upload, delete, configure, or restore S3 objects. It does not enable live trading.
+
+### One-time AWS administrator setup
+
+1. In the AWS account that owns the intended backup bucket, create the IAM OIDC identity provider for `https://token.actions.githubusercontent.com` with audience `sts.amazonaws.com`, if it does not already exist.
+2. Replace `<AWS_ACCOUNT_ID>` in the trust-policy template with the verified 12-digit account ID. Create an IAM role (for example, `SafetradeGitHubReadOnlyPreflight`) using that trust policy.
+3. Replace `<EXACT_BUCKET_NAME>` in the permission-policy template with the confirmed bucket name. Attach the resulting policy to that role. Do not add write, delete, KMS-sign, or KMS-decrypt permissions to this preflight role.
+4. In GitHub repository Settings → Secrets and variables → Actions → Variables, add:
+   - `SAFETRADE_AWS_PREFLIGHT_ROLE_ARN`: the new role ARN
+   - `SAFETRADE_AWS_REGION`: the confirmed bucket region
+   - `SAFETRADE_AWS_ACCOUNT_ID`: the verified account ID
+   - `SAFETRADE_S3_BUCKET`: the exact bucket name
+5. Run Actions → **AWS read-only identity and backup preflight** → Run workflow on branch `v62-aws-independent-backup`.
+
+The trust policy is deliberately restricted to this repository and this branch. If the branch name changes, update the trust policy deliberately. The workflow fails closed if account ID or bucket variables are missing or the caller account differs.
+
+### Scope and limitations
+
+- GitHub OIDC avoids long-lived AWS access keys in GitHub.
+- This role only checks caller identity and bucket visibility/configuration. It cannot perform backups or restores.
+- A separate runtime identity on the actual SAFETRADE host is still the preferred mechanism for scheduled state backups. Do not use a GitHub runner as a substitute for access to the host's persistent paper-state file.
+- Do not grant this role broad administrator permissions, `s3:PutObject`, `s3:DeleteObject`, KMS signing, or KMS decryption.
+- No AWS account resources are created by committing these templates. The one-time identity-provider and role setup must be performed by an authorised AWS administrator.
