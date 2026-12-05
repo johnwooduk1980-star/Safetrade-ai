@@ -223,6 +223,20 @@ class TransactionStoreTests(unittest.TestCase):
         self.assertIn(saved["last_worker"], range(8))
         self.assertEqual(saved["cash"], 50.0 - (saved["last_worker"] + 1) * 0.01)
 
+    def test_invalid_cash_or_position_financials_are_rejected_before_commit(self):
+        invalid = copy.deepcopy(self.before)
+        invalid["cash"] = -0.01
+        with self.assertRaisesRegex(StateIntegrityError, "cash is negative"):
+            commit_state(self.path, invalid, operation="INVALID:CASH")
+        invalid = copy.deepcopy(self.before)
+        invalid["positions"]["AAPL"] = {
+            "quantity": float("nan"), "entry": 100.0,
+            "cost": 10.0, "stop": 95.0,
+        }
+        with self.assertRaisesRegex(StateIntegrityError, "non-finite"):
+            commit_state(self.path, invalid, operation="INVALID:POSITION")
+        self.assertEqual(load_transactional_state(self.path), self.before)
+
     def test_corrupt_journal_fails_closed(self):
         atomic_write_json(
             self.path.with_name(self.path.name + ".transaction.json"),
@@ -254,6 +268,32 @@ class PaperBrokerTransactionTests(unittest.TestCase):
     def tearDown(self):
         bot.STATE_FILE = self.original_path
         self.temp.cleanup()
+
+    def test_cash_fee_and_realised_pnl_reconcile_exactly_across_round_trip(self):
+        broker = bot.PaperBroker(copy.deepcopy(self.state))
+        entry_price, exit_price = 100.0, 110.0
+        with patch.object(bot.PaperBroker, "equity", return_value=50.0):
+            self.assertTrue(broker.buy("AAPL", entry_price, 0.05))
+        after_buy = load_transactional_state(self.path)
+        position = after_buy["positions"]["AAPL"]
+        quantity = float(position["quantity"])
+        entry_fee = quantity * entry_price * bot.CONFIG["cost_per_side"]
+        self.assertAlmostEqual(
+            50.0 - after_buy["cash"],
+            quantity * entry_price + entry_fee,
+            places=9,
+        )
+        self.assertAlmostEqual(position["cost"], quantity * entry_price + entry_fee, places=9)
+
+        self.assertTrue(broker.sell("AAPL", exit_price, "fee reconciliation"))
+        after_sell = load_transactional_state(self.path)
+        exit_fee = quantity * exit_price * bot.CONFIG["cost_per_side"]
+        proceeds = quantity * exit_price - exit_fee
+        expected_pnl = proceeds - position["cost"]
+        self.assertAlmostEqual(after_sell["cash"], 50.0 - position["cost"] + proceeds, places=9)
+        self.assertAlmostEqual(after_sell["trades"][-1]["pnl"], round(expected_pnl, 2), places=9)
+        self.assertEqual(after_sell["positions"], {})
+        self.assertEqual(len(after_sell["trades"]), 1)
 
     def test_buy_and_sell_keep_cash_positions_and_trade_ledger_consistent(self):
         broker = bot.PaperBroker(copy.deepcopy(self.state))
