@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 paper_state.json
+paper_state.json.*
 __pycache__/
 .venv/
 
