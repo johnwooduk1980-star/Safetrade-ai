@@ -26,3 +26,12 @@ jobs:
         run: python -m compileall -q .
       - name: Run market-data integrity tests
         run: python -m unittest discover -s tests -v
+      - name: Live provider and historical FX audit (when configured)
+        env:
+          OHLC_API_KEY: ${{ secrets.OHLC_API_KEY }}
+        run: |
+          if [ -n "$OHLC_API_KEY" ]; then
+            python scripts/live_data_audit.py
+          else
+            echo "Skipped: OHLC_API_KEY is not configured; live market data remains unverified."
+          fi
