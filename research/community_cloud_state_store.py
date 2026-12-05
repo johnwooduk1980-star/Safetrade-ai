@@ -35,7 +35,7 @@ class CommunityCloudStateStore:
             payload, allow_nan=False, separators=(",", ":")
         ).encode("utf-8")
         request = Request(
-            self.api_url + "/state",
+            self.api_url if self.api_url.endswith("/state") else self.api_url + "/state",
             data=data,
             method=method,
             headers={
