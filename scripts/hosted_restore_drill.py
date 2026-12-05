@@ -86,6 +86,11 @@ def create(artifact_dir: Path) -> None:
     (artifact_dir / "manifest.json").write_text(
         json.dumps(manifest, sort_keys=True), encoding="utf-8"
     )
+    # Publish a deliberately incomplete payload as a separate test artifact.
+    # It must never be confused with the valid backup artifact.
+    partial = artifact_dir.parent / "v51-incomplete-upload-fixture"
+    partial.mkdir(exist_ok=True)
+    (partial / "paper_state.backup.json").write_bytes(b'{"format_version":')
     print(f"BACKUP_CREATED sha256={digest} bytes={backup.stat().st_size}")
 
 
