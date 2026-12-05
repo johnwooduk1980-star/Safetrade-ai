@@ -16,8 +16,7 @@
         "s3:GetBucketVersioning",
         "s3:GetBucketObjectLockConfiguration",
         "s3:GetBucketPublicAccessBlock",
-        "s3:GetEncryptionConfiguration",
-        "s3:HeadBucket"
+        "s3:GetEncryptionConfiguration"
       ],
       "Resource": "arn:aws:s3:::<EXACT_BUCKET_NAME>"
     }
