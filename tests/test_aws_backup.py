@@ -4,11 +4,14 @@ import io
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+import scripts.aws_backup as aws_backup_module
 
 from scripts.aws_backup import (
     BackupConfigurationError,
@@ -158,6 +161,21 @@ class AwsBackupTests(unittest.TestCase):
             self.assertTrue(result["readback_valid"])
             self.assertEqual(result["store_revision"], 4)
             self.assertEqual(len(self.s3.objects), 3)
+
+    def test_backup_reads_state_under_the_shared_paper_store_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "paper_state.json"
+            source.write_text('{"cash":50}', encoding="utf-8")
+            original_lock = aws_backup_module._exclusive_file_lock
+            with patch(
+                "scripts.aws_backup._exclusive_file_lock",
+                wraps=original_lock,
+            ) as lock:
+                backup_state(
+                    self.s3, self.kms, source, "safetrade-ai-independent-backups",
+                    "eu-north-1", "kms-key", "930307946704",
+                )
+            lock.assert_called_once_with(source.with_name("paper_state.json.lock"))
 
     def test_restore_verifies_signature_and_exact_state_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
