@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -81,6 +83,32 @@ class TransactionStoreTests(unittest.TestCase):
         atomic_write_json(self.path.with_name(self.path.name + ".transaction.json"), journal)
         self.assertEqual(recover_state(self.path), "completed")
         self.assertEqual(load_transactional_state(self.path), after)
+
+    def test_recovery_runs_successfully_in_a_fresh_process(self):
+        after = copy.deepcopy(self.before)
+        after["cash"] = 40.0
+        journal = {
+            "tx_id": "restart-check",
+            "operation": "BUY:AAPL",
+            "before_hash": state_digest(self.before),
+            "after_hash": state_digest(after),
+            "after_state": after,
+        }
+        atomic_write_json(self.path, after)
+        atomic_write_json(self.path.with_name(self.path.name + ".transaction.json"), journal)
+        script = (
+            "from transaction_store import load_transactional_state; "
+            f"state=load_transactional_state({str(self.path)!r}); "
+            "assert state['cash'] == 40.0"
+        )
+        completed = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertFalse(self.path.with_name(self.path.name + ".transaction.json").exists())
 
     def test_unknown_intermediate_state_fails_closed(self):
         after = copy.deepcopy(self.before)
