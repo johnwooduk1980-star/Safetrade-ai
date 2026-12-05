@@ -13,8 +13,8 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: "pip"
@@ -26,12 +26,38 @@ jobs:
         run: python -m compileall -q .
       - name: Run market-data integrity tests
         run: python -m unittest discover -s tests -v
+      - name: Audit Python dependencies
+        run: |
+          python -m pip install pip-audit
+          pip-audit -r requirements.txt
       - name: Live provider and historical FX audit (when configured)
+        id: live_audit
         env:
           OHLC_API_KEY: ${{ secrets.OHLC_API_KEY }}
         run: |
           if [ -n "$OHLC_API_KEY" ]; then
             python scripts/live_data_audit.py
+            echo "result=passed" >> "$GITHUB_OUTPUT"
           else
-            echo "Skipped: OHLC_API_KEY is not configured; live market data remains unverified."
+            echo "result=not_configured" >> "$GITHUB_OUTPUT"
+            echo "Live data audit not run: OHLC_API_KEY is not configured."
+          fi
+      - name: Publish explicit release-gate status
+        if: always()
+        env:
+          AUDIT_OUTCOME: ${{ steps.live_audit.outcome }}
+          AUDIT_RESULT: ${{ steps.live_audit.outputs.result }}
+        run: |
+          if [ "$AUDIT_OUTCOME" = "success" ] && [ "$AUDIT_RESULT" = "passed" ]; then
+            {
+              echo "## V51 release gate: LIVE DATA VERIFIED"
+              echo "Independent OHLC reconciliation and dated FX audit passed."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## V51 release gate: NO-GO"
+              echo "Automated unit tests may pass, but live cross-provider data has not been verified."
+              echo "Audit outcome: $AUDIT_OUTCOME"
+              echo "Audit result: ${AUDIT_RESULT:-not completed}"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
