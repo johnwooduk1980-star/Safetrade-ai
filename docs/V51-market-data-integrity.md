@@ -20,13 +20,17 @@ V51 introduces a fail-closed market-data boundary for the balanced-growth scanne
 - Initial stop distance: 2.5 × ATR(14). Trailing stop distance: 3 × ATR(14).
 - Missing or rejected data must be reported as DATA REJECTED, never converted to BUY or HOLD.
 
-## Current integration boundary
+## Provider integration and current boundary
 
-Yahoo Finance is currently the primary history source. A second independent OHLC provider has not yet been wired into the application. The scanner deliberately passes no secondary close series until that adapter exists, so it will report DATA REJECTED and will not open or close paper positions from an unverified signal. This is intentional fail-closed behaviour, not a successful market scan.
+Yahoo Finance remains the primary history source. `independent_market_data.py` now contains a separate OHLC.io adapter that requests `total_return` daily bars, paginates to completion, maps VUSA.L/VUAG.L/MSFT/AAPL to exchange-qualified symbols, and reads its credential only from `OHLC_API_KEY`. The dashboard requests the second full OHLC history and the shared signal engine reconciles Open, High, Low and Close for every matching session, with a 0.25% per-field tolerance. A missing key, incomplete page, missing session or discrepancy returns DATA REJECTED. The dashboard therefore cannot issue a signal when the independent feed is unavailable.
 
-Dated FX conversion is required for USD quotes. LSE pence quotes are converted to pounds by dividing by 100; GBP quotes are unchanged.
+OHLC.io documents UK listing coverage and 15 years of history on Pro; its current published price is $149/month and Pro is described as internal-use only. The free plan does not cover UK ETFs. Do not purchase or activate a plan without the user's approval. The application adapter is implemented, but actual 250+ candle reconciliation remains unverified until a valid Pro credential is configured in repository/hosted secrets.
+
+USD-to-GBP conversion now requests the exact historical date from the independent Frankfurter/ECB reference-rate service. It never carries a prior day's rate forward; if no exact dated rate exists, conversion is rejected. LSE pence quotes are converted to pounds by dividing by 100; GBP quotes are unchanged. The ECB reference rate is not an executable FX quote and may be unavailable on some US trading sessions, which must remain an explicit rejection rather than a guessed rate.
 
 ## Tests
+
+The independent adapter and reconciliation tests use mocked provider responses. They verify symbol mapping, secret handling, pagination, all-four-field OHLC reconciliation, missing-session rejection, and exact-date FX rejection. They do not establish live provider access or prove that current market prices reconcile.
 
 Run locally:
 
@@ -36,7 +40,7 @@ python -m compileall -q .
 python -m unittest discover -s tests -v
 ```
 
-GitHub Actions runs the same compile and unit-test checks on this branch. A green unit-test run does not establish that a second live data provider is available or that deployment has been approved.
+GitHub Actions runs compile and the complete discovered unit-test suite on this branch. A green mocked adapter test does not establish that a second live data provider is available, that all four actual instruments reconcile, or that deployment has been approved.
 
 ## Safety boundary
 
