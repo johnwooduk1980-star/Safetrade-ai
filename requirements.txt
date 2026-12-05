@@ -4,4 +4,4 @@ pandas>=2.0,<3.0
 yfinance>=0.2.40
 pandas-market-calendars>=4.4,<6
 
-filelock>=3.13,<4
+filelock>=4.2.1,<5
