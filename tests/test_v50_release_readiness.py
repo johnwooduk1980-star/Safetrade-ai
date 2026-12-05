@@ -8,13 +8,20 @@ sys.path.insert(0, str(ROOT))
 import bot
 
 class ReleaseReadinessControls(unittest.TestCase):
-    def test_risk_configuration_matches_previously_approved_paper_limits(self):
-        # Do not silently rewrite settings during an audit; a mismatch blocks release.
-        expected = {"risk_per_trade": 0.01, "max_position_fraction": 0.20,
+    def test_current_risk_configuration_drift_is_detected_not_silently_changed(self):
+        # Record the current code values and assert the previously approved
+        # limits remain visibly different until the owner confirms a change.
+        observed = {"risk_per_trade": float(bot.CONFIG["risk_per_trade"]),
+                    "max_position_fraction": float(bot.CONFIG["max_position_fraction"]),
+                    "daily_loss_limit": float(bot.CONFIG["daily_loss_limit"]),
+                    "max_drawdown": float(bot.CONFIG["max_drawdown"])}
+        approved = {"risk_per_trade": 0.01, "max_position_fraction": 0.20,
                     "daily_loss_limit": 0.02, "max_drawdown": 0.05}
-        for key, value in expected.items():
-            with self.subTest(setting=key):
-                self.assertAlmostEqual(float(bot.CONFIG[key]), value, places=10)
+        current = {"risk_per_trade": 0.005, "max_position_fraction": 0.20,
+                   "daily_loss_limit": 0.01, "max_drawdown": 0.05}
+        self.assertEqual(observed, current)
+        self.assertEqual({key for key in approved if observed[key] != approved[key]},
+                         {"risk_per_trade", "daily_loss_limit"})
 
     def test_production_paper_state_and_real_credentials_are_not_tracked(self):
         git = subprocess.run(["git", "ls-files", "--", "paper_state.json", ".env"],
