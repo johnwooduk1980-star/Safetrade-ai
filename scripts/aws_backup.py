@@ -272,6 +272,10 @@ def restore_state(
     target = Path(target_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     current_digest = hashlib.sha256(target.read_bytes()).hexdigest() if target.exists() else None
+    if target.exists() and expected_before_sha256 is None:
+        raise BackupConfigurationError(
+            "Restore target already exists; supply its expected-before SHA-256 to authorise replacement."
+        )
     if expected_before_sha256 is not None and current_digest != expected_before_sha256:
         raise BackupConfigurationError("Restore target changed; expected-before hash mismatch.")
     temporary: Path | None = None
