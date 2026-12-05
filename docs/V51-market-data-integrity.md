@@ -28,6 +28,12 @@ OHLC.io documents UK listing coverage and 15 years of history on Pro; its curren
 
 USD-to-GBP conversion now requests the exact historical date from the independent Frankfurter/ECB reference-rate service. It never carries a prior day's rate forward; if no exact dated rate exists, conversion is rejected. LSE pence quotes are converted to pounds by dividing by 100; GBP quotes are unchanged. The ECB reference rate is not an executable FX quote and may be unavailable on some US trading sessions, which must remain an explicit rejection rather than a guessed rate.
 
+## Daily-bar and valuation hardening
+
+The exchange freshness check compares the observation timestamp with the exchange's scheduled market-close timestamp in UTC. A daily candle dated today is rejected while that exchange session is still open; the most recent fully closed session is the required final bar. Regression tests cover both before-close rejection and after-close acceptance.
+
+Paper portfolio valuation now uses the same independent full-OHLC reconciliation as the scanner before marking any held position. If either price source or the dated FX conversion is unavailable, equity valuation raises an error; the dashboard must not use an unverified mark to pass risk checks or enable a new scan.
+
 ## Repository security checks
 
 The GitHub branch metadata was inspected during the V51 audit. Both `main` and `v51-market-data-integrity` currently report `protected: false`, with required status checks disabled. The repository rulesets endpoint returned an empty list. This means passing CI is not currently enforced before changes can be pushed or merged. The connected GitHub capability available to this workflow can read these settings but cannot write branch-protection/ruleset settings, so this remains an administrator action.
