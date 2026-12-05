@@ -105,3 +105,10 @@ These tests simulate process termination and concurrent application processes. T
 
 
 Latest hosted verification for the extended backup fault-injection suite: 62 tests passed, including pre/post atomic-replacement process termination, malformed and unsupported backup rejection, invalid-ledger rejection, 25 repeated restore cycles, and simultaneous backup/transaction activity. The hosted dependency audit and CodeQL analysis also passed on the tested code revision. This is still not evidence of off-host disaster recovery or physical power-loss durability.
+
+
+### Isolated-environment restore drill
+
+The restore API accepts an optional fault-injection hook forwarded to the transactional commit boundary. This permits subprocess termination during a restore and verification that a fresh process recovers the separate target to either its exact pre-restore snapshot or the exact backed-up snapshot. V51 tests also create a distinct recovery-target directory and account file, restore a checksummed backup there, verify the original source account remains unchanged, and reject a tampered backup without changing either account.
+
+These are isolated-directory and process-restart tests within the same test host. They are not proof of recovery onto a different physical machine, cloud account, storage provider, or off-site backup service. A provisioned independent host and separately controlled backup credentials remain required for the genuine disaster-recovery drill.
