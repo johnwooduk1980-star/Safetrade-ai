@@ -583,7 +583,7 @@ if st.button("Run V7 5-year profitability test"):
 # V7 RISK SETTINGS
 # --------------------------------------------------
 
-with st.expander("V7 strategy and risk settings"):
+with st.expander("V51 strategy and risk settings"):
 
     st.json(CONFIG)
 
@@ -593,12 +593,12 @@ with st.expander("V7 strategy and risk settings"):
 
         - Bullish 20/50/200 EMA alignment
         - 200-day EMA must be rising over the prior 20 sessions
-        - ADX trend-strength filter: minimum 20
+        - ADX retained as a legacy diagnostic; not an entry gate
         - RSI entry range: 45–68
-        - Exit RSI below 45
+        - Exit RSI below 40
         - Exit when EMA 20 falls below EMA 50
-        - Exit when price closes below EMA 20
-        - Initial stop: 2.0 × ATR
+        - Exit when price closes below EMA 50
+        - Initial stop: 2.5 × ATR
         - Trailing stop: 3 × ATR
 
         **Risk controls**
