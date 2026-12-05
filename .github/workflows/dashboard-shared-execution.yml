@@ -15,6 +15,7 @@ on:
       - "tests/test_dashboard_paperbroker_integration.py"
       - "tests/test_dashboard_fx_conversion.py"
       - "tests/test_dashboard_revision_integration.py"
+      - "tests/test_dashboard_uncertain_commit.py"
       - ".github/workflows/dashboard-shared-execution.yml"
 
 permissions:
@@ -34,6 +35,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Test shared dashboard execution
-        run: python -m unittest -v tests.test_dashboard_execution tests.test_dashboard_paperbroker_integration tests.test_dashboard_fx_conversion tests.test_dashboard_revision_integration
+        run: python -m unittest -v tests.test_dashboard_execution tests.test_dashboard_paperbroker_integration tests.test_dashboard_fx_conversion tests.test_dashboard_revision_integration tests.test_dashboard_uncertain_commit
       - name: Test existing daily-bar, FX and end-to-end paper scan contracts
         run: python -m unittest -v tests.test_legacy_execution_diagnostics tests.test_fx_timestamp_alignment tests.test_paper_scan_pipeline
