@@ -169,3 +169,60 @@ Example daily cron entry at 03:15 UTC:
 ```
 
 This is an example for a Linux host with persistent disk and an attached IAM role. It is not installed by this repository change. Do not use this cron example on a host that does not retain the actual paper-state file between restarts. Configure monitoring/alerting for non-zero exit codes and missed backups before calling the schedule operational.
+
+### systemd timer alternative
+
+For a Linux SAFETRADE host managed by systemd, create a service and timer. Replace the account and key identifiers only after the AWS identity preflight has passed. The host must use an attached IAM role or another approved short-lived credential provider.
+
+`/etc/systemd/system/safetrade-backup.service`:
+
+```ini
+[Unit]
+Description=SAFETRADE paper-state signed S3 backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=safetrade
+Group=safetrade
+WorkingDirectory=/opt/safetrade-ai
+Environment=SAFETRADE_S3_BUCKET=safetrade-ai-independent-backups
+Environment=SAFETRADE_AWS_REGION=eu-north-1
+Environment=SAFETRADE_AWS_ACCOUNT_ID=<verified-account-id>
+Environment=SAFETRADE_KMS_KEY_ID=<kms-key-arn>
+ExecStart=/usr/bin/python3 /opt/safetrade-ai/scripts/aws_backup.py backup --state-file /opt/safetrade-ai/paper_state.json
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/safetrade-ai
+```
+
+`/etc/systemd/system/safetrade-backup.timer`:
+
+```ini
+[Unit]
+Description=Daily SAFETRADE paper-state backup timer
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=5m
+Unit=safetrade-backup.service
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable only after AWS credentials, permissions, bucket verification and a successful manual backup:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now safetrade-backup.timer
+systemctl list-timers safetrade-backup.timer
+systemctl status safetrade-backup.service
+journalctl -u safetrade-backup.service --since today
+```
+
+This systemd unit is a deployment example, not an installed service. Configure alerting on failed service runs and stale backup age; a timer without monitoring is not an operational backup control.
