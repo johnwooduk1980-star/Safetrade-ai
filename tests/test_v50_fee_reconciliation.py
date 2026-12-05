@@ -26,8 +26,7 @@ class FeeReconciliationTests(unittest.TestCase):
         broker = bot.PaperBroker(state)
         fees = (0.0, 0.001, 0.0025)
         exact_realized = 0.0
-        with patch.object(bot, "load_prices", side_effect=lambda symbol: pd.DataFrame({"Close": [100.0]})), \\
-             patch.object(bot, "price_in_gbp", side_effect=lambda symbol, price: float(price)):
+        with patch.object(bot, "load_prices", side_effect=lambda symbol: pd.DataFrame({"Close": [100.0]})), patch.object(bot, "price_in_gbp", side_effect=lambda symbol, price: float(price)):
             for index, fee in enumerate(fees):
                 bot.CONFIG["cost_per_side"] = fee
                 ticker = f"FEE_CASE_{index}"
