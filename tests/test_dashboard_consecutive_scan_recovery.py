@@ -140,7 +140,7 @@ class ConsecutiveScanRecoveryTests(unittest.TestCase):
             state["starting_cash"], places=7,
         )
         self.assertEqual(state["trades"], [])
-        self.assertEqual(len(state["processed_candles"]), expected_revision + 1)
+        self.assertEqual(len(state["processed_candles"]), expected_candles)
         self.assertTrue(all(value is True for value in state["processed_candles"].values()))
         for ticker, position in state["positions"].items():
             self.assertGreater(float(position["quantity"]), 0)
