@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pandas as pd
 
 import bot
+from market_data_validation import DataRejected
 
 
 class DashboardSharedEngineTests(unittest.TestCase):
@@ -44,6 +45,34 @@ class DashboardSharedEngineTests(unittest.TestCase):
             and any(keyword.arg == "secondary_ohlc" for keyword in node.keywords)
         ]
         self.assertTrue(shared_calls, "dashboard must route independent OHLC into shared signal engine")
+
+    def test_portfolio_valuation_requires_independent_ohlc_reconciliation(self):
+        state = {
+            "cash": 0.0,
+            "positions": {"AAPL": {"quantity": 1.0}},
+        }
+        broker = bot.PaperBroker(state)
+        prices = pd.DataFrame({"Close": [100.0]}, index=[pd.Timestamp("2025-06-02")])
+        with patch("bot.load_prices", return_value=prices):
+            with patch("bot.load_secondary_prices", side_effect=DataRejected("missing second feed")):
+                with patch("bot.reconcile_ohlc", side_effect=DataRejected("feeds do not reconcile")):
+                    with self.assertRaisesRegex(RuntimeError, "Equity unavailable"):
+                        broker.equity()
+
+    def test_portfolio_valuation_reconciles_both_feeds_before_marking(self):
+        state = {
+            "cash": 5.0,
+            "positions": {"AAPL": {"quantity": 2.0}},
+        }
+        broker = bot.PaperBroker(state)
+        prices = pd.DataFrame({"Close": [100.0]}, index=[pd.Timestamp("2025-06-02")])
+        secondary = prices.copy()
+        with patch("bot.load_prices", return_value=prices):
+            with patch("bot.load_secondary_prices", return_value=secondary):
+                with patch("bot.reconcile_ohlc") as reconcile:
+                    with patch("bot.price_in_gbp", return_value=75.0):
+                        self.assertAlmostEqual(broker.equity(), 155.0)
+        reconcile.assert_called_once_with(prices, secondary, ticker="AAPL")
 
     def test_usd_conversion_uses_exact_dated_external_rate(self):
         with patch("bot.yf.Ticker") as ticker:
