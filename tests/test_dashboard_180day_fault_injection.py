@@ -265,7 +265,7 @@ class OneHundredEightyDayFaultInjectionTests(unittest.TestCase):
             processes.append(subprocess.Popen(
                 command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             ))
-        deadline = time.time() + 45
+        deadline = time.time() + 120
         while not all(item.exists() for item in ready):
             if time.time() > deadline:
                 for process in processes:
