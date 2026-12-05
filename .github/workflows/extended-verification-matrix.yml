@@ -15,6 +15,7 @@ on:
       - "tests/test_fx_timestamp_alignment.py"
       - "tests/test_v48_calendar_comparison.py"
       - "tests/test_dashboard_180day_fault_injection.py"
+      - "tests/test_release_readiness_edge_cases.py"
       - "scripts/run_v47_calendar_fx_audit.py"
       - ".github/workflows/extended-verification-matrix.yml"
 
@@ -41,6 +42,8 @@ jobs:
           pip install -r requirements.txt
       - name: Run daily-bar exit sequencing independently
         run: python tests/test_daily_bar_execution.py -v
+      - name: Run release-readiness stop, broker and FX edge cases
+        run: python tests/test_release_readiness_edge_cases.py -v
       - name: Run timestamp-aware FX alignment
         run: python tests/test_fx_timestamp_alignment.py -v
       - name: Run synthetic calendar and fee ledger regressions
