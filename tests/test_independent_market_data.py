@@ -79,6 +79,13 @@ class IndependentProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(DataRejected, "High feeds differ"):
             reconcile_ohlc(primary, secondary, ticker="AAPL")
 
+    def test_rejects_impossible_secondary_candle(self):
+        primary = sample_frame()
+        secondary = primary.copy()
+        secondary.iloc[-1, secondary.columns.get_loc("High")] = 1.0
+        with self.assertRaisesRegex(DataRejected, "impossible high/low"):
+            reconcile_ohlc(primary, secondary, ticker="AAPL")
+
     def test_rejects_missing_secondary_session(self):
         primary = sample_frame()
         secondary = primary.drop(primary.index[10])
