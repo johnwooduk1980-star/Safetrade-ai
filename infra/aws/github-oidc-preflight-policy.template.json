@@ -2,10 +2,15 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "ReadOnlySafetradeBackupPreflight",
+      "Sid": "ReadCallerIdentity",
+      "Effect": "Allow",
+      "Action": "sts:GetCallerIdentity",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadOnlySafetradeBackupBucketConfiguration",
       "Effect": "Allow",
       "Action": [
-        "sts:GetCallerIdentity",
         "s3:ListBucket",
         "s3:GetBucketLocation",
         "s3:GetBucketVersioning",
@@ -14,9 +19,7 @@
         "s3:GetEncryptionConfiguration",
         "s3:HeadBucket"
       ],
-      "Resource": [
-        "arn:aws:s3:::<EXACT_BUCKET_NAME>"
-      ]
+      "Resource": "arn:aws:s3:::<EXACT_BUCKET_NAME>"
     }
   ]
 }
