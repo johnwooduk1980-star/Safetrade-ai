@@ -39,6 +39,7 @@ class DashboardSharedEngineTests(unittest.TestCase):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 calls.append((node.func.id, node))
         self.assertGreaterEqual(sum(name == "load_reconciled_prices" for name, _ in calls), 3, "scanner, open-position marks and backtest must all use reconciled history")
+        self.assertFalse(any(name == "load_prices" for name, _ in calls), "dashboard must not bypass the shared reconciled-history loader")
         shared_calls = [
             node for name, node in calls
             if name == "make_signal"
