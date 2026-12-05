@@ -25,9 +25,9 @@ jobs:
         run: python tests/test_aws_backup.py -v
       - name: Run Community Cloud state API tests
         run: python tests/test_community_cloud_state_api.py -v
-      - name: Compile AWS adapter and Lambda code
+      - name: Run remote state adapter tests\n        run: python tests/test_community_cloud_state_store.py -v\n      - name: Compile AWS adapter and Lambda code
         run: |
-          python -m py_compile scripts/aws_backup.py
+          python -m py_compile research/community_cloud_state_store.py\n          python -m py_compile scripts/aws_backup.py
           python -m py_compile infra/aws/community-cloud-state-api/app.py
           python -m py_compile infra/aws/community-cloud-state-api/backup.py
       - name: Verify standalone CLI entry point
