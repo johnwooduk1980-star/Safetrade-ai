@@ -290,6 +290,7 @@ def restore_state_backup(
     target_path: str | Path,
     *,
     expected_before_hash: str,
+    fault_hook=None,
 ) -> str:
     """Restore a verified snapshot only if the caller's target revision still matches."""
     backup = _read_json(Path(backup_path))
