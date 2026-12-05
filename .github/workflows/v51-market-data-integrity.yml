@@ -76,8 +76,10 @@ jobs:
           python-version: "3.11"
       - name: Install restore-drill dependencies
         run: python -m pip install -r requirements.txt
-      - name: Create isolated source backup
-        run: python scripts/hosted_restore_drill.py create "$RUNNER_TEMP/v51-recovery-artifact"
+      - name: Create isolated source backup and self-contained recovery kit
+        run: |
+          python scripts/hosted_restore_drill.py create "$RUNNER_TEMP/v51-recovery-artifact"
+          python -m pip download --no-deps filelock -d "$RUNNER_TEMP/v51-recovery-artifact/recovery-kit/wheels"
       - name: Transfer backup to independent runner
         uses: actions/upload-artifact@v4
         with:
@@ -91,16 +93,41 @@ jobs:
     needs: cross_runner_backup
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      # Deliberately no checkout: the restore kit must be sufficient if the source
+      # repository is unavailable after the backup has been produced.
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - name: Install restore-drill dependencies
-        run: python -m pip install -r requirements.txt
-      - name: Retrieve backup from runner one
+      - name: Retrieve backup and recovery kit from runner one
         uses: actions/download-artifact@v4
         with:
           name: v51-cross-runner-backup
           path: ${{ runner.temp }}/v51-recovery-artifact
-      - name: Restore and independently reconcile on fresh runner
-        run: python scripts/hosted_restore_drill.py restore "$RUNNER_TEMP/v51-recovery-artifact"
+      - name: Install bundled dependency without repository or package-index access
+        run: python -m pip install --no-index --find-links "$RUNNER_TEMP/v51-recovery-artifact/recovery-kit/wheels" filelock
+      - name: Reject corrupted and incomplete backup artifacts without target mutation
+        run: python "$RUNNER_TEMP/v51-recovery-artifact/recovery-kit/hosted_restore_drill.py" verify-failures "$RUNNER_TEMP/v51-recovery-artifact"
+      - name: Restore, repeat recovery and race concurrent restores on fresh runner
+        run: python "$RUNNER_TEMP/v51-recovery-artifact/recovery-kit/hosted_restore_drill.py" restore "$RUNNER_TEMP/v51-recovery-artifact"
+
+  missing_artifact_download:
+    name: Verify missing artifact download fails closed
+    runs-on: ubuntu-latest
+    steps:
+      - name: Attempt to retrieve a deliberately absent artifact
+        id: missing_download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: v51-deliberately-absent-artifact
+          path: ${{ runner.temp }}/v51-missing-artifact
+      - name: Assert missing artifact was rejected
+        if: always()
+        env:
+          DOWNLOAD_OUTCOME: ${{ steps.missing_download.outcome }}
+        run: |
+          if [ "$DOWNLOAD_OUTCOME" != "failure" ]; then
+            echo "Expected missing artifact download to fail closed; got $DOWNLOAD_OUTCOME"
+            exit 1
+          fi
+          echo "MISSING_ARTIFACT_REJECTED_AS_EXPECTED"
