@@ -1,9 +1,14 @@
 """Independent release-readiness edge cases for stops, restart-safe execution and FX time."""
+import sys
+from pathlib import Path
 import unittest
 from copy import deepcopy
 from unittest.mock import patch
 
 import pandas as pd
+
+# Ensure root-level application modules resolve when this test is run as a script.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import bot
 from research.daily_bar_execution import resolve_daily_exit
