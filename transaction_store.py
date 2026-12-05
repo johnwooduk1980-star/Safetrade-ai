@@ -50,6 +50,48 @@ def financial_state_digest(value: dict) -> str:
     return state_digest(projection)
 
 
+def validate_account_ledger(state: dict) -> None:
+    """Reject structurally inconsistent or non-finite financial ledger snapshots."""
+    if not isinstance(state, dict):
+        raise StateIntegrityError("Paper account must be a JSON object.")
+    if "cash" not in state:
+        return  # Permit an empty legacy account before defaults are applied.
+    try:
+        cash = float(state["cash"])
+    except (TypeError, ValueError) as exc:
+        raise StateIntegrityError("Paper account cash is not numeric.") from exc
+    if not math.isfinite(cash) or cash < -1e-8:
+        raise StateIntegrityError("Paper account cash is negative or non-finite.")
+    positions = state.get("positions", {})
+    trades = state.get("trades", [])
+    if not isinstance(positions, dict) or not isinstance(trades, list):
+        raise StateIntegrityError("Positions or closed-trade ledger has an invalid structure.")
+    for ticker, position in positions.items():
+        if not isinstance(position, dict):
+            raise StateIntegrityError(f"Open position {ticker} is not an object.")
+        try:
+            quantity = float(position["quantity"])
+            entry = float(position["entry"])
+            cost = float(position["cost"])
+            stop = float(position["stop"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise StateIntegrityError(f"Open position {ticker} is missing valid financial fields.") from exc
+        if not all(math.isfinite(v) for v in (quantity, entry, cost, stop)):
+            raise StateIntegrityError(f"Open position {ticker} contains non-finite financial values.")
+        if quantity <= 0 or entry <= 0 or cost <= 0 or stop <= 0:
+            raise StateIntegrityError(f"Open position {ticker} contains non-positive financial values.")
+    for index, trade in enumerate(trades):
+        if not isinstance(trade, dict):
+            raise StateIntegrityError(f"Closed trade {index} is not an object.")
+        try:
+            values = (float(trade["entry"]), float(trade["exit"]),
+                      float(trade["quantity"]), float(trade["pnl"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise StateIntegrityError(f"Closed trade {index} is missing valid financial fields.") from exc
+        if not all(math.isfinite(v) for v in values) or min(values[:3]) <= 0:
+            raise StateIntegrityError(f"Closed trade {index} contains invalid financial values.")
+
+
 def _fsync_directory(directory: Path) -> None:
     # Directory fsync is supported on POSIX; Windows does not expose it this way.
     if os.name == "nt":
@@ -106,6 +148,7 @@ def _recover_locked(path: Path, journal_path: Path) -> str:
     if state_digest(journal["after_state"]) != journal["after_hash"]:
         raise StateIntegrityError("Transaction journal checksum failed; manual recovery required.")
     current = _read_json(path, default={})
+    validate_account_ledger(current)
     current_hash = state_digest(current)
     if current_hash == journal["after_hash"]:
         journal_path.unlink()
@@ -176,6 +219,7 @@ def commit_state(
                         after[key] = copy.deepcopy(value)
             else:
                 after = copy.deepcopy(next_state)
+            validate_account_ledger(after)
             after_hash = state_digest(after)
             journal = {
                 "tx_id": str(uuid.uuid4()),
