@@ -137,3 +137,35 @@ The repository tests use fake S3/KMS clients. They prove application logic only;
 ## Release gate
 
 **NO-GO** until the actual account identity is matched, bucket controls verify, KMS key and least-privilege roles are configured, at least one real signed backup is read back, and an independent GitHub-blocked restore passes full ledger reconciliation. No CI workflow in this change accesses AWS credentials or changes AWS resources.
+
+## Least-privilege IAM permissions
+
+Do not use the account-wide `AccountFullAccessRole` for routine backup automation. Create a dedicated runtime role on the host that stores `paper_state.json`. Scope its S3 permissions to this bucket and its object prefix. A separate recovery role should have read-only S3 access and KMS Verify access.
+
+The configuration operator needs the following bucket-level actions on the bucket ARN:
+- `s3:GetBucketLocation`
+- `s3:ListBucket`
+- `s3:GetObjectLockConfiguration`
+- `s3:GetBucketVersioning`
+- `s3:GetEncryptionConfiguration`
+- `s3:GetBucketPublicAccessBlock`
+- `s3:PutBucketVersioning`
+- `s3:PutBucketObjectLockConfiguration`
+- `s3:PutEncryptionConfiguration`
+- `s3:PutBucketPublicAccessBlock`
+
+The backup role needs `s3:PutObject`, `s3:GetObject` and `s3:GetObjectVersion` on `arn:aws:s3:::safetrade-ai-independent-backups/paper-state/*`, plus `s3:GetBucketLocation` and `s3:ListBucket` on the bucket ARN. It needs `kms:Sign` on the one signing-key ARN. The recovery role needs `s3:GetObject` on the same prefix and `kms:Verify` on that key. Do not grant either runtime role `s3:DeleteObject`, `s3:BypassGovernanceRetention`, `kms:ScheduleKeyDeletion` or `kms:PutKeyPolicy`.
+
+The preflight currently calls `ListBuckets` to make account mismatch diagnostics explicit. If the production role must not have account-wide `s3:ListAllMyBuckets`, run preflight as an operator first and use a restricted preflight variant after the bucket is bound to a dedicated role.
+
+## Daily automation on the SAFETRADE host
+
+The state file lives beside `bot.py` as `paper_state.json`. The backup command is designed to run from that same persistent host using its attached IAM role (instance/task role or the host's supported workload identity), not long-lived access keys.
+
+Example daily cron entry at 03:15 UTC:
+
+```cron
+15 3 * * * cd /opt/safetrade-ai && SAFETRADE_S3_BUCKET=safetrade-ai-independent-backups SAFETRADE_AWS_REGION=eu-north-1 SAFETRADE_AWS_ACCOUNT_ID=<verified-account-id> SAFETRADE_KMS_KEY_ID=<kms-key-arn> /usr/bin/python3 scripts/aws_backup.py backup --state-file paper_state.json >> /var/log/safetrade-s3-backup.log 2>&1
+```
+
+This is an example for a Linux host with persistent disk and an attached IAM role. It is not installed by this repository change. Do not use this cron example on a host that does not retain the actual paper-state file between restarts. Configure monitoring/alerting for non-zero exit codes and missed backups before calling the schedule operational.
