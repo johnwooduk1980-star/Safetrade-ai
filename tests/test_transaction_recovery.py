@@ -478,6 +478,86 @@ class TransactionStoreTests(unittest.TestCase):
         self.assertEqual(backup_result, envelope["state_hash"])
         self.assertEqual(saved, expected_after)
 
+
+    def test_restore_into_completely_separate_environment_preserves_source(self):
+        backup_path = Path(self.temp.name) / "recovery-media" / "paper_state.backup.json"
+        isolated_root = Path(self.temp.name) / "separate-environment"
+        isolated_root.mkdir()
+        target_path = isolated_root / "accounts" / "recovered_state.json"
+        original = load_transactional_state(self.path)
+        create_state_backup(self.path, backup_path)
+
+        isolated_initial = {
+            "starting_cash": 7.0, "cash": 7.0, "positions": {}, "trades": [],
+            "day_start_equity": 7.0, "day": "2026-12-04",
+            "peak_equity": 7.0, "locked": False, "environment": "recovery-target",
+        }
+        atomic_write_json(target_path, isolated_initial)
+        target_before_hash = state_digest(isolated_initial)
+
+        source_changed = copy.deepcopy(original)
+        source_changed["cash"] = 44.0
+        source_changed["watchlist"] = ["MSFT"]
+        commit_state(
+            self.path, source_changed, operation="TEST:CHANGE_SOURCE_AFTER_BACKUP",
+            expected_before_hash=state_digest(original),
+        )
+
+        restore_hash = restore_state_backup(
+            backup_path, target_path, expected_before_hash=target_before_hash,
+        )
+        recovered = load_transactional_state(target_path)
+        self.assertEqual(recovered, original)
+        self.assertEqual(restore_hash, state_digest(original))
+        self.assertEqual(load_transactional_state(self.path), source_changed)
+        self.assertNotEqual(self.path.resolve(), target_path.resolve())
+        self.assertNotEqual(self.path.parent.resolve(), target_path.parent.resolve())
+        self.assertFalse(target_path.with_name(target_path.name + ".transaction.json").exists())
+
+    def test_separate_environment_restore_rejects_tampering_without_target_mutation(self):
+        backup_path = Path(self.temp.name) / "separate.backup.json"
+        target_path = Path(self.temp.name) / "isolated" / "account.json"
+        create_state_backup(self.path, backup_path)
+        target_initial = {"cash": 12.0, "positions": {}, "trades": []}
+        atomic_write_json(target_path, target_initial)
+        envelope = __import__("json").loads(backup_path.read_text(encoding="utf-8"))
+        envelope["state"]["cash"] = 999.0
+        atomic_write_json(backup_path, envelope)
+        with self.assertRaisesRegex(StateIntegrityError, "checksum"):
+            restore_state_backup(
+                backup_path, target_path,
+                expected_before_hash=state_digest(target_initial),
+            )
+        self.assertEqual(load_transactional_state(target_path), target_initial)
+        self.assertEqual(load_transactional_state(self.path), self.before)
+
+    def test_separate_environment_restore_recovers_after_process_death_at_each_commit_boundary(self):
+        backup_path = Path(self.temp.name) / "restore-crash.backup.json"
+        create_state_backup(self.path, backup_path)
+        original = load_transactional_state(self.path)
+        phases = (("journal_durable", 91), ("state_durable", 92), ("before_journal_cleanup", 93))
+        for phase, exit_code in phases:
+            target_path = Path(self.temp.name) / f"isolated-{phase}" / "account.json"
+            target_initial = {"cash": 8.0, "positions": {}, "trades": []}
+            atomic_write_json(target_path, target_initial)
+            script = (
+                "import os; from transaction_store import restore_state_backup, state_digest; "
+                f"restore_state_backup({str(backup_path)!r}, {str(target_path)!r}, "
+                f"expected_before_hash={state_digest(target_initial)!r}, "
+                f"fault_hook=lambda current: os._exit({exit_code}) if current == {phase!r} else None)"
+            )
+            crashed = subprocess.run(
+                [sys.executable, "-c", script], capture_output=True, check=False,
+            )
+            self.assertEqual(crashed.returncode, exit_code, phase)
+            recovered = load_transactional_state(target_path)
+            self.assertIn(recovered, (target_initial, original), phase)
+            self.assertFalse(
+                target_path.with_name(target_path.name + ".transaction.json").exists(),
+                phase,
+            )
+            self.assertEqual(load_transactional_state(self.path), original, phase)
+
     def test_corrupt_journal_fails_closed(self):
         atomic_write_json(
             self.path.with_name(self.path.name + ".transaction.json"),
