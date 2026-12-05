@@ -284,7 +284,7 @@ if st.button(
             signal = make_signal(prices)
 
             last_quote = float(prices["Close"].iloc[-1])
-            last_gbp = price_in_gbp(ticker, last_quote)
+            last_gbp = price_in_gbp(ticker, last_quote, asset_timestamp=prices.index[-1])
 
             action = "No action"
 
