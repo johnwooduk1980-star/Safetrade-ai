@@ -181,3 +181,18 @@ The current integration can inspect repository rulesets (none were returned) but
 ## Live market-data and FX reconciliation status
 
 The read-only audit remains implemented in `scripts/live_data_audit.py`, but the latest hosted run reports `OHLC_API_KEY` is not configured and therefore did not query the secondary OHLC provider. No live reconciliation result may be inferred from mocked tests or a green CI job. The provider's paid tier/credential must be explicitly approved and configured before the 2-year OHLC and exact-session ECB FX audit can run. Missing exact-date FX remains a rejection, not a forward-filled value. No live orders are involved.
+
+
+### Signed production restore gate (V51)
+
+A separate production entry point, `scripts/production_restore.py`, now enforces detached Ed25519 authentication before it parses the artifact manifest or invokes the account restore operation. It requires four explicit inputs: the artifact directory, an externally provisioned verification public key, the target account path, and the expected current target-state digest. The restore command does not install or execute code bundled inside the artifact.
+
+Example (only after a signing authority and independently distributed public key have been provisioned):
+
+```bash
+python scripts/production_restore.py /secure/recovery-artifact /secure/offline/backup-verify-public.pem /data/paper_state.json EXPECTED_CURRENT_STATE_SHA256
+```
+
+The signature covers the exact raw `manifest.json` bytes. Only after verification succeeds does the command run the existing manifest/file-inventory checks and call the transactional restore with the caller's expected target revision. Missing signatures, unavailable external keys, wrong keys and altered manifests fail before manifest parsing or target mutation; dedicated regression tests assert this ordering and no-mutation behaviour.
+
+**Important separation:** the existing GitHub-hosted cross-runner drill still uses synthetic test artifacts and its in-artifact hash preflight; no production signing key or public-key secret is configured in that workflow. The new production restore command is not yet wired into that hosted drill because no independently controlled production verification key/signing service exists. Do not describe the current CI backup as cryptographically signed. Production restore remains NO-GO until key custody, signing, external storage and independently launched recovery are provisioned and tested.
