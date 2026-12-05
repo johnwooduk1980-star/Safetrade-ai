@@ -34,6 +34,22 @@ The exchange freshness check compares the observation timestamp with the exchang
 
 Paper portfolio valuation now uses the same independent full-OHLC reconciliation as the scanner before marking any held position. The dashboard uses one `load_reconciled_prices` entry point for scanner signals, open-position marks, broker equity/risk checks and backtest history; direct single-provider price reads are not used by the dashboard. If either price source or the dated FX conversion is unavailable, valuation raises an error; the dashboard must not use an unverified mark to pass risk checks or enable a new scan. Backtests remain historical research only and now require cross-provider reconciliation for the full requested history.
 
+## Transaction recovery and account-ledger consistency
+
+Paper-account writes now use a separate `transaction_store.py` boundary:
+- A cross-platform file lock serializes account reads, recovery and commits across Streamlit worker processes.
+- A complete after-state is written to a write-ahead transaction journal before the account file is atomically replaced.
+- The account file and journal are flushed to disk; directory metadata is flushed on POSIX after replacement.
+- The account-file replacement is the commit point. On restart, recovery removes a journal if the account is already at its after-state, or discards an uncommitted intent if the account is still at its before-state.
+- If persisted state matches neither side, or the journal checksum is invalid, loading fails closed and requires manual reconciliation. The system does not guess which ledger to keep.
+- Buy, sell, risk-lock/day-rollover and trailing-stop/high-water changes are committed as complete snapshots. Cash, open positions and closed-trade history therefore move together.
+- Broker sessions carry an expected state revision. A second stale session cannot overwrite a newer account transaction; it receives a concurrent-state error and must reload.
+- Dashboard-only metadata saves verify the financial ledger has not changed and preserve the latest financial fields from disk.
+
+The regression suite includes prepared-intent recovery, post-replacement recovery, unknown intermediate state, corrupt journal, stale concurrent broker sessions, buy/sell ledger reconciliation, durable trailing stops, and dashboard metadata writes that must not overwrite newer trades.
+
+This is application-level crash recovery for a single JSON account file. It is not a substitute for replicated storage, off-host backups, or a production database. Backups and restore drills remain separate release-readiness checks.
+
 ## Repository security checks
 
 The GitHub branch metadata was inspected during the V51 audit. Both `main` and `v51-market-data-integrity` currently report `protected: false`, with required status checks disabled. The repository rulesets endpoint returned an empty list. This means passing CI is not currently enforced before changes can be pushed or merged. The connected GitHub capability available to this workflow can read these settings but cannot write branch-protection/ruleset settings, so this remains an administrator action.
