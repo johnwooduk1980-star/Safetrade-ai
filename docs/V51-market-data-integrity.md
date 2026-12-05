@@ -137,3 +137,10 @@ These tests use synthetic paper-account data only. They do not upload the user's
 
 
 A separate deliberately truncated backup payload is also uploaded as its own test artifact and downloaded by another job. The receiving job confirms that the manifest is absent and the JSON payload is unparsable, so it cannot be mistaken for a valid backup. This tests delivery and rejection of an incomplete artifact payload. It does not simulate the GitHub upload service dropping a live connection mid-request; that service-level interruption remains outside the available fault-injection controls.
+
+
+### Interrupted transfer and retry checks
+
+The second-runner recovery kit now includes controlled transfer fault injection for both upload and download directions. Each simulated transfer writes half the payload to a staging filename, flushes it, then raises an injected interruption. The test asserts that no final backup filename is published and that the partial staging file is cleaned up. It then retries the full copy, verifies SHA-256 against the independently recorded backup digest, and repeats the same sequence for the download side. This validates the recovery tooling's atomic-publication pattern under an interrupted copy and a subsequent retry.
+
+This does not inject a network fault into GitHub's artifact service itself. GitHub's upload/download actions remain responsible for their own transfer protocol and archive digest. A real GitHub artifact-service outage cannot be simulated from inside a hosted job that depends on that same service; an independently operated storage provider and credentials are still needed to test that failure domain.
