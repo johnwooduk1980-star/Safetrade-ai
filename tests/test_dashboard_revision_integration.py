@@ -28,8 +28,15 @@ class DashboardRevisionIntegrationTests(unittest.TestCase):
 
     def test_dashboard_remains_paper_only(self):
         self.assertIn("PAPER MODE ONLY", self.source)
-        self.assertNotIn("Trading212", self.source)
+        # The dashboard may expose the separately isolated, read-only DEMO
+        # diagnostics panel. It must never wire broker order placement into
+        # the paper execution engine.
+        self.assertIn("PaperBroker", self.source)
+        self.assertIn("collect_demo_diagnostics", self.source)
         self.assertNotIn("place_order", self.source)
+        self.assertNotIn("submit_order", self.source)
+        self.assertNotIn("cancel_order", self.source)
+        self.assertNotIn("modify_order", self.source)
 
 
 if __name__ == "__main__":
