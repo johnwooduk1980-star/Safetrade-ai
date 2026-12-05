@@ -47,7 +47,9 @@ def read_manifest(artifact_dir: Path) -> tuple[Path, dict]:
         raise StateIntegrityError("Artifact manifest and state checksum disagree.")
     kit = artifact_dir / "recovery-kit"
     for filename, key in (("transaction_store.py", "transaction_store_sha256"),
-                          ("hosted_restore_drill.py", "restore_tool_sha256")):
+                          ("hosted_restore_drill.py", "restore_tool_sha256"),
+                          ("backup_signature.py", "signature_verifier_sha256"),
+                          ("production_restore.py", "production_restore_sha256")):
         candidate = kit / filename
         if not candidate.is_file() or hashlib.sha256(candidate.read_bytes()).hexdigest() != manifest.get(key):
             raise StateIntegrityError(f"Recovery kit integrity check failed: {filename}")
@@ -78,12 +80,20 @@ def create(artifact_dir: Path) -> None:
     kit.mkdir(exist_ok=True)
     store_file = kit / "transaction_store.py"
     tool_file = kit / "hosted_restore_drill.py"
+    signature_file = kit / "backup_signature.py"
+    production_restore_file = kit / "production_restore.py"
     shutil.copy2(Path(__file__).resolve().parents[1] / "transaction_store.py", store_file)
     shutil.copy2(Path(__file__), tool_file)
+    shutil.copy2(Path(__file__).with_name("backup_signature.py"), signature_file)
+    shutil.copy2(Path(__file__).with_name("production_restore.py"), production_restore_file)
     (kit / "README.txt").write_text(
-        "Offline SAFETRADE paper-account recovery kit. Install the bundled filelock wheel "
-        "with pip --no-index --find-links wheels filelock, then run hosted_restore_drill.py "
-        "restore ARTIFACT_DIR. Verify manifest hashes before restoring.\n",
+        "Offline SAFETRADE PAPER-ONLY recovery bundle. Do not execute bundled code until "
+        "its digest is checked against a recovery-tool digest obtained independently. "
+        "Install filelock from wheels with pip --no-index --find-links wheels filelock. "
+        "Use a separately trusted copy of production_restore.py and backup_signature.py; "
+        "restore requires an external Ed25519 public key, this artifact directory, target "
+        "path and expected current target SHA-256. Never use an artifact-bundled key. "
+        "This bundle does not provide independent storage or signing-key custody.\n",
         encoding="utf-8",
     )
     wheels = sorted((kit / "wheels").glob("*.whl"))
@@ -97,6 +107,8 @@ def create(artifact_dir: Path) -> None:
         "backup_file_sha256": hashlib.sha256(backup.read_bytes()).hexdigest(),
         "transaction_store_sha256": hashlib.sha256(store_file.read_bytes()).hexdigest(),
         "restore_tool_sha256": hashlib.sha256(tool_file.read_bytes()).hexdigest(),
+        "signature_verifier_sha256": hashlib.sha256(signature_file.read_bytes()).hexdigest(),
+        "production_restore_sha256": hashlib.sha256(production_restore_file.read_bytes()).hexdigest(),
         "dependency_wheels_sha256": {
             wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in wheels
         },
