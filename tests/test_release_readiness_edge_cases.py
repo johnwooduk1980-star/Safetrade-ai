@@ -81,7 +81,7 @@ class StopLossExecutionBoundaryTests(unittest.TestCase):
         self.assertAlmostEqual(state["trades"][-1]["exit"], 7.5, places=10)
         self.assertAlmostEqual(broker.cash, cash_before_exit + expected_proceeds, places=10)
         self.assertAlmostEqual(state["cash"], broker.cash, places=10)
-        self.assertAlmostEqual(state["trades"][-1]["pnl"], expected_proceeds - position["cost"], places=8)
+        self.assertEqual(state["trades"][-1]["pnl"], round(expected_proceeds - position["cost"], 2))
         self.assertNotIn("MSFT", state["positions"])
         self.assertTrue(state["processed_candles"]["MSFT|2026-12-05"])
 
