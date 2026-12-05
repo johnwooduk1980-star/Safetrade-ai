@@ -104,6 +104,8 @@ def main() -> None:
         else "NO-GO"
     )
     print(json.dumps(report, indent=2))
+    if report["release_gate"] != "PASS":
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
