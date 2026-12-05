@@ -2,7 +2,7 @@
 
 ## Current status
 
-This repository is a local, manually triggered Streamlit research dashboard. No hosting provider, production deployment, persistent volume, DNS, TLS configuration, secret store, uptime monitor, alert destination or backup target has been connected or independently verified. This document is a deployment gate, not evidence that hosting is complete.
+This repository is a local, manually triggered Streamlit research dashboard. Yahoo Finance's exchange coverage table lists LSE .L quotes as 20-minute delayed; availability varies by market and instrument. The current daily-OHLC yfinance integration has no live bid/ask feed or quote-level freshness guarantee. Yahoo states that Finance data is informational, not intended for trading/investing, and must not be redistributed. See https://help.yahoo.com/kb/finance/article-exchanges-data-delays-sln2310.html. No hosting provider, production deployment, persistent volume, DNS, TLS configuration, secret store, uptime monitor, alert destination or backup target has been connected or independently verified. This document is a deployment gate, not evidence that hosting is complete.
 
 Do not deploy the protected paper account or copy its state into CI. All drills must use a disposable fixture account in a temporary directory.
 
