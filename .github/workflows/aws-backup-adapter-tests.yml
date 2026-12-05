@@ -5,7 +5,9 @@ on:
     branches: [v62-aws-independent-backup]
     paths:
       - "scripts/aws_backup.py"
-      - "infra/aws/community-cloud-state-api/**"\n      - "research/community_cloud_state_store.py"\n      - "tests/test_community_cloud_state_store.py"
+      - "infra/aws/community-cloud-state-api/**"
+      - "research/community_cloud_state_store.py"
+      - "tests/test_community_cloud_state_store.py"
       - "tests/test_aws_backup.py"
       - "tests/test_community_cloud_state_api.py"
       - ".github/workflows/aws-backup-adapter-tests.yml"
@@ -25,9 +27,12 @@ jobs:
         run: python tests/test_aws_backup.py -v
       - name: Run Community Cloud state API tests
         run: python tests/test_community_cloud_state_api.py -v
-      - name: Run remote state adapter tests\n        run: python tests/test_community_cloud_state_store.py -v\n      - name: Compile AWS adapter and Lambda code
+      - name: Run remote state adapter tests
+        run: python tests/test_community_cloud_state_store.py -v
+      - name: Compile AWS adapter and Lambda code
         run: |
-          python -m py_compile research/community_cloud_state_store.py\n          python -m py_compile scripts/aws_backup.py
+          python -m py_compile research/community_cloud_state_store.py
+          python -m py_compile scripts/aws_backup.py
           python -m py_compile infra/aws/community-cloud-state-api/app.py
           python -m py_compile infra/aws/community-cloud-state-api/backup.py
       - name: Verify standalone CLI entry point
