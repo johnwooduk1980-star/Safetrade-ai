@@ -11,6 +11,7 @@ from market_data_validation import (
     dated_fx_rate,
     reconcile_closes,
     validate_ohlc,
+    validate_market_calendar,
 )
 
 
@@ -87,6 +88,37 @@ class MarketDataValidationTests(unittest.TestCase):
         self.assertGreater(last["atr_14"], 0)
         self.assertGreaterEqual(last["rsi_14"], 0)
         self.assertLessEqual(last["rsi_14"], 100)
+
+    def test_calendar_rejects_stale_latest_candle(self):
+        frame = sample_ohlc()
+        with self.assertRaisesRegex(DataRejected, "latest candle"):
+            validate_market_calendar(
+                frame,
+                "AAPL",
+                as_of=pd.Timestamp("2026-12-05", tz="UTC"),
+            )
+
+    def test_calendar_rejects_missing_exchange_session(self):
+        import pandas_market_calendars as mcal
+
+        calendar = mcal.get_calendar("NASDAQ")
+        schedule = calendar.schedule("2025-01-01", "2026-12-05")
+        sessions = schedule.index[-260:]
+        frame = pd.DataFrame(
+            {
+                "Open": 100.0,
+                "High": 102.0,
+                "Low": 99.0,
+                "Close": 101.0,
+            },
+            index=sessions.delete(100),
+        )
+        with self.assertRaisesRegex(DataRejected, "missing scheduled OHLC sessions"):
+            validate_market_calendar(
+                frame,
+                "AAPL",
+                as_of=pd.Timestamp("2026-12-05", tz="UTC"),
+            )
 
     def test_signal_fails_closed_without_independent_feed(self):
         frame = sample_ohlc()
