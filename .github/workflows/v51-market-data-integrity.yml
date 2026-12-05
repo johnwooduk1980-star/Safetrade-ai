@@ -87,6 +87,43 @@ jobs:
           path: ${{ runner.temp }}/v51-recovery-artifact/
           if-no-files-found: error
           retention-days: 1
+      - name: Upload deliberately incomplete transfer fixture for rejection testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: v51-incomplete-upload-fixture
+          path: ${{ runner.temp }}/v51-incomplete-upload-fixture/
+          if-no-files-found: error
+          retention-days: 1
+
+  verify_incomplete_upload:
+    name: Reject downloaded incomplete upload
+    needs: cross_runner_backup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Download incomplete fixture
+        uses: actions/download-artifact@v4
+        with:
+          name: v51-incomplete-upload-fixture
+          path: ${{ runner.temp }}/v51-incomplete-upload-fixture
+      - name: Assert partial payload cannot be treated as a backup
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("${{ runner.temp }}/v51-incomplete-upload-fixture")
+          backup = root / "paper_state.backup.json"
+          assert backup.is_file(), "fixture missing"
+          assert not (root / "manifest.json").exists(), "partial artifact unexpectedly has a manifest"
+          try:
+              json.loads(backup.read_text(encoding="utf-8"))
+          except json.JSONDecodeError:
+              print("INCOMPLETE_UPLOADED_ARTIFACT_REJECTED")
+          else:
+              raise SystemExit("Incomplete uploaded artifact unexpectedly parsed")
+          PY
 
   cross_runner_restore:
     name: Restore backup on runner two
