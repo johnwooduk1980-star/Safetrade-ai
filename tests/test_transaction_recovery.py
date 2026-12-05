@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import concurrent.futures
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,21 @@ from transaction_store import (
     recover_state,
     state_digest,
 )
+
+
+def _concurrent_commit(path, expected_hash, worker_id):
+    from transaction_store import ConcurrentStateError, commit_state
+    state = load_transactional_state(path)
+    state["cash"] = 50.0 - (worker_id + 1) * 0.01
+    state["last_worker"] = worker_id
+    try:
+        commit_state(
+            path, state, operation=f"WORKER:{worker_id}",
+            expected_before_hash=expected_hash,
+        )
+        return "committed"
+    except ConcurrentStateError:
+        return "stale"
 
 
 class TransactionStoreTests(unittest.TestCase):
@@ -141,6 +157,71 @@ class TransactionStoreTests(unittest.TestCase):
                 self.path, stale, operation="BUY:MSFT",
                 expected_before_hash=state_digest(self.before),
             )
+
+    def test_crash_at_every_commit_boundary_recovers_consistently_repeatedly(self):
+        phases = ("journal_durable", "state_durable", "before_journal_cleanup")
+        for cycle in range(30):
+            before = load_transactional_state(self.path)
+            after = copy.deepcopy(before)
+            after["cash"] = 50.0 - (cycle + 1) * 0.01
+            phase = phases[cycle % len(phases)]
+
+            def crash(current_phase):
+                if current_phase == phase:
+                    raise SystemExit(f"simulated process death at {phase}")
+
+            with self.assertRaisesRegex(SystemExit, "simulated process death"):
+                commit_state(
+                    self.path, after, operation=f"FAULT:{cycle}",
+                    expected_before_hash=state_digest(before),
+                    fault_hook=crash,
+                )
+            recovered = recover_state(self.path)
+            saved = load_transactional_state(self.path)
+            if phase == "journal_durable":
+                self.assertEqual(recovered, "rolled_back")
+                self.assertEqual(saved, before)
+            else:
+                self.assertIn(recovered, {"completed", "clean"})
+                self.assertEqual(saved, after)
+            self.assertFalse(self.path.with_name(self.path.name + ".transaction.json").exists())
+
+    def test_many_sequential_commits_survive_fresh_process_restart(self):
+        for index in range(100):
+            current = load_transactional_state(self.path)
+            updated = copy.deepcopy(current)
+            updated["cash"] = 50.0 - (index + 1) * 0.001
+            updated["sequence"] = index + 1
+            commit_state(
+                self.path, updated, operation=f"SEQUENCE:{index + 1}",
+                expected_before_hash=state_digest(current),
+            )
+        script = (
+            "from transaction_store import load_transactional_state; "
+            f"s=load_transactional_state({str(self.path)!r}); "
+            "assert s['sequence'] == 100; assert abs(s['cash'] - 49.9) < 1e-9"
+        )
+        completed = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(load_transactional_state(self.path)["sequence"], 100)
+
+    def test_simultaneous_processes_only_allow_one_commit_from_same_revision(self):
+        expected = state_digest(self.before)
+        with concurrent.futures.ProcessPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(
+                _concurrent_commit,
+                [str(self.path)] * 8,
+                [expected] * 8,
+                list(range(8)),
+            ))
+        self.assertEqual(outcomes.count("committed"), 1)
+        self.assertEqual(outcomes.count("stale"), 7)
+        saved = load_transactional_state(self.path)
+        self.assertIn(saved["last_worker"], range(8))
+        self.assertEqual(saved["cash"], 50.0 - (saved["last_worker"] + 1) * 0.01)
 
     def test_corrupt_journal_fails_closed(self):
         atomic_write_json(
