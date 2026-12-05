@@ -5,6 +5,7 @@ import math
 from typing import Any
 
 from integrations.instrument_mapping import InstrumentMappingError
+from integrations.reconciliation import reconcile_snapshots
 
 
 class BrokerSnapshotError(ValueError):
@@ -108,3 +109,68 @@ def normalize_positions(
             "wallet_currency": wallet_currency.upper(),
         })
     return result
+
+
+
+def reconcile_trading212_snapshot(
+    local_state: dict[str, Any],
+    account_summary: Any,
+    raw_positions: Any,
+    pending_orders: Any,
+    local_to_broker: dict[str, dict[str, str]],
+    *,
+    local_currency: str = "GBP",
+) -> dict[str, Any]:
+    """Validate raw API payloads, map symbols and run a read-only reconciliation."""
+    account = normalize_account_summary(account_summary)
+    if not account["cash_fully_reconcilable"]:
+        raise BrokerSnapshotError(
+            "Cash held inside Trading 212 Pies is outside the local paper ledger; "
+            "cash reconciliation is blocked."
+        )
+    if not isinstance(pending_orders, list):
+        raise BrokerSnapshotError("Pending orders response must be a list.")
+    broker_to_local = {}
+    for local_symbol, instrument in local_to_broker.items():
+        if not isinstance(instrument, dict) or not isinstance(instrument.get("ticker"), str):
+            raise InstrumentMappingError(f"Invalid mapping for {local_symbol}.")
+        broker_ticker = instrument["ticker"]
+        if broker_ticker in broker_to_local:
+            raise InstrumentMappingError(f"Broker ticker {broker_ticker} maps to multiple local symbols.")
+        broker_to_local[broker_ticker] = local_symbol
+
+    normalized_positions = normalize_positions(raw_positions, broker_to_local)
+    for position in normalized_positions:
+        if position["wallet_currency"] != account["currency"]:
+            raise BrokerSnapshotError(
+                f"Position {position['broker_ticker']} wallet currency does not match "
+                "the account primary currency."
+            )
+
+    local_positions = local_state.get("positions")
+    if not isinstance(local_positions, dict):
+        raise BrokerSnapshotError("Local paper positions must be an object.")
+    mapped_local_positions = {}
+    for local_symbol, position in local_positions.items():
+        if local_symbol not in local_to_broker:
+            raise InstrumentMappingError(
+                f"Local paper position {local_symbol} has no verified broker mapping."
+            )
+        if not isinstance(position, dict):
+            raise BrokerSnapshotError(f"Local paper position {local_symbol} is malformed.")
+        mapped_local_positions[local_to_broker[local_symbol]["ticker"]] = position
+
+    mapped_local_state = dict(local_state)
+    mapped_local_state["positions"] = mapped_local_positions
+    broker_rows = [
+        {"ticker": row["broker_ticker"], "quantity": row["quantity"]}
+        for row in normalized_positions
+    ]
+    return reconcile_snapshots(
+        mapped_local_state,
+        broker_rows,
+        account["cash_for_reconciliation"],
+        broker_currency=account["currency"],
+        local_currency=local_currency,
+        pending_orders=pending_orders,
+    )
