@@ -4,6 +4,7 @@ from __future__ import annotations
 import concurrent.futures
 import hashlib
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -131,6 +132,69 @@ def verify_failures(artifact_dir: Path) -> None:
     print("ARTIFACT_NEGATIVE_TESTS_PASSED")
 
 
+
+def _copy_atomically_with_fault(source: Path, destination: Path, *, interrupt: bool) -> None:
+    """Model a transfer into a staging file; publish only after full verification."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".partial")
+    payload = source.read_bytes()
+    try:
+        with temporary.open("wb") as stream:
+            if interrupt:
+                stream.write(payload[: max(1, len(payload) // 2)])
+                stream.flush()
+                os.fsync(stream.fileno())
+                raise OSError("Injected transfer interruption")
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if hashlib.sha256(temporary.read_bytes()).digest() != hashlib.sha256(payload).digest():
+            raise StateIntegrityError("Transferred file failed SHA-256 verification.")
+        os.replace(temporary, destination)
+    except Exception:
+        # An incomplete staging object must never be published as the final file.
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def verify_interrupted_transfers(artifact_dir: Path) -> None:
+    backup, manifest = read_manifest(artifact_dir)
+    expected = manifest["backup_file_sha256"]
+    with tempfile.TemporaryDirectory(prefix="v51-transfer-faults-") as temp:
+        root = Path(temp)
+        # Upload side: interruption must not create a final object in staging.
+        upload_final = root / "remote-object" / "paper_state.backup.json"
+        try:
+            _copy_atomically_with_fault(backup, upload_final, interrupt=True)
+        except OSError:
+            pass
+        else:
+            raise AssertionError("Injected upload interruption did not interrupt.")
+        if upload_final.exists() or upload_final.with_name(upload_final.name + ".partial").exists():
+            raise AssertionError("Interrupted upload exposed a partial final/staging object.")
+        _copy_atomically_with_fault(backup, upload_final, interrupt=False)
+        if hashlib.sha256(upload_final.read_bytes()).hexdigest() != expected:
+            raise AssertionError("Upload retry checksum mismatch.")
+
+        # Download side: a half-written local file must not be visible as final.
+        download_final = root / "restore-host" / "paper_state.backup.json"
+        try:
+            _copy_atomically_with_fault(upload_final, download_final, interrupt=True)
+        except OSError:
+            pass
+        else:
+            raise AssertionError("Injected download interruption did not interrupt.")
+        if download_final.exists() or download_final.with_name(download_final.name + ".partial").exists():
+            raise AssertionError("Interrupted download exposed a partial final/staging object.")
+        _copy_atomically_with_fault(upload_final, download_final, interrupt=False)
+        if hashlib.sha256(download_final.read_bytes()).hexdigest() != expected:
+            raise AssertionError("Download retry checksum mismatch.")
+    print("INTERRUPTED_UPLOAD_RETRY_PASSED")
+    print("INTERRUPTED_DOWNLOAD_RETRY_PASSED")
+
 def restore(artifact_dir: Path) -> None:
     backup, manifest = read_manifest(artifact_dir)
     target_root = artifact_dir.parent / "fresh-runner-environment"
@@ -183,7 +247,8 @@ def restore(artifact_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in {"create", "restore", "verify-failures"}:
-        raise SystemExit("Usage: hosted_restore_drill.py create|restore|verify-failures ARTIFACT_DIR")
+    if len(sys.argv) != 3 or sys.argv[1] not in {"create", "restore", "verify-failures", "verify-transfers"}:
+        raise SystemExit("Usage: hosted_restore_drill.py create|restore|verify-failures|verify-transfers ARTIFACT_DIR")
     action, directory = sys.argv[1], Path(sys.argv[2])
-    {"create": create, "restore": restore, "verify-failures": verify_failures}[action](directory)
+    {"create": create, "restore": restore, "verify-failures": verify_failures,
+     "verify-transfers": verify_interrupted_transfers}[action](directory)
