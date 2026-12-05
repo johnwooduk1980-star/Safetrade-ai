@@ -230,10 +230,11 @@ class ThirtyDayRecoveryAuditTests(unittest.TestCase):
                         expected_day += 1
                         self.assertEqual(revision, expected_revision)
                         self.assertEqual(len(recovered["processed_candles"]), expected_day)
+                    durable_after_interruption = store.read()[0]
                     self._worker(path, "replay", day)
                     replayed, replay_revision = store.read()
                     self.assertEqual(replay_revision, expected_revision)
-                    self.assertEqual(replayed, recovered if mode == "after_replace" else store.read()[0])
+                    self.assertEqual(replayed, durable_after_interruption)
                 else:
                     self._worker(path, "scan", day)
                     expected_revision += 1
@@ -287,7 +288,8 @@ class ThirtyDayRecoveryAuditTests(unittest.TestCase):
                 drawdown_state["peak_equity"] = 1000.0
                 drawdown_state["day"] = str(bot.date.today())
                 drawdown_broker = PaperBroker(drawdown_state)
-                self.assertFalse(drawdown_broker.buy("NVDA", 10.0, 0.10))
+                with patch.dict(bot.CONFIG, {"daily_loss_limit":0.10,"max_drawdown":0.05}):
+                    self.assertFalse(drawdown_broker.buy("NVDA", 10.0, 0.10))
                 self.assertTrue(drawdown_state["locked"])
 
 if __name__ == "__main__":
