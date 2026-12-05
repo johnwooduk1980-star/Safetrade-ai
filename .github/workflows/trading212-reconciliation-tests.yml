@@ -27,4 +27,5 @@ jobs:
           tests.test_order_recovery
           tests.test_history_pagination
           tests.test_recovery_coordinator
+          tests.test_demo_diagnostics
           -v
