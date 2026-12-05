@@ -112,3 +112,10 @@ Latest hosted verification for the extended backup fault-injection suite: 62 tes
 The restore API accepts an optional fault-injection hook forwarded to the transactional commit boundary. This permits subprocess termination during a restore and verification that a fresh process recovers the separate target to either its exact pre-restore snapshot or the exact backed-up snapshot. V51 tests also create a distinct recovery-target directory and account file, restore a checksummed backup there, verify the original source account remains unchanged, and reject a tampered backup without changing either account.
 
 These are isolated-directory and process-restart tests within the same test host. They are not proof of recovery onto a different physical machine, cloud account, storage provider, or off-site backup service. A provisioned independent host and separately controlled backup credentials remain required for the genuine disaster-recovery drill.
+
+
+### Independent hosted-runner disaster-recovery exercise
+
+The V51 workflow now has two dependent jobs on separate GitHub-hosted Ubuntu runners. Runner one creates a checksummed paper-account backup and manifest, then transfers them using a short-lived Actions artifact. Runner two starts from a fresh hosted environment, downloads the artifact, creates a distinct target account, restores the snapshot, and independently reconciles the restored state digest and recovery marker. It also checks that no transaction journal remains.
+
+This demonstrates cross-runner transfer and restore through GitHub Actions artifact storage. It does not establish off-site retention, independent cloud-account credentials, long-term backup immutability, recovery from GitHub service unavailability, or recovery onto a separately administered customer-controlled host. The artifact is retained for one day for the drill only. Release remains NO-GO until the workflow passes and the broader off-site recovery requirements are independently met.
