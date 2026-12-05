@@ -17,6 +17,7 @@ on:
       - "tests/test_dashboard_revision_integration.py"
       - "tests/test_dashboard_uncertain_commit.py"
       - "tests/test_dashboard_process_crash_audit.py"
+      - "tests/test_dashboard_consecutive_scan_recovery.py"
       - ".github/workflows/dashboard-shared-execution.yml"
 
 permissions:
