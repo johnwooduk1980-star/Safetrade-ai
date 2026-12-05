@@ -21,7 +21,7 @@ In the same AWS console session where the bucket is visible, open CloudShell in 
 ```bash
 aws sts get-caller-identity
 aws s3api list-buckets --query 'Buckets[].Name' --output table
-aws s3api get-bucket-location --bucket safetrade-ai-independent-backups --region eu-north-1
+aws s3api get-bucket-location --bucket <exact-bucket-name-from-console> --region eu-north-1
 ```
 
 Expected:
@@ -37,7 +37,7 @@ Install boto3 in the environment where the script will run:
 
 ```bash
 python -m pip install 'boto3>=1.34,<2'
-export SAFETRADE_S3_BUCKET=safetrade-ai-independent-backups
+export SAFETRADE_S3_BUCKET=<exact-bucket-name-from-console>
 export SAFETRADE_AWS_REGION=eu-north-1
 export SAFETRADE_AWS_ACCOUNT_ID=<verified-12-digit-account-id>
 python scripts/aws_backup.py preflight
@@ -154,7 +154,7 @@ The configuration operator needs the following bucket-level actions on the bucke
 - `s3:PutEncryptionConfiguration`
 - `s3:PutBucketPublicAccessBlock`
 
-The backup role needs `s3:PutObject`, `s3:GetObject` and `s3:GetObjectVersion` on `arn:aws:s3:::safetrade-ai-independent-backups/paper-state/*`, plus `s3:GetBucketLocation` and `s3:ListBucket` on the bucket ARN. It needs `kms:Sign` on the one signing-key ARN. The recovery role needs `s3:GetObject` on the same prefix and `kms:Verify` on that key. Do not grant either runtime role `s3:DeleteObject`, `s3:BypassGovernanceRetention`, `kms:ScheduleKeyDeletion` or `kms:PutKeyPolicy`.
+The backup role needs `s3:PutObject`, `s3:GetObject` and `s3:GetObjectVersion` on `arn:aws:s3:::<exact-bucket-name-from-console>/paper-state/*`, plus `s3:GetBucketLocation` and `s3:ListBucket` on the bucket ARN. It needs `kms:Sign` on the one signing-key ARN. The recovery role needs `s3:GetObject` on the same prefix and `kms:Verify` on that key. Do not grant either runtime role `s3:DeleteObject`, `s3:BypassGovernanceRetention`, `kms:ScheduleKeyDeletion` or `kms:PutKeyPolicy`.
 
 The preflight currently calls `ListBuckets` to make account mismatch diagnostics explicit. If the production role must not have account-wide `s3:ListAllMyBuckets`, run preflight as an operator first and use a restricted preflight variant after the bucket is bound to a dedicated role.
 
@@ -165,7 +165,7 @@ The state file lives beside `bot.py` as `paper_state.json`. The backup command i
 Example daily cron entry at 03:15 UTC:
 
 ```cron
-15 3 * * * cd /opt/safetrade-ai && SAFETRADE_S3_BUCKET=safetrade-ai-independent-backups SAFETRADE_AWS_REGION=eu-north-1 SAFETRADE_AWS_ACCOUNT_ID=<verified-account-id> SAFETRADE_KMS_KEY_ID=<kms-key-arn> /usr/bin/python3 scripts/aws_backup.py backup --state-file paper_state.json >> /var/log/safetrade-s3-backup.log 2>&1
+15 3 * * * cd /opt/safetrade-ai && SAFETRADE_S3_BUCKET=<exact-bucket-name-from-console> SAFETRADE_AWS_REGION=eu-north-1 SAFETRADE_AWS_ACCOUNT_ID=<verified-account-id> SAFETRADE_KMS_KEY_ID=<kms-key-arn> /usr/bin/python3 scripts/aws_backup.py backup --state-file paper_state.json >> /var/log/safetrade-s3-backup.log 2>&1
 ```
 
 This is an example for a Linux host with persistent disk and an attached IAM role. It is not installed by this repository change. Do not use this cron example on a host that does not retain the actual paper-state file between restarts. Configure monitoring/alerting for non-zero exit codes and missed backups before calling the schedule operational.
@@ -187,7 +187,7 @@ Type=oneshot
 User=safetrade
 Group=safetrade
 WorkingDirectory=/opt/safetrade-ai
-Environment=SAFETRADE_S3_BUCKET=safetrade-ai-independent-backups
+Environment=SAFETRADE_S3_BUCKET=<exact-bucket-name-from-console>
 Environment=SAFETRADE_AWS_REGION=eu-north-1
 Environment=SAFETRADE_AWS_ACCOUNT_ID=<verified-account-id>
 Environment=SAFETRADE_KMS_KEY_ID=<kms-key-arn>
