@@ -90,7 +90,19 @@ class MarketDataValidationTests(unittest.TestCase):
         self.assertLessEqual(last["rsi_14"], 100)
 
     def test_calendar_rejects_stale_latest_candle(self):
-        frame = sample_ohlc()
+        import pandas_market_calendars as mcal
+
+        calendar = mcal.get_calendar("NASDAQ")
+        sessions = calendar.schedule("2024-01-01", "2025-12-31").index[-260:]
+        frame = pd.DataFrame(
+            {
+                "Open": 100.0,
+                "High": 102.0,
+                "Low": 99.0,
+                "Close": 101.0,
+            },
+            index=sessions,
+        )
         with self.assertRaisesRegex(DataRejected, "latest candle"):
             validate_market_calendar(
                 frame,
