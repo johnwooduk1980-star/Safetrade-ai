@@ -117,10 +117,15 @@ def collect_demo_diagnostics(
                 "pending_order_count": reconciliation["pending_orders"]["count"],
                 "safe_to_auto_trade": False,
             }
+        reconciliation_needs_review = (
+            local_state is not None
+            and report["checks"]["paper_vs_demo_reconciliation"]["status"] != "MATCH"
+        )
         report["status"] = (
             "VALIDATED_READ_ONLY"
             if account["cash_fully_reconcilable"]
             and not pending_raw
+            and not reconciliation_needs_review
             else "VALIDATED_WITH_MANUAL_REVIEW"
         )
     except Exception as exc:
