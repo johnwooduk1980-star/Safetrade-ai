@@ -88,6 +88,16 @@ def load_secondary_prices(ticker, period="2y"):
 
 
 
+
+def load_reconciled_prices(ticker, period="2y"):
+    """Return primary history only after independent full-OHLC reconciliation."""
+    primary = load_prices(ticker, period=period)
+    secondary = load_secondary_prices(ticker, period=period)
+    reconcile_ohlc(primary, secondary, ticker=ticker)
+    return primary, secondary
+
+
+
 def price_in_gbp(ticker, quote_price, quote_date=None):
     """Convert using a dated same-session FX close; never use an undated spot rate."""
     try:
@@ -210,9 +220,7 @@ class PaperBroker:
         total = self.cash
         for ticker, position in self.positions.items():
             try:
-                history = load_prices(ticker)
-                secondary = load_secondary_prices(ticker)
-                reconcile_ohlc(history, secondary, ticker=ticker)
+                history, _ = load_reconciled_prices(ticker)
                 quote = float(history["Close"].iloc[-1])
                 current_gbp = price_in_gbp(ticker, quote, history.index[-1])
                 quantity = float(position["quantity"])
