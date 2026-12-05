@@ -164,6 +164,48 @@ class PaperBrokerTransactionTests(unittest.TestCase):
         self.assertAlmostEqual(saved_sell["cash"], broker.cash)
         self.assertAlmostEqual(saved_sell["trades"][0]["quantity"], round(quantity, 6))
 
+    def test_trailing_stop_and_high_water_are_durably_committed(self):
+        broker = bot.PaperBroker(copy.deepcopy(self.state))
+        with patch.object(bot.PaperBroker, "equity", return_value=50.0):
+            self.assertTrue(broker.buy("AAPL", 100.0, 0.10))
+        stop = broker.update_trailing_stop("AAPL", 120.0, 0.02)
+        saved = load_transactional_state(self.path)
+        position = saved["positions"]["AAPL"]
+        self.assertEqual(position["high_water"], 120.0)
+        self.assertAlmostEqual(position["stop"], stop)
+        self.assertGreaterEqual(stop, 100.0 * (1 - 0.10))
+
+    def test_dashboard_metadata_save_cannot_overwrite_newer_financial_ledger(self):
+        stale = copy.deepcopy(self.state)
+        newer = copy.deepcopy(self.state)
+        newer["cash"] = 45.0
+        commit_state(self.path, newer, operation="BUY:AAPL")
+        original = bot.STATE_FILE
+        bot.STATE_FILE = self.path
+        try:
+            with self.assertRaises(ConcurrentStateError):
+                bot.save_state(stale)
+        finally:
+            bot.STATE_FILE = original
+        saved = load_transactional_state(self.path)
+        self.assertEqual(saved["cash"], 45.0)
+
+    def test_dashboard_metadata_save_preserves_current_financial_ledger(self):
+        current = copy.deepcopy(self.state)
+        current["cash"] = 45.0
+        commit_state(self.path, current, operation="BUY:AAPL")
+        metadata = copy.deepcopy(current)
+        metadata["last_scan_date"] = "05 Dec 2026, 13:00"
+        original = bot.STATE_FILE
+        bot.STATE_FILE = self.path
+        try:
+            bot.save_state(metadata)
+        finally:
+            bot.STATE_FILE = original
+        saved = load_transactional_state(self.path)
+        self.assertEqual(saved["cash"], 45.0)
+        self.assertEqual(saved["last_scan_date"], "05 Dec 2026, 13:00")
+
     def test_two_broker_sessions_cannot_both_commit_from_same_snapshot(self):
         first = bot.PaperBroker(copy.deepcopy(self.state))
         second = bot.PaperBroker(copy.deepcopy(self.state))
