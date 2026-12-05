@@ -98,7 +98,7 @@ def validate_market_calendar(
     except ImportError as exc:
         raise DataRejected("DATA REJECTED: exchange calendar package unavailable") from exc
 
-    calendar_name = "LSE" if ticker.upper().endswith(".L") else "NYSE"
+    calendar_name = "LSE" if ticker.upper().endswith(".L") else "NASDAQ"
     today = pd.Timestamp(as_of or pd.Timestamp.now(tz="UTC")).tz_localize(None).normalize()
     start = pd.Timestamp(frame.index[0]).tz_localize(None).normalize()
     calendar = mcal.get_calendar(calendar_name)
