@@ -46,7 +46,7 @@ Release blockers and limitations:
 
 1. V51 restores the owner-confirmed paper configuration to 1% risk per trade and a 2% daily-loss lock. Maximum position allocation remains 20% and maximum drawdown lock remains 5%. The change is isolated to the V51 branch and must pass the new config assertion and full regression workflow. It does not change the protected paper account or enable live trading.
 2. .gitignore reduces accidental commits but does not enforce OS permissions, encryption at rest, secure backups, host isolation or deployed-state access control.
-3. GitHub branch-protection settings could not be independently inspected with available permissions. Do not assume V50 is protected.
+3. GitHub returned protected=false for both main and v51-risk-deploy-hardening. The repository rulesets endpoint returned an empty list. Branch protection is therefore confirmed absent on the inspected branches; this is a security blocker, not an unknown setting.
 4. V51's new assurance workflow pins checkout and setup-python to the exact action commit SHAs observed in the successful V50 run. Earlier V49/V50 workflows still contain version tags. Dependencies remain ranged rather than locked; V51 adds weekly Dependabot updates and a pip-audit gate, but a successful scan is still required.
 5. Windows does not receive the POSIX parent-directory fsync guarantee; atomic replacement is tested, but durability differs by OS.
 
