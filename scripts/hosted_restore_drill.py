@@ -66,7 +66,7 @@ def create(artifact_dir: Path) -> None:
     kit.mkdir(exist_ok=True)
     store_file = kit / "transaction_store.py"
     tool_file = kit / "hosted_restore_drill.py"
-    shutil.copy2(Path(__file__).with_name("transaction_store.py"), store_file)
+    shutil.copy2(Path(__file__).resolve().parents[1] / "transaction_store.py", store_file)
     shutil.copy2(Path(__file__), tool_file)
     (kit / "README.txt").write_text(
         "Offline SAFETRADE paper-account recovery kit. Install the bundled filelock wheel "
