@@ -9,8 +9,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-# The recovery kit is self-contained: transaction_store.py sits beside this file.
+# Prefer the bundled module beside this file; fall back to the repository root on runner one.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
 from transaction_store import (
     ConcurrentStateError,
     StateIntegrityError,
