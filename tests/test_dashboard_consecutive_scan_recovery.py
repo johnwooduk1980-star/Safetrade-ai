@@ -39,7 +39,7 @@ DEFAULTS = {
     "processed_candles": {},
 }
 
-WORKER = r\'''
+WORKER = r'''
 import os
 import sys
 from pathlib import Path
@@ -124,7 +124,7 @@ class ConsecutiveScanRecoveryTests(unittest.TestCase):
             msg=f"scan={scan_number}, stdout={result.stdout}, stderr={result.stderr}",
         )
 
-    def _assert_ledger_reconciles(self, state, expected_revision):
+    def _assert_ledger_reconciles(self, state, expected_candles):
         broker = PaperBroker(state)
         self.assertAlmostEqual(broker.cash, state["cash"], places=12)
         self.assertIs(broker.positions, state["positions"])
@@ -172,7 +172,7 @@ class ConsecutiveScanRecoveryTests(unittest.TestCase):
             )
             self.assertEqual(set(revision_two["positions"]), {"MSFT", "AAPL"})
             self.assertEqual([r["Ticker"] for r in revision_two["last_scan"]], ["MSFT", "AAPL"])
-            self._assert_ledger_reconciles(revision_two, expected_revision=2)
+            self._assert_ledger_reconciles(revision_two, expected_candles=2)
 
             # Second scan overlaps MSFT's already-processed candle, advances
             # AAPL to a new candle and adds NVDA. The child dies immediately after
@@ -192,7 +192,7 @@ class ConsecutiveScanRecoveryTests(unittest.TestCase):
             )
             self.assertIn("skip_duplicate", revision_three["last_scan"][0]["Action"])
             self.assertEqual(revision_three["last_scan_date"], "05 Dec 2026, 16:30")
-            self._assert_ledger_reconciles(revision_three, expected_revision=3)
+            self._assert_ledger_reconciles(revision_three, expected_candles=4)
 
             # The old browser tries to persist a speculative change based on
             # revision 1. The shared revision guard rejects it and preserves
