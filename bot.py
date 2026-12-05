@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
-from market_data_validation import DataRejected, build_signal, calculate_indicators, validate_market_calendar, validate_ohlc
+from market_data_validation import DataRejected, build_signal, calculate_indicators, reconcile_ohlc, validate_market_calendar, validate_ohlc
 from independent_market_data import fetch_dated_usd_gbp_rate, fetch_ohlc_history
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
@@ -211,6 +211,8 @@ class PaperBroker:
         for ticker, position in self.positions.items():
             try:
                 history = load_prices(ticker)
+                secondary = load_secondary_prices(ticker)
+                reconcile_ohlc(history, secondary, ticker=ticker)
                 quote = float(history["Close"].iloc[-1])
                 current_gbp = price_in_gbp(ticker, quote, history.index[-1])
                 quantity = float(position["quantity"])
