@@ -1,4 +1,4 @@
-name: Trading 212 reconciliation tests
+name: Trading 212 integration and recovery tests
 
 on:
   push:
@@ -10,12 +10,19 @@ permissions:
   contents: read
 
 jobs:
-  reconciliation-tests:
+  integration-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Run read-only reconciliation tests
-        run: python -m unittest tests.test_reconciliation -v
+      - name: Run adapter, mapping, snapshot and recovery tests
+        run: >-
+          python -m unittest
+          tests.test_trading212_demo
+          tests.test_reconciliation
+          tests.test_instrument_mapping
+          tests.test_broker_snapshot
+          tests.test_order_recovery
+          -v
