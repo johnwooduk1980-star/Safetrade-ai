@@ -62,11 +62,11 @@ V50 run 47496560224 completed successfully on commit a546df0cb9471a80f51eb8f8fc9
 
 ## V51 follow-on status
 
-- Paper configuration: changed on V51 branch to 1% risk per trade and 2% daily loss lock; pending V51 CI confirmation.
+- Paper configuration: restored on V51 branch to 1% risk per trade and 2% daily loss lock. The approved-settings test passed on V51 commit 89bc566476c153b398fe1812325594c4de2d6b3c.
 - Deployment: runbook and temporary backup/restore test added. No host is connected, so production TLS, persistent volume, secret store, access control, monitoring route and real cloud restore remain unverified and cannot be completed from repository access alone.
 - Branch protection: repository rulesets endpoint returned an empty list; branch protection API returned 403 for this integration. Required branch protection is therefore NOT independently confirmed.
-- Dependencies: weekly Dependabot configuration and pip-audit CI gate added; results pending. Requirements remain broad version ranges with no committed lockfile.
-- Market data and execution: current implementation uses Yahoo Finance daily OHLC and daily FX closes; it has no bid/ask feed, order-book depth, quote-level timestamp/latency measurement, live broker fills, partial-fill simulation or market-impact model. Daily-bar stop fills are modelling assumptions, not executable broker evidence. Point-in-time FX alignment and stale FX rejection are unit-tested.
+- Dependencies: pip-audit on V51 commit 89bc566476c153b398fe1812325594c4de2d6b3c reported no known vulnerabilities for the resolved requirements set. Weekly Dependabot configuration and immutable SHA-pinned actions were added on the V51 branch. Dependabot configuration is not active on the default branch until this branch is reviewed and merged; requirements remain broad version ranges with no committed lockfile.
+- Market data and execution: current implementation uses Yahoo Finance daily OHLC and daily FX closes; it has no bid/ask feed, order-book depth, quote-level timestamp/latency measurement, live broker fills, partial-fill simulation or market-impact model. Daily-bar stop fills are modelling assumptions, not executable broker evidence. Point-in-time FX alignment and stale FX rejection passed 5 conversion tests and 15 FX alignment tests on V51 commit 89bc566476c153b398fe1812325594c4de2d6b3c. Yahoo lists LSE .L as 20-minute delayed; this is not an execution-grade feed.
 
 ### External cost and API constraints reviewed
 
