@@ -115,7 +115,7 @@ commit_dashboard_scan(
     lambda value: save_session_state(store, session, value),
     before_snapshot=before,
 )
-\'''
+'''
 
 
 class ConsecutiveScanRecoveryTests(unittest.TestCase):
