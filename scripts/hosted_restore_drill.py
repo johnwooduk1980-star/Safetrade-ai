@@ -1,14 +1,18 @@
-"""Cross-runner backup/restore drill used by the V51 GitHub Actions workflow."""
+"""Cross-runner backup/restore and artifact fault-injection drill."""
 from __future__ import annotations
 
+import concurrent.futures
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
-# Running a script by path puts scripts/, not the repository root, on sys.path.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
+# The recovery kit is self-contained: transaction_store.py sits beside this file.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from transaction_store import (
+    ConcurrentStateError,
+    StateIntegrityError,
     atomic_write_json,
     create_state_backup,
     load_transactional_state,
@@ -16,19 +20,28 @@ from transaction_store import (
     state_digest,
 )
 
+
 def seed_state(cash: float, marker: str) -> dict:
     return {
-        "starting_cash": cash,
-        "cash": cash,
-        "positions": {},
-        "trades": [],
-        "watchlist": ["AAPL", "MSFT"],
-        "day_start_equity": cash,
-        "day": "2026-12-05",
-        "peak_equity": cash,
-        "locked": False,
+        "starting_cash": cash, "cash": cash, "positions": {}, "trades": [],
+        "watchlist": ["AAPL", "MSFT"], "day_start_equity": cash,
+        "day": "2026-12-05", "peak_equity": cash, "locked": False,
         "recovery_marker": marker,
     }
+
+
+def read_manifest(artifact_dir: Path) -> tuple[Path, dict]:
+    backup, manifest_path = artifact_dir / "paper_state.backup.json", artifact_dir / "manifest.json"
+    if not backup.is_file() or not manifest_path.is_file():
+        raise StateIntegrityError("Cross-runner artifact is incomplete.")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("format") != "SAFETRADE_V51_CROSS_RUNNER_RESTORE":
+        raise StateIntegrityError("Unexpected cross-runner manifest format.")
+    envelope = json.loads(backup.read_text(encoding="utf-8"))
+    if envelope.get("state_hash") != manifest.get("state_hash"):
+        raise StateIntegrityError("Artifact manifest and backup checksum disagree.")
+    return backup, manifest
+
 
 def create(artifact_dir: Path) -> None:
     artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -38,57 +51,117 @@ def create(artifact_dir: Path) -> None:
     atomic_write_json(source, original)
     backup = artifact_dir / "paper_state.backup.json"
     digest = create_state_backup(source, backup)
-    manifest = {
+    (artifact_dir / "manifest.json").write_text(json.dumps({
         "format": "SAFETRADE_V51_CROSS_RUNNER_RESTORE",
         "state_hash": digest,
         "source_state_hash": state_digest(original),
-    }
-    (artifact_dir / "manifest.json").write_text(
-        json.dumps(manifest, sort_keys=True), encoding="utf-8"
+        "backup_size": backup.stat().st_size,
+    }, sort_keys=True), encoding="utf-8")
+    # Bundle the restore implementation and its dependency wheel so restore does
+    # not need a checkout of the source repository or the package index.
+    kit = artifact_dir / "recovery-kit"
+    kit.mkdir(exist_ok=True)
+    shutil.copy2(Path(__file__).with_name("transaction_store.py"), kit / "transaction_store.py")
+    shutil.copy2(Path(__file__), kit / "hosted_restore_drill.py")
+    (kit / "README.txt").write_text(
+        "Offline SAFETRADE paper-account recovery kit. Install the bundled filelock wheel "
+        "with pip --no-index --find-links wheels filelock, then run hosted_restore_drill.py "
+        "restore ARTIFACT_DIR. Verify the manifest and backup before restoring.\n",
+        encoding="utf-8",
     )
     print(f"BACKUP_CREATED sha256={digest} bytes={backup.stat().st_size}")
 
-def restore(artifact_dir: Path) -> None:
-    backup = artifact_dir / "paper_state.backup.json"
-    manifest_path = artifact_dir / "manifest.json"
-    if not backup.is_file() or not manifest_path.is_file():
-        raise SystemExit("Cross-runner artifact is incomplete.")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("format") != "SAFETRADE_V51_CROSS_RUNNER_RESTORE":
-        raise SystemExit("Unexpected cross-runner manifest format.")
-    envelope = json.loads(backup.read_text(encoding="utf-8"))
-    if envelope.get("state_hash") != manifest.get("state_hash"):
-        raise SystemExit("Artifact manifest and backup checksum disagree.")
 
+def expect_rejected(directory: Path, label: str) -> None:
+    target = directory / "untouched-target.json"
+    initial = seed_state(7.0, "must-remain-untouched")
+    atomic_write_json(target, initial)
+    before = state_digest(initial)
+    try:
+        backup, manifest = read_manifest(directory)
+        restore_state_backup(backup, target, expected_before_hash=before)
+    except (StateIntegrityError, json.JSONDecodeError, OSError):
+        if state_digest(load_transactional_state(target)) != before:
+            raise AssertionError(f"{label}: rejected artifact mutated target")
+        print(f"REJECTED_SAFELY {label}")
+        return
+    raise AssertionError(f"{label}: invalid artifact was accepted")
+
+
+def verify_failures(artifact_dir: Path) -> None:
+    read_manifest(artifact_dir)
+    with tempfile.TemporaryDirectory(prefix="v51-corrupt-") as temp:
+        root = Path(temp)
+        corrupt = root / "corrupt"
+        shutil.copytree(artifact_dir, corrupt)
+        backup = corrupt / "paper_state.backup.json"
+        raw = backup.read_bytes()
+        backup.write_bytes(raw[:-8] + b"CORRUPT!")
+        expect_rejected(corrupt, "corrupted-backup")
+        incomplete = root / "incomplete"
+        shutil.copytree(artifact_dir, incomplete)
+        (incomplete / "manifest.json").unlink()
+        expect_rejected(incomplete, "missing-manifest")
+        truncated = root / "truncated"
+        shutil.copytree(artifact_dir, truncated)
+        (truncated / "paper_state.backup.json").write_bytes(b'{"format_version":')
+        expect_rejected(truncated, "truncated-backup")
+    print("ARTIFACT_NEGATIVE_TESTS_PASSED")
+
+
+def restore(artifact_dir: Path) -> None:
+    backup, manifest = read_manifest(artifact_dir)
     target_root = artifact_dir.parent / "fresh-runner-environment"
     target = target_root / "accounts" / "paper_state.json"
-    target_root.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
     initial = seed_state(7.0, "fresh-runner-target")
     atomic_write_json(target, initial)
     before_hash = state_digest(initial)
-
-    restored_hash = restore_state_backup(
-        backup, target, expected_before_hash=before_hash
-    )
+    restored_hash = restore_state_backup(backup, target, expected_before_hash=before_hash)
     recovered = load_transactional_state(target)
-    if restored_hash != manifest["state_hash"]:
-        raise SystemExit("Restored digest differs from the runner-one manifest.")
-    if state_digest(recovered) != manifest["source_state_hash"]:
-        raise SystemExit("Recovered state does not match runner-one source state.")
+    if restored_hash != manifest["state_hash"] or state_digest(recovered) != manifest["source_state_hash"]:
+        raise SystemExit("Restored account does not match runner-one source digest.")
     if recovered.get("recovery_marker") != "created-on-runner-one":
         raise SystemExit("Recovered account marker is incorrect.")
-    if target.resolve() == backup.resolve():
-        raise SystemExit("Backup and restore target unexpectedly share a path.")
     journal = target.with_name(target.name + ".transaction.json")
     if journal.exists():
         raise SystemExit("Restore left a transaction journal behind.")
-    print(
-        "CROSS_RUNNER_RESTORE_PASSED "
-        f"sha256={restored_hash} target={target}"
-    )
+
+    # Repeat restores into independent fresh targets, proving idempotent snapshot
+    # recovery without repeatedly overwriting an already-restored account.
+    for index in range(10):
+        repeated = target_root / f"repeat-{index}" / "paper_state.json"
+        state = seed_state(3.0 + index, f"repeat-target-{index}")
+        atomic_write_json(repeated, state)
+        result = restore_state_backup(backup, repeated, expected_before_hash=state_digest(state))
+        if result != manifest["state_hash"] or state_digest(load_transactional_state(repeated)) != manifest["source_state_hash"]:
+            raise AssertionError(f"Repeated restore {index} did not reconcile.")
+    print("REPEATED_RESTORE_PASSED attempts=10")
+
+    # Race independent restore processes/threads against the same target revision.
+    concurrent_target = target_root / "concurrent" / "paper_state.json"
+    concurrent_target.parent.mkdir(parents=True, exist_ok=True)
+    concurrent_initial = seed_state(9.0, "concurrent-target")
+    atomic_write_json(concurrent_target, concurrent_initial)
+    concurrent_hash = state_digest(concurrent_initial)
+    def contender(_: int) -> str:
+        try:
+            restore_state_backup(backup, concurrent_target, expected_before_hash=concurrent_hash)
+            return "committed"
+        except ConcurrentStateError:
+            return "stale"
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(contender, range(8)))
+    if outcomes.count("committed") != 1 or outcomes.count("stale") != 7:
+        raise AssertionError(f"Unexpected concurrent restore outcomes: {outcomes}")
+    if state_digest(load_transactional_state(concurrent_target)) != manifest["source_state_hash"]:
+        raise AssertionError("Concurrent restore final state does not match source.")
+    print("CONCURRENT_RESTORE_PASSED committed=1 stale=7")
+    print(f"CROSS_RUNNER_RESTORE_PASSED sha256={restored_hash} target={target}")
+
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in {"create", "restore"}:
-        raise SystemExit("Usage: hosted_restore_drill.py create|restore ARTIFACT_DIR")
+    if len(sys.argv) != 3 or sys.argv[1] not in {"create", "restore", "verify-failures"}:
+        raise SystemExit("Usage: hosted_restore_drill.py create|restore|verify-failures ARTIFACT_DIR")
     action, directory = sys.argv[1], Path(sys.argv[2])
-    create(directory) if action == "create" else restore(directory)
+    {"create": create, "restore": restore, "verify-failures": verify_failures}[action](directory)
