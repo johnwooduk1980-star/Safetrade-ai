@@ -16,5 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Compile dashboard and DEMO diagnostics
+        run: python -m py_compile app.py integrations/demo_diagnostics.py
       - name: Run read-only adapter tests
         run: python -m unittest tests.test_trading212_demo tests.test_demo_diagnostics -v
