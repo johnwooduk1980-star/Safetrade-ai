@@ -27,6 +27,16 @@ class Trading212APIError(RuntimeError):
         self.status_code = status_code
 
 
+class Trading212RateLimitError(Trading212APIError):
+    """HTTP 429. Exposes Retry-After; the client never automatically retries."""
+    def __init__(self, retry_after: str | None = None) -> None:
+        super().__init__(
+            "Trading 212 DEMO rate limit reached; request was not retried.",
+            status_code=429,
+        )
+        self.retry_after = retry_after
+
+
 class Trading212DemoClient:
     """Minimal read-only client for the Trading 212 DEMO environment."""
 
