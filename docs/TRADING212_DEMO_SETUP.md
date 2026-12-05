@@ -37,3 +37,5 @@ The panel shows the resolved broker ticker for each configured watchlist symbol 
 HTTP 429 and transport failures are not automatically retried. Resolve the API issue and manually run diagnostics again.
 
 A clean schema check is not approval for live trading. The current app remains paper-only.
+
+The dashboard build is also syntax-checked in the DEMO adapter CI workflow.
