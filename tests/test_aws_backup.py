@@ -17,6 +17,7 @@ from scripts.aws_backup import (
     BackupConfigurationError,
     backup_state,
     configure_bucket,
+    diagnose_s3,
     preflight,
     restore_state,
     verify_bucket,
@@ -50,6 +51,9 @@ class FakeS3:
 
     def get_bucket_location(self, **kwargs):
         return {"LocationConstraint": self.location}
+
+    def head_bucket(self, **kwargs):
+        return {}
 
     def list_buckets(self):
         return {"Buckets": [{"Name": "safetrade-ai-independent-backups"}]}
@@ -103,6 +107,51 @@ class AwsBackupTests(unittest.TestCase):
         self.s3 = FakeS3()
         self.kms = FakeKms()
         self.sts = FakeSts()
+
+
+    def test_diagnose_reports_successful_read_only_bucket_checks(self):
+        result = diagnose_s3(self.sts, self.s3, "safetrade-ai-independent-backups")
+        self.assertEqual(result["account"], "930307946704")
+        self.assertTrue(result["read_only"])
+        self.assertTrue(result["list_buckets"]["bucket_visible"])
+        self.assertTrue(result["operations"]["head_bucket"]["ok"])
+        self.assertEqual(result["operations"]["get_bucket_location"]["result"]["location"], "eu-north-1")
+        self.assertEqual(self.s3.calls, [])
+
+    def test_diagnose_preserves_no_such_bucket_after_successful_list(self):
+        class NoSuchBucketError(Exception):
+            response = {
+                "Error": {"Code": "NoSuchBucket", "Message": "The specified bucket does not exist"},
+                "ResponseMetadata": {"HTTPStatusCode": 404},
+            }
+
+        class InconsistentS3(FakeS3):
+            def get_bucket_location(self, **kwargs):
+                raise NoSuchBucketError("not found")
+
+            def head_bucket(self, **kwargs):
+                raise NoSuchBucketError("not found")
+
+            def get_bucket_versioning(self, **kwargs):
+                raise NoSuchBucketError("not found")
+
+            def get_object_lock_configuration(self, **kwargs):
+                raise NoSuchBucketError("not found")
+
+            def get_public_access_block(self, **kwargs):
+                raise NoSuchBucketError("not found")
+
+            def get_bucket_encryption(self, **kwargs):
+                raise NoSuchBucketError("not found")
+
+        s3 = InconsistentS3()
+        result = diagnose_s3(self.sts, s3, "safetrade-ai-independent-backups")
+        self.assertTrue(result["list_buckets"]["bucket_visible"])
+        for operation in result["operations"].values():
+            self.assertFalse(operation["ok"])
+            self.assertEqual(operation["error"]["code"], "NoSuchBucket")
+            self.assertEqual(operation["error"]["http_status"], 404)
+        self.assertEqual(s3.calls, [])
 
     def test_preflight_reports_account_and_bucket(self):
         result = preflight(
