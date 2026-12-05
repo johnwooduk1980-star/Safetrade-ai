@@ -114,10 +114,13 @@ class OrderIntentJournal:
         intents = state.get("intents", {})
         if not isinstance(intents, dict):
             raise ValueError("Order intent journal is malformed.")
+        for intent_id, record in intents.items():
+            if not isinstance(intent_id, str) or not isinstance(record, dict):
+                raise ValueError("Order intent journal contains a malformed record.")
+            if record.get("status") not in VALID_STATUSES:
+                raise ValueError("Order intent journal contains an invalid status.")
         recovered = []
         for intent_id, record in intents.items():
-            if not isinstance(record, dict):
-                raise ValueError(f"Malformed intent record: {intent_id}")
             if record.get("status") == "SUBMISSION_STARTED":
                 recovered.append(self.mark_uncertain(intent_id))
             elif record.get("status") == "UNCERTAIN":
