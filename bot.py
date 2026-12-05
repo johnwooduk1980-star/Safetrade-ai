@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
 import yfinance as yf
+
+from market_data_validation import DataRejected, build_signal, dated_fx_rate, validate_market_calendar, validate_ohlc
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
 DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
@@ -23,9 +25,9 @@ CONFIG = {
     "rsi_max": 68,
     "adx_period": 14,
     "min_adx": 20.0,
-    "rsi_exit": 45,
+    "rsi_exit": 40,
     "trend_slope_lookback": 20,
-    "initial_atr_multiple": 2.0,
+    "initial_atr_multiple": 2.5,
     "trailing_atr_multiple": 3.0,
     "cost_per_side": 0.001,
 }
@@ -69,13 +71,14 @@ def load_prices(ticker, period="2y"):
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(f"Missing price columns for {ticker}: {', '.join(missing)}")
-    df = df.dropna(subset=required).copy()
-    if len(df) < CONFIG["trend_ema"] + 10:
-        raise ValueError("At least 210 daily candles are required for the 200-day trend filter.")
+    # Do not drop, repair, or silently skip incomplete candles.
+    df = validate_ohlc(df, ticker, minimum_candles=250)
+    validate_market_calendar(df, ticker)
     return df
 
 
-def price_in_gbp(ticker, quote_price):
+def price_in_gbp(ticker, quote_price, quote_date=None):
+    """Convert using a dated same-session FX close; never use an undated spot rate."""
     try:
         currency = yf.Ticker(ticker).fast_info.get("currency")
     except Exception:
@@ -86,30 +89,34 @@ def price_in_gbp(ticker, quote_price):
         elif ticker.upper() in {"MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA"}:
             currency = "USD"
         else:
-            raise ValueError(f"Could not determine quote currency for {ticker}.")
+            raise DataRejected(f"DATA REJECTED: quote currency unavailable for {ticker}.")
     raw_currency = str(currency).strip()
     currency = raw_currency.upper()
     price = float(quote_price)
     if not pd.notna(price) or not __import__("math").isfinite(price) or price <= 0:
-        raise ValueError(f"Invalid price for {ticker}.")
-    # Yahoo Finance uses the mixed-case code GBp for pence and GBP for pounds.
-    # Preserve that distinction before normalising other currency codes.
+        raise DataRejected(f"DATA REJECTED: invalid price for {ticker}.")
     if raw_currency == "GBp" or currency in {"GBX", "GBXP"}:
         return price / 100.0
     if currency == "GBP":
         return price
-    fx_tickers = {"USD": "USDGBP=X", "EUR": "EURGBP=X",
-                  "CAD": "CADGBP=X", "AUD": "AUDGBP=X"}
-    if currency not in fx_tickers:
-        raise ValueError(f"Unsupported quote currency: {currency}")
-    fx = yf.download(fx_tickers[currency], period="5d", interval="1d",
-                     auto_adjust=True, progress=False, threads=False)
+    if currency != "USD":
+        raise DataRejected(f"DATA REJECTED: unsupported quote currency {currency} for {ticker}.")
+    if quote_date is None:
+        raise DataRejected(f"DATA REJECTED: dated FX session required for {ticker}.")
+    session = pd.Timestamp(quote_date).tz_localize(None).normalize()
+    fx = yf.download(
+        "USDGBP=X",
+        start=session.strftime("%Y-%m-%d"),
+        end=(session + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
+        interval="1d",
+        auto_adjust=True,
+        progress=False,
+        threads=False,
+    )
     if fx.empty:
-        raise ValueError(f"Could not retrieve {currency}/GBP exchange rate.")
+        raise DataRejected(f"DATA REJECTED: same-session USD/GBP rate unavailable for {ticker}.")
     fx = _normalise_columns(fx)
-    rate = float(fx["Close"].dropna().iloc[-1])
-    if rate <= 0:
-        raise ValueError("Invalid foreign-exchange rate.")
+    rate = dated_fx_rate(fx, required_session=session, ticker=ticker)
     return price * rate
 
 
@@ -149,33 +156,30 @@ def indicators(df):
     return x.dropna()
 
 
-def make_signal(df):
-    """Balanced-growth signal using established trend alignment, not a one-day crossover."""
-    x = indicators(df)
-    if len(x) < 2:
-        raise ValueError("Not enough data to calculate indicators.")
-    last = x.iloc[-1]
-    bullish = (last["ema_slow"] > last["ema_trend"]
-               and last["ema_fast"] > last["ema_slow"]
-               and last["Close"] > last["ema_trend"]
-               and bool(last["ema_trend_rising"]))
-    exit_condition = (last["ema_fast"] < last["ema_slow"]
-                      or last["Close"] < last["ema_fast"]
-                      or last["rsi"] < CONFIG["rsi_exit"])
-    trend_strength_ok = float(last["adx"]) >= CONFIG["min_adx"]
-    if (bullish and trend_strength_ok
-            and CONFIG["rsi_min"] <= last["rsi"] <= CONFIG["rsi_max"]):
-        signal, reason = "BUY", "Rising 200-day trend, bullish EMA alignment, RSI confirmation and ADX filter"
-    elif exit_condition:
-        signal, reason = "SELL", "Trend or momentum exit condition"
-    else:
-        signal, reason = "HOLD", "No confirmed balanced-growth entry or exit"
-    stop_pct = min(0.15, max(0.03, CONFIG["initial_atr_multiple"] * float(last["atr_pct"])))
+def make_signal(df, ticker=None, secondary_close=None):
+    """Balanced-growth signal; no signal without fully validated independent data."""
+    if not ticker:
+        return {
+            "signal": "DATA REJECTED",
+            "reason": "DATA REJECTED: ticker identity required for market-calendar validation",
+            "status": "DATA REJECTED",
+        }
+    result = build_signal(df, ticker=ticker, secondary_close=secondary_close)
+    if result.get("status") != "VALID":
+        return result
+    close = float(result["close"])
+    atr = float(result["atr_14"])
     return {
-        "signal": signal, "rsi": float(last["rsi"]), "stop_pct": stop_pct,
-        "atr_pct": float(last["atr_pct"]),
-        "adx": float(last["adx"]),
-        "trend": "BULLISH" if bullish else "NOT BULLISH", "reason": reason,
+        **result,
+        "atr_pct": atr / close,
+        "stop_pct": (2.5 * atr) / close,
+        "trend": (
+            "BULLISH"
+            if result["ema_20"] > result["ema_50"] > result["ema_200"]
+            and close > result["ema_200"]
+            else "NOT BULLISH"
+        ),
+        "adx": float("nan"),
     }
 
 
@@ -210,8 +214,9 @@ class PaperBroker:
         total = self.cash
         for ticker, position in self.positions.items():
             try:
-                quote = float(load_prices(ticker)["Close"].iloc[-1])
-                current_gbp = price_in_gbp(ticker, quote)
+                history = load_prices(ticker)
+                quote = float(history["Close"].iloc[-1])
+                current_gbp = price_in_gbp(ticker, quote, history.index[-1])
                 quantity = float(position["quantity"])
                 if not __import__("math").isfinite(current_gbp) or current_gbp <= 0:
                     raise ValueError("Invalid converted market price.")
