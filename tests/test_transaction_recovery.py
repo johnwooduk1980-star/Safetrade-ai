@@ -38,6 +38,24 @@ def _concurrent_commit(path, expected_hash, worker_id):
         return "stale"
 
 
+
+def _backup_or_commit(path, backup_path, expected_hash, mode):
+    from transaction_store import create_state_backup, commit_state, load_transactional_state
+    if mode == "backup":
+        return create_state_backup(path, backup_path)
+    state = load_transactional_state(path)
+    state["cash"] = 48.0
+    state["transaction_marker"] = "committed"
+    try:
+        commit_state(
+            path, state, operation="CONCURRENT_BACKUP_TEST",
+            expected_before_hash=expected_hash,
+        )
+        return "committed"
+    except ConcurrentStateError:
+        return "stale"
+
+
 class TransactionStoreTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -367,6 +385,97 @@ class TransactionStoreTests(unittest.TestCase):
                 backup_path, self.path, expected_before_hash=stale_hash,
             )
         self.assertEqual(load_transactional_state(self.path)["cash"], 49.0)
+
+
+    def test_backup_rejects_malformed_version_and_invalid_ledger(self):
+        backup_path = Path(self.temp.name) / "damaged.backup.json"
+        before = load_transactional_state(self.path)
+        backup_path.write_text("{not-json", encoding="utf-8")
+        with self.assertRaisesRegex(StateIntegrityError, "unreadable"):
+            restore_state_backup(
+                backup_path, self.path, expected_before_hash=state_digest(before),
+            )
+        atomic_write_json(backup_path, {
+            "format_version": 999, "state_hash": state_digest(before), "state": before,
+        })
+        with self.assertRaisesRegex(StateIntegrityError, "format version"):
+            restore_state_backup(
+                backup_path, self.path, expected_before_hash=state_digest(before),
+            )
+        invalid = copy.deepcopy(before)
+        invalid["cash"] = -1.0
+        atomic_write_json(backup_path, {
+            "format_version": 1, "state_hash": state_digest(invalid), "state": invalid,
+        })
+        with self.assertRaisesRegex(StateIntegrityError, "cash is negative"):
+            restore_state_backup(
+                backup_path, self.path, expected_before_hash=state_digest(before),
+            )
+        self.assertEqual(load_transactional_state(self.path), before)
+
+    def test_interrupted_backup_before_replace_preserves_previous_backup(self):
+        backup_path = Path(self.temp.name) / "paper_state.backup.json"
+        create_state_backup(self.path, backup_path)
+        original_bytes = backup_path.read_bytes()
+        script = (
+            "import os; from transaction_store import create_state_backup; "
+            f"create_state_backup({str(self.path)!r}, {str(backup_path)!r}, "
+            "fault_hook=lambda phase: os._exit(81) if phase == 'backup_temp_durable' else None)"
+        )
+        crashed = subprocess.run([sys.executable, "-c", script], capture_output=True, check=False)
+        self.assertEqual(crashed.returncode, 81)
+        self.assertEqual(backup_path.read_bytes(), original_bytes)
+        envelope = __import__("json").loads(backup_path.read_text(encoding="utf-8"))
+        self.assertEqual(state_digest(envelope["state"]), envelope["state_hash"])
+
+    def test_interrupted_backup_after_replace_leaves_complete_verified_backup(self):
+        backup_path = Path(self.temp.name) / "new.backup.json"
+        script = (
+            "import os; from transaction_store import create_state_backup; "
+            f"create_state_backup({str(self.path)!r}, {str(backup_path)!r}, "
+            "fault_hook=lambda phase: os._exit(82) if phase == 'backup_replaced_durable' else None)"
+        )
+        crashed = subprocess.run([sys.executable, "-c", script], capture_output=True, check=False)
+        self.assertEqual(crashed.returncode, 82)
+        envelope = __import__("json").loads(backup_path.read_text(encoding="utf-8"))
+        self.assertEqual(envelope["format_version"], 1)
+        self.assertEqual(state_digest(envelope["state"]), envelope["state_hash"])
+
+    def test_repeated_restore_attempts_are_idempotent_and_reconciled(self):
+        backup_path = Path(self.temp.name) / "repeated.backup.json"
+        original = load_transactional_state(self.path)
+        create_state_backup(self.path, backup_path)
+        changed = copy.deepcopy(original)
+        changed["cash"] = 41.0
+        commit_state(
+            self.path, changed, operation="TEST:REPEAT_RESTORE_SETUP",
+            expected_before_hash=state_digest(original),
+        )
+        for attempt in range(25):
+            current = load_transactional_state(self.path)
+            restore_state_backup(
+                backup_path, self.path, expected_before_hash=state_digest(current),
+            )
+            restored = load_transactional_state(self.path)
+            self.assertEqual(restored, original, f"restore attempt {attempt + 1}")
+            self.assertFalse(self.path.with_name(self.path.name + ".transaction.json").exists())
+
+    def test_simultaneous_backup_and_transaction_capture_one_atomic_revision(self):
+        backup_path = Path(self.temp.name) / "racing.backup.json"
+        before = load_transactional_state(self.path)
+        expected = state_digest(before)
+        with concurrent.futures.ProcessPoolExecutor(max_workers=2) as pool:
+            backup_future = pool.submit(_backup_or_commit, str(self.path), str(backup_path), expected, "backup")
+            commit_future = pool.submit(_backup_or_commit, str(self.path), str(backup_path), expected, "commit")
+            backup_result = backup_future.result()
+            commit_result = commit_future.result()
+        self.assertEqual(backup_result, state_digest(before))
+        self.assertIn(commit_result, ("committed", "stale"))
+        envelope = __import__("json").loads(backup_path.read_text(encoding="utf-8"))
+        self.assertEqual(state_digest(envelope["state"]), envelope["state_hash"])
+        self.assertIn(envelope["state"], (before, load_transactional_state(self.path)))
+        saved = load_transactional_state(self.path)
+        self.assertIn(saved, (before, {**before, "cash": 48.0, "transaction_marker": "committed"}))
 
     def test_corrupt_journal_fails_closed(self):
         atomic_write_json(
