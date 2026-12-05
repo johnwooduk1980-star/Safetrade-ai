@@ -1,0 +1,45 @@
+name: AWS read-only identity and backup preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure AWS credentials through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.SAFETRADE_AWS_PREFLIGHT_ROLE_ARN }}
+          aws-region: ${{ vars.SAFETRADE_AWS_REGION }}
+          role-session-name: safetrade-readonly-preflight
+      - name: Verify caller identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws sts get-caller-identity
+      - name: Verify configured bucket visibility and location
+        shell: bash
+        env:
+          BUCKET: ${{ vars.SAFETRADE_S3_BUCKET }}
+          EXPECTED_ACCOUNT: ${{ vars.SAFETRADE_AWS_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$BUCKET"
+          test -n "$EXPECTED_ACCOUNT"
+          ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+          if [ "$ACTUAL_ACCOUNT" != "$EXPECTED_ACCOUNT" ]; then
+            echo "::error::AWS account mismatch: expected $EXPECTED_ACCOUNT, received $ACTUAL_ACCOUNT"
+            exit 1
+          fi
+          aws s3api head-bucket --bucket "$BUCKET"
+          aws s3api get-bucket-location --bucket "$BUCKET"
+          aws s3api get-bucket-versioning --bucket "$BUCKET"
+          aws s3api get-object-lock-configuration --bucket "$BUCKET"
+          aws s3api get-public-access-block --bucket "$BUCKET"
+          aws s3api get-bucket-encryption --bucket "$BUCKET"
