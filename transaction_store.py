@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any
+
+from filelock import FileLock, Timeout
+
+
+class StateIntegrityError(RuntimeError):
+    """Persisted state or transaction journal cannot be safely reconciled."""
+
+
+class ConcurrentStateError(StateIntegrityError):
+    """Another dashboard session changed the account since it was loaded."""
+
+
+def canonical_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def state_digest(value: Any) -> str:
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _fsync_directory(directory: Path) -> None:
+    # Directory fsync is supported on POSIX; Windows does not expose it this way.
+    if os.name == "nt":
+        return
+    fd = os.open(str(directory), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_write_json(path: str | Path, value: Any) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        _fsync_directory(target.parent)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _read_json(path: Path, default: Any = None) -> Any:
+    if not path.exists():
+        return copy.deepcopy(default)
+    try:
+        with path.open("r", encoding="utf-8") as stream:
+            return json.load(stream)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise StateIntegrityError(f"Persisted state is unreadable: {path.name}") from exc
+
+
+def _paths(path: str | Path) -> tuple[Path, Path, Path]:
+    target = Path(path)
+    return target, target.with_name(target.name + ".transaction.json"), target.with_name(target.name + ".lock")
+
+
+def _recover_locked(path: Path, journal_path: Path) -> str:
+    if not journal_path.exists():
+        return "clean"
+    journal = _read_json(journal_path)
+    required = {"tx_id", "operation", "before_hash", "after_hash", "after_state"}
+    if not isinstance(journal, dict) or not required.issubset(journal):
+        raise StateIntegrityError("Transaction journal is incomplete; manual recovery required.")
+    if state_digest(journal["after_state"]) != journal["after_hash"]:
+        raise StateIntegrityError("Transaction journal checksum failed; manual recovery required.")
+    current = _read_json(path, default={})
+    current_hash = state_digest(current)
+    if current_hash == journal["after_hash"]:
+        journal_path.unlink()
+        _fsync_directory(path.parent)
+        return "completed"
+    if current_hash == journal["before_hash"]:
+        journal_path.unlink()
+        _fsync_directory(path.parent)
+        return "rolled_back"
+    raise StateIntegrityError(
+        f"Uncertain transaction {journal['tx_id']}: persisted state matches neither side of the commit. "
+        "Account locked pending manual reconciliation."
+    )
+
+
+def recover_state(path: str | Path) -> str:
+    target, journal, lock_path = _paths(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(str(lock_path), timeout=10):
+            return _recover_locked(target, journal)
+    except Timeout as exc:
+        raise StateIntegrityError("Timed out waiting for the paper-account state lock.") from exc
+
+
+def load_transactional_state(path: str | Path, default: Any = None) -> Any:
+    target, journal, lock_path = _paths(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(str(lock_path), timeout=10):
+            _recover_locked(target, journal)
+            return _read_json(target, default=default)
+    except Timeout as exc:
+        raise StateIntegrityError("Timed out waiting for the paper-account state lock.") from exc
+
+
+def commit_state(
+    path: str | Path,
+    next_state: dict,
+    *,
+    operation: str,
+    expected_before_hash: str | None = None,
+) -> str:
+    """Commit a complete account snapshot using a recoverable write-ahead journal."""
+    target, journal_path, lock_path = _paths(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(str(lock_path), timeout=10):
+            _recover_locked(target, journal_path)
+            before = _read_json(target, default={})
+            before_hash = state_digest(before)
+            if expected_before_hash is not None and before_hash != expected_before_hash:
+                raise ConcurrentStateError(
+                    "Paper account changed in another session. Reload and reconcile before retrying."
+                )
+            after = copy.deepcopy(next_state)
+            after_hash = state_digest(after)
+            journal = {
+                "tx_id": str(uuid.uuid4()),
+                "operation": str(operation),
+                "before_hash": before_hash,
+                "after_hash": after_hash,
+                "after_state": after,
+            }
+            atomic_write_json(journal_path, journal)
+            atomic_write_json(target, after)
+            # The state replacement is the commit point. Recovery can safely
+            # distinguish a committed replacement from an uncommitted intent.
+            journal_path.unlink()
+            _fsync_directory(target.parent)
+            return after_hash
+    except Timeout as exc:
+        raise StateIntegrityError("Timed out waiting for the paper-account state lock.") from exc
