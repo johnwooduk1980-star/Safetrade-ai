@@ -100,7 +100,7 @@ def validate_market_calendar(
 
     calendar_name = "LSE" if ticker.upper().endswith(".L") else "NYSE"
     today = pd.Timestamp(as_of or pd.Timestamp.now(tz="UTC")).tz_localize(None).normalize()
-    start = today - pd.Timedelta(days=20)
+    start = pd.Timestamp(frame.index[0]).tz_localize(None).normalize()
     calendar = mcal.get_calendar(calendar_name)
     schedule = calendar.schedule(start_date=start.date(), end_date=today.date())
     completed = schedule.index
@@ -115,7 +115,7 @@ def validate_market_calendar(
     if len(non_sessions):
         raise DataRejected(
             f"DATA REJECTED: {ticker} contains non-trading dates: "
-            f"{non_sessions.strftime("%Y-%m-%d").tolist()[:3]}"
+            f"{non_sessions.strftime('%Y-%m-%d').tolist()[:3]}"
         )
     expected = pd.Timestamp(sessions[-1])
     actual = pd.Timestamp(frame.index[-1]).tz_localize(None).normalize()
