@@ -32,7 +32,7 @@ USD-to-GBP conversion now requests the exact historical date from the independen
 
 The exchange freshness check compares the observation timestamp with the exchange's scheduled market-close timestamp in UTC. A daily candle dated today is rejected while that exchange session is still open; the most recent fully closed session is the required final bar. Regression tests cover both before-close rejection and after-close acceptance.
 
-Paper portfolio valuation now uses the same independent full-OHLC reconciliation as the scanner before marking any held position. If either price source or the dated FX conversion is unavailable, equity valuation raises an error; the dashboard must not use an unverified mark to pass risk checks or enable a new scan.
+Paper portfolio valuation now uses the same independent full-OHLC reconciliation as the scanner before marking any held position. The dashboard uses one `load_reconciled_prices` entry point for scanner signals, open-position marks, broker equity/risk checks and backtest history; direct single-provider price reads are not used by the dashboard. If either price source or the dated FX conversion is unavailable, valuation raises an error; the dashboard must not use an unverified mark to pass risk checks or enable a new scan. Backtests remain historical research only and now require cross-provider reconciliation for the full requested history.
 
 ## Repository security checks
 
