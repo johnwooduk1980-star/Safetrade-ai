@@ -310,4 +310,5 @@ def restore_state_backup(
         snapshot,
         operation="BACKUP_RESTORE",
         expected_before_hash=expected_before_hash,
+        fault_hook=fault_hook,
     )
