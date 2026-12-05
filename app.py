@@ -12,6 +12,7 @@ from bot import (
     DEFAULT_WATCHLIST,
     PaperBroker,
     load_prices,
+    load_secondary_prices,
     load_state,
     make_signal,
     price_in_gbp,
@@ -165,7 +166,8 @@ if st.button(
 
         try:
             prices = load_prices(ticker)
-            signal = make_signal(prices, ticker=ticker, secondary_close=None)
+            secondary_prices = load_secondary_prices(ticker)
+            signal = make_signal(prices, ticker=ticker, secondary_ohlc=secondary_prices)
 
             if signal.get("signal") == "DATA REJECTED":
                 scan_rows.append({
