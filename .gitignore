@@ -1,4 +1,10 @@
 .env
+.env.*
+!.env.example
 paper_state.json
 __pycache__/
 .venv/
+
+# Private credentials and signing material
+*.pem
+*.key
