@@ -4,7 +4,7 @@ on:
   push:
     branches: [v46-v24-independent-ledger-tests, v63-trading212-demo-foundation]
     paths:
-      - "bot.py"
+      - "bot.py"\n      - "research/market_data_reliability.py"\n      - "tests/test_market_data_reliability.py"
       - "research/daily_bar_position.py"
       - "research/daily_bar_execution.py"
       - "research/scan_idempotency.py"
