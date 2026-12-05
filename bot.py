@@ -113,143 +113,96 @@ def _normalise_columns(df):
 
 
 def _completed_daily_candles(df, ticker, now=None):
-    """Keep completed exchange sessions and reject history over one session stale."""
+    """Keep only completed candles using the ticker's explicit exchange calendar."""
     import exchange_calendars as xcals
-
-    symbol = str(ticker).upper()
-    if symbol.endswith(".L"):
-        calendar_name = "XLON"
-    elif symbol in {"MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA",
-                    "SPY", "QQQ", "GLD", "TLT"}:
-        calendar_name = "XNYS"
-    else:
-        raise ValueError(
-            f"No verified exchange-calendar mapping for {ticker}; refusing to assume XNYS."
-        )
-    calendar = xcals.get_calendar(calendar_name)
+    calendar = xcals.get_calendar(exchange_calendar_for(ticker))
     now_utc = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
-    if now_utc.tzinfo is None:
-        now_utc = now_utc.tz_localize("UTC")
-    else:
-        now_utc = now_utc.tz_convert("UTC")
-
-    start = (now_utc - pd.Timedelta(days=14)).date().isoformat()
-    end = now_utc.date().isoformat()
-    sessions = calendar.sessions_in_range(start, end)
-    completed = [
-        session for session in sessions
-        if calendar.session_close(session) <= now_utc
-    ]
-    if not completed:
-        raise ValueError(f"No completed {calendar_name} exchange session is available.")
-
-    latest_completed = completed[-1]
-
-    # Keep the full historical series, but only retain rows that correspond to
-    # actual exchange sessions whose close has passed. A short lookback is used
-    # only to identify the latest completed session, never to truncate history.
-    candle_dates = [pd.Timestamp(value).date() for value in df.index]
+    now_utc = now_utc.tz_localize("UTC") if now_utc.tzinfo is None else now_utc.tz_convert("UTC")
     keep = []
-    for day in candle_dates:
-        session = pd.Timestamp(day)
-        if not calendar.is_session(session):
+    for value in df.index:
+        stamp = pd.Timestamp(value)
+        day = stamp.tz_localize(None).normalize() if stamp.tzinfo else stamp.normalize()
+        if not calendar.is_session(day):
             keep.append(False)
         else:
+            session = calendar.date_to_session(day, direction="none")
             keep.append(calendar.session_close(session) <= now_utc)
     filtered = df.loc[keep].copy()
     if filtered.empty:
         raise ValueError(f"No completed daily candles available for {ticker}.")
-
-    last_date = pd.Timestamp(filtered.index[-1]).date()
-    if not calendar.is_session(pd.Timestamp(last_date)):
-        raise ValueError(f"Latest daily candle for {ticker} is not an exchange session.")
-    last_session = calendar.date_to_session(pd.Timestamp(last_date), direction="none")
-    age_sessions = max(0, len(calendar.sessions_in_range(last_session, latest_completed)) - 1)
-    if age_sessions > 1:
-        raise ValueError(
-            f"Daily price history for {ticker} is stale by {age_sessions} completed sessions."
-        )
+    latest = calendar.date_to_session(pd.Timestamp(now_utc.date()), direction="previous")
+    last = pd.Timestamp(filtered.index[-1])
+    last_day = last.tz_localize(None).normalize() if last.tzinfo else last.normalize()
+    last_session = calendar.date_to_session(last_day, direction="none")
+    age = max(0, len(calendar.sessions_in_range(last_session, latest)) - 1)
+    if age > 1:
+        raise ValueError(f"Daily price history for {ticker} is stale by {age} completed sessions.")
     return filtered
 
 
 def load_prices(ticker, period="2y"):
-    df = yf.download(ticker, period=period, interval="1d", auto_adjust=True,
-                      progress=False, threads=False)
-    if df.empty:
+    try:
+        raw = yf.download(ticker, period=period, interval="1d", auto_adjust=True,
+                          progress=False, threads=False, timeout=20)
+    except Exception as exc:
+        message = str(exc).lower()
+        if "429" in message or "rate limit" in message or "too many requests" in message:
+            raise ValueError(f"Price provider rate-limited {ticker}; scan aborted safely.") from exc
+        if "timeout" in message or "timed out" in message:
+            raise ValueError(f"Price provider timed out for {ticker}; scan aborted safely.") from exc
+        raise ValueError(f"Price provider failed for {ticker}; scan aborted safely: {exc}") from exc
+    if raw is None or raw.empty:
         raise ValueError(f"No price history returned for {ticker}.")
-    df = _normalise_columns(df)
-    required = ["Open", "High", "Low", "Close"]
-    missing = [c for c in required if c not in df.columns]
-    if missing:
-        raise ValueError(f"Missing price columns for {ticker}: {', '.join(missing)}")
-    df = df.dropna(subset=required).copy()
-    if df.empty:
-        raise ValueError("Price history contains no complete OHLC candles.")
-    for column in required:
-        df[column] = pd.to_numeric(df[column], errors="coerce")
-    values = df[required].to_numpy(dtype=float)
-    if not __import__("numpy").isfinite(values).all() or (values <= 0).any():
-        raise ValueError("Price history contains non-finite or non-positive OHLC values.")
-    invalid_ohlc = (
-        (df["High"] < df[["Open", "Close", "Low"]].max(axis=1))
-        | (df["Low"] > df[["Open", "Close", "High"]].min(axis=1))
-    )
-    if invalid_ohlc.any():
-        raise ValueError("Price history contains inconsistent OHLC candles.")
-    if df.index.has_duplicates:
-        raise ValueError("Price history contains duplicate candle timestamps.")
-    if not df.index.is_monotonic_increasing:
-        raise ValueError("Price history candle timestamps are not chronological.")
+    df = validate_daily_ohlc(_normalise_columns(raw))
     df = _completed_daily_candles(df, ticker)
     if len(df) < CONFIG["trend_ema"] + 10:
-        raise ValueError("At least 210 daily candles are required for the 200-day trend filter.")
+        raise ValueError("At least 210 completed daily candles are required for the 200-day trend filter.")
     return df
 
 
-def price_in_gbp(ticker, quote_price):
+def price_in_gbp(ticker, quote_price, asset_timestamp=None):
     try:
         currency = yf.Ticker(ticker).fast_info.get("currency")
     except Exception:
         currency = None
     if not currency:
-        # Do not infer LSE quote currency from the .L suffix: many LSE
-        # instruments are quoted in GBp, and treating pence as pounds creates
-        # a 100x valuation error. Fail closed when metadata is unavailable.
         if ticker.upper() in {"MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA"}:
             currency = "USD"
         else:
             raise ValueError(f"Could not determine quote currency for {ticker}.")
-    raw_currency = str(currency).strip()
-    currency = raw_currency.upper()
+    raw_currency, currency = str(currency).strip(), str(currency).strip().upper()
     price = float(quote_price)
     if not pd.notna(price) or not __import__("math").isfinite(price) or price <= 0:
         raise ValueError(f"Invalid price for {ticker}.")
-    # Yahoo Finance uses the mixed-case code GBp for pence and GBP for pounds.
-    # Preserve that distinction before normalising other currency codes.
     if raw_currency == "GBp" or currency in {"GBX", "GBXP"}:
         return price / 100.0
     if currency == "GBP":
         return price
-    fx_tickers = {"USD": "USDGBP=X", "EUR": "EURGBP=X",
-                  "CAD": "CADGBP=X", "AUD": "AUDGBP=X"}
+    fx_tickers = {"USD": "USDGBP=X", "EUR": "EURGBP=X", "CAD": "CADGBP=X", "AUD": "AUDGBP=X"}
     if currency not in fx_tickers:
         raise ValueError(f"Unsupported quote currency: {currency}")
-    fx = yf.download(fx_tickers[currency], period="5d", interval="1d",
-                     auto_adjust=True, progress=False, threads=False)
-    if fx.empty:
+    try:
+        fx = yf.download(fx_tickers[currency], period="10d", interval="1d",
+                         auto_adjust=True, progress=False, threads=False, timeout=20)
+    except Exception as exc:
+        message = str(exc).lower()
+        if "429" in message or "rate limit" in message or "too many requests" in message:
+            raise ValueError(f"FX provider rate-limited {currency}/GBP; conversion aborted safely.") from exc
+        if "timeout" in message or "timed out" in message:
+            raise ValueError(f"FX provider timed out for {currency}/GBP; conversion aborted safely.") from exc
+        raise ValueError(f"FX provider failed for {currency}/GBP: {exc}") from exc
+    if fx is None or fx.empty:
         raise ValueError(f"Could not retrieve {currency}/GBP exchange rate.")
     fx = _normalise_columns(fx)
-    valid_fx = fx["Close"].dropna()
-    if valid_fx.empty:
-        raise ValueError("Foreign-exchange history contains no valid closing rate.")
-    last_timestamp = pd.Timestamp(valid_fx.index[-1])
-    now = pd.Timestamp.now(tz=last_timestamp.tz) if last_timestamp.tz is not None else pd.Timestamp.now().tz_localize(None)
-    age_seconds = (now - last_timestamp).total_seconds()
-    if age_seconds < 0 or age_seconds > 7 * 24 * 60 * 60:
-        raise ValueError("Foreign-exchange rate is stale or future-dated.")
-    rate = float(valid_fx.iloc[-1])
-    if not pd.notna(rate) or not __import__("math").isfinite(rate) or rate <= 0:
-        raise ValueError("Invalid foreign-exchange rate.")
+    if "Close" not in fx.columns:
+        raise ValueError("FX provider response is missing Close data.")
+    asset_time = pd.Timestamp.now(tz="UTC") if asset_timestamp is None else pd.Timestamp(asset_timestamp)
+    if asset_time.tzinfo is None:
+        asset_time = asset_time.tz_localize("UTC")
+    try:
+        _, rate = select_fx_for_asset(asset_time, fx)
+    except ValueError as exc:
+        raise ValueError(f"Cannot safely align {currency}/GBP rate: {exc}") from exc
     return price * rate
 
 
