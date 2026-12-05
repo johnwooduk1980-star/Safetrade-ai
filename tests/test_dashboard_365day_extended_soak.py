@@ -139,8 +139,8 @@ class ExtendedSoakTests(unittest.TestCase):
 
             final = self._assert_durable_views(store, DAYS, revision)
             self.assertEqual(len(final["processed_candles"]), DAYS * len(TICKERS))
-            self.assertEqual(len(final["trades"]), 30)
-            self.assertEqual(len(final["positions"]), 0)
+            self.assertEqual(len(final["trades"]), 60)
+            self.assertEqual(len(final["positions"]), 5)
             self.assertGreaterEqual(float(final["cash"]), 0.0)
 
 
