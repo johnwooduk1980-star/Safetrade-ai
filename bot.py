@@ -29,9 +29,9 @@ def _sync_shared_paper_cash(state, cash):
             broker.cash = cash
 
 CONFIG = {
-    "risk_per_trade": 0.005,
+    "risk_per_trade": 0.01,
     "max_position_fraction": 0.20,
-    "daily_loss_limit": 0.01,
+    "daily_loss_limit": 0.02,
     "max_drawdown": 0.05,
     "fast_ema": 20,
     "slow_ema": 50,
