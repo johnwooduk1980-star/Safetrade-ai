@@ -87,10 +87,12 @@ else:
 rows = []
 with __import__("research.dashboard_scan_commit", fromlist=["dashboard_scan_guard"]).dashboard_scan_guard(state, broker, before):
     for ticker, day, signal in sessions:
+        ohlc = {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2}
+        if scan_number == 2:
+            # Keep the existing AAPL holding above its prior trailing stop.
+            ohlc = {"open": 10.6, "high": 10.8, "low": 10.5, "close": 10.7}
         result = process_dashboard_session(
-            broker, state, ticker, day,
-            {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
-            signal,
+            broker, state, ticker, day, ohlc, signal,
         )
         rows.append({"Ticker": ticker, "Session": day, "Action": result["action"]})
 
