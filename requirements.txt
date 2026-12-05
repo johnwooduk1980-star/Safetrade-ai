@@ -2,3 +2,4 @@
 streamlit>=1.35,<2.0
 pandas>=2.0,<3.0
 yfinance>=0.2.40
+pandas-market-calendars>=4.4,<6
