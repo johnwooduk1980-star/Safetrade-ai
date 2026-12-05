@@ -116,7 +116,7 @@ class MarketDataReliabilityTests(unittest.TestCase):
         ny = xcals.get_calendar('XNYS')
         early_close = pd.Timestamp('2026-11-27')
         self.assertTrue(ny.is_session(early_close))
-        self.assertLess(ny.session_close(early_close), ny.session_close(pd.Timestamp('2026-11-25')))
+        self.assertLess(ny.session_close(early_close).time(), ny.session_close(pd.Timestamp('2026-11-25')).time())
 
 
 
