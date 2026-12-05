@@ -117,6 +117,12 @@ def validate_market_calendar(
             f"DATA REJECTED: {ticker} contains non-trading dates: "
             f"{non_sessions.strftime('%Y-%m-%d').tolist()[:3]}"
         )
+    missing_sessions = sessions.difference(observed)
+    if len(missing_sessions):
+        raise DataRejected(
+            f"DATA REJECTED: {ticker} is missing scheduled OHLC sessions: "
+            f"{missing_sessions.strftime('%Y-%m-%d').tolist()[:3]}"
+        )
     expected = pd.Timestamp(sessions[-1])
     actual = pd.Timestamp(frame.index[-1]).tz_localize(None).normalize()
     if actual != expected:
