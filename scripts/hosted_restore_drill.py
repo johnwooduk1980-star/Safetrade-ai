@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import json
 import shutil
 import sys
@@ -37,9 +38,17 @@ def read_manifest(artifact_dir: Path) -> tuple[Path, dict]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("format") != "SAFETRADE_V51_CROSS_RUNNER_RESTORE":
         raise StateIntegrityError("Unexpected cross-runner manifest format.")
+    if hashlib.sha256(backup.read_bytes()).hexdigest() != manifest.get("backup_file_sha256"):
+        raise StateIntegrityError("Raw backup file SHA-256 verification failed.")
     envelope = json.loads(backup.read_text(encoding="utf-8"))
     if envelope.get("state_hash") != manifest.get("state_hash"):
-        raise StateIntegrityError("Artifact manifest and backup checksum disagree.")
+        raise StateIntegrityError("Artifact manifest and state checksum disagree.")
+    kit = artifact_dir / "recovery-kit"
+    for filename, key in (("transaction_store.py", "transaction_store_sha256"),
+                          ("hosted_restore_drill.py", "restore_tool_sha256")):
+        candidate = kit / filename
+        if not candidate.is_file() or hashlib.sha256(candidate.read_bytes()).hexdigest() != manifest.get(key):
+            raise StateIntegrityError(f"Recovery kit integrity check failed: {filename}")
     return backup, manifest
 
 
@@ -51,23 +60,30 @@ def create(artifact_dir: Path) -> None:
     atomic_write_json(source, original)
     backup = artifact_dir / "paper_state.backup.json"
     digest = create_state_backup(source, backup)
-    (artifact_dir / "manifest.json").write_text(json.dumps({
+    # Bundle the restore implementation so recovery does not need a checkout.
+    kit = artifact_dir / "recovery-kit"
+    kit.mkdir(exist_ok=True)
+    store_file = kit / "transaction_store.py"
+    tool_file = kit / "hosted_restore_drill.py"
+    shutil.copy2(Path(__file__).with_name("transaction_store.py"), store_file)
+    shutil.copy2(Path(__file__), tool_file)
+    (kit / "README.txt").write_text(
+        "Offline SAFETRADE paper-account recovery kit. Install the bundled filelock wheel "
+        "with pip --no-index --find-links wheels filelock, then run hosted_restore_drill.py "
+        "restore ARTIFACT_DIR. Verify manifest hashes before restoring.\n",
+        encoding="utf-8",
+    )
+    manifest = {
         "format": "SAFETRADE_V51_CROSS_RUNNER_RESTORE",
         "state_hash": digest,
         "source_state_hash": state_digest(original),
         "backup_size": backup.stat().st_size,
-    }, sort_keys=True), encoding="utf-8")
-    # Bundle the restore implementation and its dependency wheel so restore does
-    # not need a checkout of the source repository or the package index.
-    kit = artifact_dir / "recovery-kit"
-    kit.mkdir(exist_ok=True)
-    shutil.copy2(Path(__file__).with_name("transaction_store.py"), kit / "transaction_store.py")
-    shutil.copy2(Path(__file__), kit / "hosted_restore_drill.py")
-    (kit / "README.txt").write_text(
-        "Offline SAFETRADE paper-account recovery kit. Install the bundled filelock wheel "
-        "with pip --no-index --find-links wheels filelock, then run hosted_restore_drill.py "
-        "restore ARTIFACT_DIR. Verify the manifest and backup before restoring.\n",
-        encoding="utf-8",
+        "backup_file_sha256": hashlib.sha256(backup.read_bytes()).hexdigest(),
+        "transaction_store_sha256": hashlib.sha256(store_file.read_bytes()).hexdigest(),
+        "restore_tool_sha256": hashlib.sha256(tool_file.read_bytes()).hexdigest(),
+    }
+    (artifact_dir / "manifest.json").write_text(
+        json.dumps(manifest, sort_keys=True), encoding="utf-8"
     )
     print(f"BACKUP_CREATED sha256={digest} bytes={backup.stat().st_size}")
 
