@@ -1,0 +1,25 @@
+name: SAFETRADE AWS backup adapter tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [v62-aws-independent-backup]
+    paths:
+      - "scripts/aws_backup.py"
+      - "tests/test_aws_backup.py"
+      - ".github/workflows/aws-backup-adapter-tests.yml"
+      - "docs/aws-independent-backup.md"
+permissions:
+  contents: read
+jobs:
+  offline-backup-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run offline S3 and KMS adapter tests
+        run: python tests/test_aws_backup.py -v
+      - name: Compile backup utility
+        run: python -m py_compile scripts/aws_backup.py
