@@ -5,6 +5,8 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from market_data_validation import DataRejected
+
 from bot import (
     CONFIG,
     DEFAULT_WATCHLIST,
@@ -163,10 +165,25 @@ if st.button(
 
         try:
             prices = load_prices(ticker)
-            signal = make_signal(prices)
+            signal = make_signal(prices, ticker=ticker, secondary_close=None)
+
+            if signal.get("signal") == "DATA REJECTED":
+                scan_rows.append({
+                    "Ticker": ticker,
+                    "Latest price (£)": "—",
+                    "Signal": "DATA REJECTED",
+                    "Trend": "—",
+                    "RSI": "—",
+                    "ADX": "—",
+                    "ATR": "—",
+                    "Initial stop distance": "—",
+                    "Action": "No action — data rejected",
+                    "Reason": signal.get("reason", "Market data failed validation"),
+                })
+                continue
 
             last_quote = float(prices["Close"].iloc[-1])
-            last_gbp = price_in_gbp(ticker, last_quote)
+            last_gbp = price_in_gbp(ticker, last_quote, prices.index[-1])
 
             action = "No action"
 
@@ -239,10 +256,11 @@ if st.button(
 
         except Exception as exc:
 
+            rejected = isinstance(exc, DataRejected) or "DATA REJECTED" in str(exc)
             scan_rows.append({
                 "Ticker": ticker,
                 "Latest price (£)": "—",
-                "Signal": "ERROR",
+                "Signal": "DATA REJECTED" if rejected else "ERROR",
                 "Trend": "—",
                 "RSI": "—",
                 "ADX": "—",
@@ -296,11 +314,11 @@ if broker.positions:
     for ticker, position in broker.positions.items():
 
         try:
-            latest = float(
-                load_prices(ticker)["Close"].iloc[-1]
+            position_history = load_prices(ticker)
+            latest = float(position_history["Close"].iloc[-1])
+            current_gbp = price_in_gbp(
+                ticker, latest, position_history.index[-1]
             )
-
-            current_gbp = price_in_gbp(ticker, latest)
 
             market_value = (
                 float(position["quantity"]) * current_gbp
