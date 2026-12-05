@@ -17,4 +17,4 @@ jobs:
         with:
           python-version: "3.11"
       - name: Run read-only adapter tests
-        run: python -m unittest tests.test_trading212_demo -v
+        run: python -m unittest tests.test_trading212_demo tests.test_demo_diagnostics -v
