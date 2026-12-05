@@ -25,4 +25,5 @@ jobs:
           tests.test_instrument_mapping
           tests.test_broker_snapshot
           tests.test_order_recovery
+          tests.test_history_pagination
           -v
