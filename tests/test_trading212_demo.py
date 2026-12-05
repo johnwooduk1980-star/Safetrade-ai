@@ -76,6 +76,20 @@ class Trading212DemoClientTests(unittest.TestCase):
         with self.assertRaises(Trading212APIError):
             client.positions()
 
+    def test_historical_orders_validates_page_and_uses_read_only_endpoint(self):
+        seen = {}
+        def opener(request, timeout):
+            seen["url"] = request.full_url
+            seen["method"] = request.get_method()
+            return FakeResponse({"items": [{"order": {"id": 1}}], "nextPagePath": None})
+        client = Trading212DemoClient("k", "s", opener=opener)
+        result = client.historical_orders(limit=25, cursor=123)
+        self.assertEqual(len(result["items"]), 1)
+        self.assertIn("/equity/history/orders?limit=25&cursor=123", seen["url"])
+        self.assertEqual(seen["method"], "GET")
+        with self.assertRaises(ValueError):
+            client.historical_orders(limit=51)
+
     def test_http_error_is_sanitised(self):
         from urllib.error import HTTPError
         from io import BytesIO
