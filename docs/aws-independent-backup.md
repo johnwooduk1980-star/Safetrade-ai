@@ -14,6 +14,20 @@ This integration is paper-state backup only. It does not connect to a broker, su
 
 The bucket was created successfully in the console, but CloudShell later returned `NoSuchBucket`. The CloudShell screenshot showed caller account `930307946704` and an `AccountFullAccessRole` assumed role. That is not enough to prove the console bucket belongs to that account. A bucket ARN such as `arn:aws:s3:::bucket-name` does not include its owning account ID.
 
+## Read-only S3 endpoint diagnostic
+
+The CLI also provides a `diagnose` command. It reports the active account, caller ARN, S3 client region and endpoint URL, whether the bucket appears in `ListBuckets`, and the individual outcomes/error codes for location, HEAD, versioning, Object Lock, public-access-block and encryption calls. It never writes to AWS.
+
+Run it from the same CloudShell session where the mismatch was observed:
+
+```bash
+export SAFETRADE_S3_BUCKET=safetrade-ai-independent-backups
+export SAFETRADE_AWS_REGION=eu-north-1
+python scripts/aws_backup.py diagnose
+```
+
+The command is designed to distinguish a bucket-list visibility result from per-bucket API failures and to expose a configured custom S3 endpoint. It does not attempt to repair or configure the bucket.
+
 ## Diagnose the console / CloudShell mismatch (read-only)
 
 In the same AWS console session where the bucket is visible, open CloudShell in `eu-north-1` and run:
