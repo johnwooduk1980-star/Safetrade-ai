@@ -15,8 +15,10 @@ from transaction_store import (
     StateIntegrityError,
     atomic_write_json,
     commit_state,
+    create_state_backup,
     load_transactional_state,
     recover_state,
+    restore_state_backup,
     state_digest,
 )
 
@@ -315,6 +317,56 @@ class TransactionStoreTests(unittest.TestCase):
                     capture_output=True, text=True, check=False,
                 )
                 self.assertEqual(restarted.returncode, 0, restarted.stderr)
+
+    def test_checksumming_backup_round_trip_restores_exact_account_snapshot(self):
+        backup_path = Path(self.temp.name) / "paper_state.backup.json"
+        original = load_transactional_state(self.path)
+        backup_hash = create_state_backup(self.path, backup_path)
+        self.assertEqual(backup_hash, state_digest(original))
+
+        changed = copy.deepcopy(original)
+        changed["cash"] = 42.0
+        changed["watchlist"] = ["MSFT"]
+        commit_state(
+            self.path, changed, operation="TEST:CHANGE_BEFORE_RESTORE",
+            expected_before_hash=state_digest(original),
+        )
+        current_hash = state_digest(load_transactional_state(self.path))
+        restore_state_backup(
+            backup_path, self.path, expected_before_hash=current_hash,
+        )
+        restored = load_transactional_state(self.path)
+        self.assertEqual(restored, original)
+        self.assertFalse(self.path.with_name(self.path.name + ".transaction.json").exists())
+
+    def test_backup_checksum_tampering_is_rejected_without_target_mutation(self):
+        backup_path = Path(self.temp.name) / "paper_state.backup.json"
+        create_state_backup(self.path, backup_path)
+        envelope = __import__("json").loads(backup_path.read_text(encoding="utf-8"))
+        envelope["state"]["cash"] = 1.0
+        atomic_write_json(backup_path, envelope)
+        before = load_transactional_state(self.path)
+        with self.assertRaisesRegex(StateIntegrityError, "checksum"):
+            restore_state_backup(
+                backup_path, self.path, expected_before_hash=state_digest(before),
+            )
+        self.assertEqual(load_transactional_state(self.path), before)
+
+    def test_backup_restore_rejects_stale_target_revision(self):
+        backup_path = Path(self.temp.name) / "paper_state.backup.json"
+        create_state_backup(self.path, backup_path)
+        stale_hash = state_digest(self.before)
+        changed = copy.deepcopy(self.before)
+        changed["cash"] = 49.0
+        commit_state(
+            self.path, changed, operation="TEST:ADVANCE_TARGET",
+            expected_before_hash=stale_hash,
+        )
+        with self.assertRaises(ConcurrentStateError):
+            restore_state_backup(
+                backup_path, self.path, expected_before_hash=stale_hash,
+            )
+        self.assertEqual(load_transactional_state(self.path)["cash"], 49.0)
 
     def test_corrupt_journal_fails_closed(self):
         atomic_write_json(
