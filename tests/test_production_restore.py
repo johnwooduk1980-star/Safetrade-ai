@@ -47,12 +47,12 @@ class ProductionRestoreSignatureGateTests(unittest.TestCase):
     def test_unsigned_artifact_fails_before_manifest_read_or_target_mutation(self):
         self.signature.unlink()
         before = self.target.read_bytes()
-        with patch("scripts.production_restore.read_manifest") as read_manifest, \\
-             patch("scripts.production_restore.restore_state_backup") as restore:
-            with self.assertRaisesRegex(ValueError, "requires manifest.json and manifest.sig"):
-                restore_signed_backup(self.artifact, self.public, self.target, "expected")
-        read_manifest.assert_not_called()
-        restore.assert_not_called()
+        with patch("scripts.production_restore.read_manifest") as read_manifest:
+            with patch("scripts.production_restore.restore_state_backup") as restore:
+                with self.assertRaisesRegex(ValueError, "requires manifest.json and manifest.sig"):
+                    restore_signed_backup(self.artifact, self.public, self.target, "expected")
+            read_manifest.assert_not_called()
+            restore.assert_not_called()
         self.assertEqual(self.target.read_bytes(), before)
 
     def test_wrong_key_fails_before_manifest_read_or_target_mutation(self):
@@ -67,41 +67,41 @@ class ProductionRestoreSignatureGateTests(unittest.TestCase):
             check=True, capture_output=True,
         )
         before = self.target.read_bytes()
-        with patch("scripts.production_restore.read_manifest") as read_manifest, \\
-             patch("scripts.production_restore.restore_state_backup") as restore:
-            with self.assertRaisesRegex(ValueError, "signature verification failed"):
-                restore_signed_backup(self.artifact, other_public, self.target, "expected")
-        read_manifest.assert_not_called()
-        restore.assert_not_called()
+        with patch("scripts.production_restore.read_manifest") as read_manifest:
+            with patch("scripts.production_restore.restore_state_backup") as restore:
+                with self.assertRaisesRegex(ValueError, "signature verification failed"):
+                    restore_signed_backup(self.artifact, other_public, self.target, "expected")
+            read_manifest.assert_not_called()
+            restore.assert_not_called()
         self.assertEqual(self.target.read_bytes(), before)
 
     def test_tampered_manifest_fails_before_manifest_read_or_target_mutation(self):
         self.manifest.write_text('{"format":"SAFETRADE_V51_CROSS_RUNNER_RESTORE","revision":2}', encoding="utf-8")
         before = self.target.read_bytes()
-        with patch("scripts.production_restore.read_manifest") as read_manifest, \\
-             patch("scripts.production_restore.restore_state_backup") as restore:
-            with self.assertRaisesRegex(ValueError, "signature verification failed"):
-                restore_signed_backup(self.artifact, self.public, self.target, "expected")
-        read_manifest.assert_not_called()
-        restore.assert_not_called()
+        with patch("scripts.production_restore.read_manifest") as read_manifest:
+            with patch("scripts.production_restore.restore_state_backup") as restore:
+                with self.assertRaisesRegex(ValueError, "signature verification failed"):
+                    restore_signed_backup(self.artifact, self.public, self.target, "expected")
+            read_manifest.assert_not_called()
+            restore.assert_not_called()
         self.assertEqual(self.target.read_bytes(), before)
 
     def test_missing_external_key_fails_before_manifest_read_or_target_mutation(self):
         before = self.target.read_bytes()
-        with patch("scripts.production_restore.read_manifest") as read_manifest, \\
-             patch("scripts.production_restore.restore_state_backup") as restore:
-            with self.assertRaisesRegex(ValueError, "External verification public key is unavailable"):
-                restore_signed_backup(self.artifact, self.root / "absent.pem", self.target, "expected")
-        read_manifest.assert_not_called()
-        restore.assert_not_called()
+        with patch("scripts.production_restore.read_manifest") as read_manifest:
+            with patch("scripts.production_restore.restore_state_backup") as restore:
+                with self.assertRaisesRegex(ValueError, "External verification public key is unavailable"):
+                    restore_signed_backup(self.artifact, self.root / "absent.pem", self.target, "expected")
+            read_manifest.assert_not_called()
+            restore.assert_not_called()
         self.assertEqual(self.target.read_bytes(), before)
 
     def test_valid_signature_gates_manifest_validation_and_restore(self):
         backup = self.artifact / "paper_state.backup.json"
         backup.write_text("{}", encoding="utf-8")
-        with patch("scripts.production_restore.read_manifest", return_value=(backup, {"format": "expected"})) as read_manifest, \\
-             patch("scripts.production_restore.restore_state_backup", return_value="restored-digest") as restore:
-            result = restore_signed_backup(self.artifact, self.public, self.target, "before-digest")
+        with patch("scripts.production_restore.read_manifest", return_value=(backup, {"format": "expected"})) as read_manifest:
+            with patch("scripts.production_restore.restore_state_backup", return_value="restored-digest") as restore:
+                result = restore_signed_backup(self.artifact, self.public, self.target, "before-digest")
         self.assertEqual(result, "restored-digest")
         read_manifest.assert_called_once_with(self.artifact)
         restore.assert_called_once_with(backup, self.target, expected_before_hash="before-digest")
