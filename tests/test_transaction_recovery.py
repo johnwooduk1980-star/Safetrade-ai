@@ -186,6 +186,38 @@ class TransactionStoreTests(unittest.TestCase):
                 self.assertEqual(saved, after)
             self.assertFalse(self.path.with_name(self.path.name + ".transaction.json").exists())
 
+    def test_abrupt_process_termination_at_each_durable_boundary(self):
+        phases = ("journal_durable", "state_durable", "before_journal_cleanup")
+        for cycle, phase in enumerate(phases * 3):
+            before = load_transactional_state(self.path)
+            after = copy.deepcopy(before)
+            after["cash"] = 50.0 - (cycle + 1) * 0.02
+            script = (
+                "import os; "
+                "from transaction_store import commit_state, load_transactional_state, state_digest; "
+                f"p={str(self.path)!r}; "
+                "before=load_transactional_state(p); "
+                f"after={after!r}; "
+                f"phase={phase!r}; "
+                "hook=lambda current: os._exit(73) if current == phase else None; "
+                f"commit_state(p, after, operation={'HARD_CRASH:'+str(cycle)!r}, "
+                "expected_before_hash=state_digest(before), fault_hook=hook)"
+            )
+            killed = subprocess.run(
+                [sys.executable, "-c", script],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(killed.returncode, 73, killed.stderr)
+            recovery = recover_state(self.path)
+            saved = load_transactional_state(self.path)
+            if phase == "journal_durable":
+                self.assertEqual(recovery, "rolled_back")
+                self.assertEqual(saved, before)
+            else:
+                self.assertEqual(recovery, "completed")
+                self.assertEqual(saved, after)
+            self.assertFalse(self.path.with_name(self.path.name + ".transaction.json").exists())
+
     def test_many_sequential_commits_survive_fresh_process_restart(self):
         for index in range(100):
             current = load_transactional_state(self.path)
