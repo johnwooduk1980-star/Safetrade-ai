@@ -107,6 +107,23 @@ class Trading212DemoClientTests(unittest.TestCase):
         self.assertEqual(calls, ["request"])
         self.assertNotIn("private", str(caught.exception))
 
+    def test_rate_limit_without_response_headers_is_safe(self):
+        from integrations.trading212_demo import Trading212RateLimitError
+
+        calls = []
+        def opener(*_args, **_kwargs):
+            calls.append("request")
+            response = FakeResponse({})
+            response.status = 429
+            response.headers = None
+            return response
+
+        client = Trading212DemoClient("k", "s", opener=opener)
+        with self.assertRaises(Trading212RateLimitError) as caught:
+            client.instruments()
+        self.assertIsNone(caught.exception.retry_after)
+        self.assertEqual(calls, ["request"])
+
     def test_http_error_is_sanitised(self):
         from urllib.error import HTTPError
         from io import BytesIO
