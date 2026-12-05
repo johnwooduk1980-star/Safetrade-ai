@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -65,12 +65,12 @@ def load_prices(ticker, period="2y"):
     df = yf.download(ticker, period=period, interval="1d", auto_adjust=True,
                       progress=False, threads=False)
     if df.empty:
-        raise ValueError(f"No price history returned for {ticker}.")
+        raise DataRejected(f"DATA REJECTED: no price history returned for {ticker}.")
     df = _normalise_columns(df)
     required = ["Open", "High", "Low", "Close"]
     missing = [c for c in required if c not in df.columns]
     if missing:
-        raise ValueError(f"Missing price columns for {ticker}: {', '.join(missing)}")
+        raise DataRejected(f"DATA REJECTED: missing price columns for {ticker}: {', '.join(missing)}")
     # Do not drop, repair, or silently skip incomplete candles.
     df = validate_ohlc(df, ticker, minimum_candles=250)
     validate_market_calendar(df, ticker)
