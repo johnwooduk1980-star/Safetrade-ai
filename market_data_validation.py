@@ -99,19 +99,29 @@ def validate_market_calendar(
         raise DataRejected("DATA REJECTED: exchange calendar package unavailable") from exc
 
     calendar_name = "LSE" if ticker.upper().endswith(".L") else "NASDAQ"
-    today = pd.Timestamp(as_of or pd.Timestamp.now(tz="UTC")).tz_localize(None).normalize()
+    now = pd.Timestamp(as_of) if as_of is not None else pd.Timestamp.now(tz="UTC")
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
+    else:
+        now = now.tz_convert("UTC")
     start = pd.Timestamp(frame.index[0]).tz_localize(None).normalize()
     calendar = mcal.get_calendar(calendar_name)
-    schedule = calendar.schedule(start_date=start.date(), end_date=today.date())
-    completed = schedule.index
-    if len(completed) == 0:
+    schedule = calendar.schedule(start_date=start.date(), end_date=now.date())
+    if schedule.empty:
         raise DataRejected(f"DATA REJECTED: no {calendar_name} sessions found")
-    sessions = pd.DatetimeIndex(completed)
-    if sessions.tz is not None:
-        sessions = sessions.tz_convert(None)
-    sessions = sessions.normalize()
+    all_sessions = pd.DatetimeIndex(schedule.index)
+    if all_sessions.tz is not None:
+        all_sessions = all_sessions.tz_convert(None)
+    all_sessions = all_sessions.normalize()
+    completed_schedule = schedule.loc[schedule["market_close"] <= now]
+    if completed_schedule.empty:
+        raise DataRejected(f"DATA REJECTED: no completed {calendar_name} session yet")
+    completed_sessions = pd.DatetimeIndex(completed_schedule.index)
+    if completed_sessions.tz is not None:
+        completed_sessions = completed_sessions.tz_convert(None)
+    sessions = completed_sessions.normalize()
     observed = pd.DatetimeIndex(frame.index).tz_localize(None).normalize()
-    non_sessions = observed.difference(sessions)
+    non_sessions = observed.difference(all_sessions)
     if len(non_sessions):
         raise DataRejected(
             f"DATA REJECTED: {ticker} contains non-trading dates: "
