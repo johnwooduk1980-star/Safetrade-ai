@@ -291,5 +291,77 @@ class DashboardUncertainCommitTests(unittest.TestCase):
 
 
 
+    def test_stop_and_next_open_exits_are_idempotent_after_normal_restart_on_all_platforms(self):
+        import pandas as pd
+        from bot import PaperBroker
+        from research.dashboard_execution import process_dashboard_session
+
+        scenarios = (
+            (
+                {"signal": "HOLD", "stop_pct": 0.10, "atr_pct": 0.02},
+                {"open": 10.0, "high": 10.5, "low": 8.9, "close": 9.5},
+                "intraday_stop", 9.0,
+            ),
+            (
+                {"signal": "SELL", "stop_pct": 0.10, "atr_pct": 0.02},
+                {"open": 8.5, "high": 8.8, "low": 8.0, "close": 8.3},
+                "prior_close_strategy_exit", 8.5,
+            ),
+        )
+        defaults = {
+            "starting_cash": 50.0, "cash": 50.0, "positions": {},
+            "trades": [], "processed_candles": {}, "last_scan": [],
+            "last_scan_date": "Not scanned yet", "watchlist": ["MSFT"],
+            "day_start_equity": 50.0, "day": "2026-12-03",
+            "peak_equity": 50.0, "locked": False,
+        }
+
+        for prior_signal, ohlc, expected_reason, expected_fill in scenarios:
+            with self.subTest(expected_reason=expected_reason), tempfile.TemporaryDirectory() as directory:
+                store = RevisionedJsonStore(Path(directory) / "isolated-paper-state.json")
+                first_session = {}
+                first_state = load_session_state(store, first_session, defaults)
+                first_broker = PaperBroker(first_state)
+                with patch("bot.load_prices", return_value=pd.DataFrame({"Close": [10.0]})), patch(
+                    "bot.price_in_gbp", return_value=10.0
+                ):
+                    self.assertTrue(first_broker.buy("MSFT", 10.0, 0.10))
+                save_session_state(store, first_session, first_state)
+
+                active_session = {}
+                state = load_session_state(store, active_session, defaults)
+                broker = PaperBroker(state)
+                snapshot = capture_dashboard_scan_state(state, broker)
+                process_dashboard_session(
+                    broker, state, "MSFT", "2026-12-04", ohlc, prior_signal
+                )
+                commit_dashboard_scan(
+                    state, broker, [{"Ticker": "MSFT", "Action": "Paper sell"}],
+                    ["MSFT"], "04 Dec 2026, 16:30",
+                    lambda value: save_session_state(store, active_session, value),
+                    before_snapshot=snapshot,
+                )
+
+                restarted_session = {}
+                restarted = load_session_state(store, restarted_session, defaults)
+                restarted_broker = PaperBroker(restarted)
+                self.assertEqual(restarted_session[REVISION_SESSION_KEY], 2)
+                self.assertNotIn("MSFT", restarted["positions"])
+                self.assertEqual(len(restarted["trades"]), 1)
+                self.assertEqual(restarted["trades"][0]["reason"], expected_reason)
+                self.assertAlmostEqual(restarted["trades"][0]["exit"], expected_fill, places=8)
+                cash_after_exit = restarted_broker.cash
+
+                replay = process_dashboard_session(
+                    restarted_broker, restarted, "MSFT", "2026-12-04",
+                    {"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0}, None,
+                )
+                self.assertEqual(replay["action"], "skip_duplicate")
+                self.assertEqual(len(restarted["trades"]), 1)
+                self.assertEqual(restarted_broker.cash, cash_after_exit)
+                self.assertTrue(restarted["processed_candles"]["MSFT|2026-12-04"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
