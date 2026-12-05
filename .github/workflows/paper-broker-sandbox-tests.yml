@@ -7,6 +7,9 @@ on:
       - "tests/test_paper_broker_sandbox.py"
       - "bot.py"
       - "app.py"
+      - "research/revisioned_json_store.py"
+      - "research/streamlit_state_adapter.py"
+      - "research/dashboard_scan_commit.py"
       - ".github/workflows/paper-broker-sandbox-tests.yml"
 permissions:
   contents: read
