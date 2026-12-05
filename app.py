@@ -149,8 +149,13 @@ if state.get("locked"):
 st.subheader("Market scanner")
 
 st.write(
-    "The scanner uses the latest available daily candle. "
+    "The scanner requires Yahoo Finance and independent OHLC.io total-return OHLC "
+    "history to reconcile across every session before the shared engine can issue a signal. "
     "It only runs when you press the scan button."
+)
+st.caption(
+    "If OHLC_API_KEY is missing, the second feed is unavailable and the instrument is "
+    "reported as DATA REJECTED. No signal or paper order is generated."
 )
 
 if st.button(
