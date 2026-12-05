@@ -239,20 +239,21 @@ class PaperBroker:
         self.state = state
         self.cash = float(state["cash"])
         self.positions = state["positions"]
-        self._revision_hash = state_digest(state)
+        self._revision_financial_hash = financial_state_digest(state)
 
     def _persist_candidate(self, candidate, operation):
-        revision = commit_state(
+        commit_state(
             STATE_FILE,
             candidate,
             operation=operation,
-            expected_before_hash=self._revision_hash,
+            expected_financial_hash=self._revision_financial_hash,
+            replace_financial=True,
         )
         self.state.clear()
         self.state.update(candidate)
         self.cash = float(self.state["cash"])
         self.positions = self.state["positions"]
-        self._revision_hash = revision
+        self._revision_financial_hash = financial_state_digest(self.state)
 
     def equity(self):
         """Return marked-to-market GBP equity; never disguise stale prices as live values."""
