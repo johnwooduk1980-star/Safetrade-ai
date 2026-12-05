@@ -28,7 +28,7 @@ jobs:
       - name: Run Community Cloud state API tests
         run: python tests/test_community_cloud_state_api.py -v
       - name: Run remote state adapter tests
-        run: python tests/test_community_cloud_state_store.py -v
+        run: PYTHONPATH=. python tests/test_community_cloud_state_store.py -v
       - name: Compile AWS adapter and Lambda code
         run: |
           python -m py_compile research/community_cloud_state_store.py
