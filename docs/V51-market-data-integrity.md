@@ -48,6 +48,10 @@ Paper-account writes now use a separate `transaction_store.py` boundary:
 
 The regression suite includes prepared-intent recovery, post-replacement recovery, unknown intermediate state, corrupt journal, stale concurrent broker sessions, buy/sell ledger reconciliation, durable trailing stops, and dashboard metadata writes that must not overwrite newer trades.
 
+Fault-injection coverage now simulates process death at each durable commit boundary: after the journal is flushed, after the account replacement is flushed, and immediately before journal cleanup. Thirty repeated interrupted commits are recovered and checked against the exact before/after snapshot. A separate 100-commit sequence is then read from a fresh Python process. Eight concurrent worker processes race to commit from one revision; exactly one may commit and all stale revisions must be rejected. Fee tests reconcile entry gross, entry fee, exit gross, exit fee, net proceeds and realised P/L to the penny-level stored precision. Invalid negative cash and non-finite position values are rejected before commit. Legacy account defaults are persisted before a broker revision is established.
+
+The latest completed hosted run for this fault-injection set reported 46 passing tests, with compile and dependency audit passing. The subsequent legacy-state migration regression is included in the next CI run.
+
 This is application-level crash recovery for a single JSON account file. It is not a substitute for replicated storage, off-host backups, or a production database. Backups and restore drills remain separate release-readiness checks.
 
 ## Repository security checks
