@@ -149,6 +149,7 @@ def commit_state(
     operation: str,
     expected_before_hash: str | None = None,
     expected_financial_hash: str | None = None,
+    fault_hook=None,
 ) -> str:
     """Commit a complete account snapshot using a recoverable write-ahead journal."""
     target, journal_path, lock_path = _paths(path)
@@ -184,9 +185,15 @@ def commit_state(
                 "after_state": after,
             }
             atomic_write_json(journal_path, journal)
+            if fault_hook:
+                fault_hook("journal_durable")
             atomic_write_json(target, after)
+            if fault_hook:
+                fault_hook("state_durable")
             # The state replacement is the commit point. Recovery can safely
             # distinguish a committed replacement from an uncommitted intent.
+            if fault_hook:
+                fault_hook("before_journal_cleanup")
             journal_path.unlink()
             _fsync_directory(target.parent)
             return after_hash
