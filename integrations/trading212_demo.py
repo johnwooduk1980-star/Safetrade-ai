@@ -71,6 +71,8 @@ class Trading212DemoClient:
         try:
             with self._opener(request, timeout=self.timeout) as response:
                 status = getattr(response, "status", 200)
+                if status == 429:
+                    raise Trading212RateLimitError(response.headers.get("Retry-After"))
                 if status != 200:
                     raise Trading212APIError(
                         f"Trading 212 DEMO returned HTTP {status}.",
@@ -79,6 +81,9 @@ class Trading212DemoClient:
                 payload = response.read()
         except HTTPError as exc:
             # Do not include the response body: it may contain account details.
+            if exc.code == 429:
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                raise Trading212RateLimitError(retry_after) from None
             raise Trading212APIError(
                 f"Trading 212 DEMO returned HTTP {exc.code}.",
                 status_code=exc.code,
