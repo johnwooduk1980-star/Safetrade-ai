@@ -117,6 +117,41 @@ def fetch_ohlc_history(
     return frame[["Open", "High", "Low", "Close"]].apply(pd.to_numeric, errors="coerce")
 
 
+
+def fetch_dated_usd_gbp_history(
+    start: date,
+    end: date,
+    *,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> pd.Series:
+    """Fetch a dated USD/GBP reference-rate series without forward filling."""
+    if start > end:
+        raise DataRejected("DATA REJECTED: FX date range is inverted")
+    range_text = f"{start.isoformat()}..{end.isoformat()}"
+    params = urlencode({"base": "USD", "symbols": "GBP"})
+    payload = _request_json(
+        f"{FRANKFURTER_BASE_URL}/{range_text}?{params}",
+        timeout=timeout,
+    )
+    rates = payload.get("rates")
+    if not isinstance(rates, dict) or not rates:
+        raise DataRejected("DATA REJECTED: FX provider returned no dated history")
+    values = {}
+    for day, row in rates.items():
+        if not isinstance(row, dict) or "GBP" not in row:
+            continue
+        try:
+            value = float(row["GBP"])
+        except (TypeError, ValueError):
+            continue
+        if pd.notna(value) and value > 0:
+            values[pd.Timestamp(day)] = value
+    if not values:
+        raise DataRejected("DATA REJECTED: FX provider returned no valid USD/GBP observations")
+    return pd.Series(values, name="Close", dtype="float64").sort_index()
+
+
+
 def fetch_dated_usd_gbp_rate(
     session: pd.Timestamp,
     *,
