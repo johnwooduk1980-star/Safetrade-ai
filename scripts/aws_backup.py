@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from research.revisioned_json_store import _exclusive_file_lock
+
 BUCKET_DEFAULT = "safetrade-ai-independent-backups"
 REGION_DEFAULT = "eu-north-1"
 RETENTION_DAYS = 30
@@ -160,7 +162,10 @@ def backup_state(
     """Upload state, canonical manifest and KMS signature; read back and verify."""
     verify_bucket(s3, bucket, region)
     source = Path(state_path)
-    raw = source.read_bytes()
+    # Match the application store lock so the uploaded bytes are one committed
+    # paper-account snapshot, never a concurrent writer intermediate.
+    with _exclusive_file_lock(source.with_name(source.name + ".lock")):
+        raw = source.read_bytes()
     document = json.loads(raw.decode("utf-8"))
     if not isinstance(document, dict):
         raise ValueError("Paper-state root must be a JSON object.")
