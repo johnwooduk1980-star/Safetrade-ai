@@ -74,6 +74,9 @@ if mode == "race":
         time.sleep(0.01)
     try:
         save_session_state(store, session, state)
+        durable_state, durable_revision = store.read()
+        if durable_state != state or broker.cash != state["cash"] or broker.positions is not state["positions"]:
+            raise AssertionError("winning browser dashboard, broker and durable ledger diverged")
         raise SystemExit(0)
     except ConcurrentStateUpdate:
         raise SystemExit(91)
@@ -149,6 +152,14 @@ commit_dashboard_scan(
  state,broker,rows,defaults["watchlist"],day.isoformat()+" 16:30 UTC",
  lambda value:save_session_state(store,session,value),before_snapshot=before,
 )
+# Check the actual in-process dashboard state and broker against a fresh
+# durable read before this worker exits. The parent independently reloads
+# and reconciles that same revision in the test process.
+durable_state, durable_revision = store.read()
+if durable_state != state:
+    raise AssertionError("dashboard in-memory state differs from persisted ledger")
+if broker.cash != state["cash"] or broker.positions is not state["positions"]:
+    raise AssertionError("dashboard broker cash/positions differ from dashboard state")
 '''
 
 class NinetyDaySyntheticStressTests(unittest.TestCase):
