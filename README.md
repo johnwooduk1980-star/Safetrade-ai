@@ -1,50 +1,79 @@
-# SAFETRADE AI — paper-trading starter
+# SAFETRADE AI — paper trading and broker-integration foundation
 
-A local Streamlit dashboard for a rules-based swing-trading prototype. It is deliberately paper-only: it does not connect to Trading 212 and cannot place real orders.
+SAFETRADE AI is an experimental Streamlit trading research project. The
+existing strategy and PaperBroker remain the research baseline. The
+`v63-trading212-demo-foundation` branch adds a separate, read-only Trading 212
+DEMO adapter; it does not place orders.
 
-## Strategy (starter rules)
-- Daily candles; 20-day EMA and 50-day EMA trend crossover.
-- RSI(14) momentum filter: entry only when RSI is 45–68.
-- Exit on bearish crossover, close below 50-day EMA, or RSI below 40.
-- ATR(14)-based initial stop estimate, bounded between 3% and 12%.
-- Risk budget: 1% of paper equity per position.
+## Current research configuration
+
+The V62 baseline currently uses:
+- Daily market candles and 20/50/200 EMA trend alignment.
+- RSI(14) entry range 45–68 and ADX(14) minimum 20.
+- ATR-based initial stop estimate, bounded between 3% and 15%.
+- Risk budget: 0.5% of paper equity per position.
 - Maximum position allocation: 20% of paper equity.
-- Trading lock: 2% daily loss or 5% peak-to-trough drawdown.
+- Daily loss lock: 1%; peak-to-trough drawdown lock: 5%.
+- Estimated transaction cost: 0.1% per side.
 
-These are example rules for testing, not a proven profitable strategy or personal financial advice.
+These are research parameters, not a proven profitable strategy or a promise
+that losses will be limited to the risk budget.
 
-## Run locally (Windows / macOS / Linux)
+## Run locally
+
 1. Install Python 3.10 or newer.
-2. Extract the ZIP and open a terminal in this folder.
-3. Create an environment:
-   - Windows: `py -m venv .venv` then `.venv\\Scripts\\activate`
-   - macOS/Linux: `python3 -m venv .venv` then `source .venv/bin/activate`
-4. Install: `pip install -r requirements.txt`
-5. Launch: `streamlit run app.py`
-6. Open the local URL Streamlit prints (usually `http://localhost:8501`).
+2. Create and activate a virtual environment.
+3. Install: `pip install -r requirements.txt`.
+4. Launch: `streamlit run app.py`.
 
-On Android, the simplest route is to run this on a hosted Python service or a computer; this ZIP alone does not install a background bot on your phone.
+## Trading 212 DEMO integration
 
-## Safe test procedure
-1. Keep it paper-only.
-2. Check ticker symbols and market-data quality.
-3. Run historical backtests across several instruments and market conditions.
-4. Forward-test for at least 8–12 weeks; record signals, simulated fills, fees, spreads, slippage, missed fills and drawdown.
-5. Compare against a simple buy-and-hold benchmark.
-6. Do not use real money unless you understand the results and explicitly decide to proceed.
+The V63 branch contains `integrations/trading212_demo.py`, a read-only client
+pinned to `https://demo.trading212.com/api/v0`. It can retrieve the account
+summary, open positions, pending orders and instrument metadata. It has no
+order placement, cancellation or live-environment methods.
 
-## Trading 212 connection — future phase
-Trading 212 documents a Public API in beta, with separate Demo and Live environments. API keys are environment-specific. Demo base URL: `https://demo.trading212.com/api/v0`; Live base URL: `https://live.trading212.com/api/v0`. The API is for Invest and Stocks ISA accounts. See:
-- https://docs.trading212.com/api
-- https://helpcentre.trading212.com/hc/en-us/articles/14584770928157-Trading-212-API-key
+Credentials are read only from deployment secrets:
+- `TRADING212_DEMO_API_KEY`
+- `TRADING212_DEMO_API_SECRET`
 
-Before connecting, verify current API permissions, endpoints, order rules, rate limits and terms. Generate a DEMO key first and grant the minimum permissions required. Store credentials in environment variables or a secrets manager; never paste them into chat or commit them to Git.
+Never paste API credentials into chat, source code, logs or Git. Do not use
+LIVE credentials in this adapter.
 
-**Live trading is intentionally not implemented.** A separate live connector should require a fresh explicit enablement, use separate live credentials, enforce a hard notional cap, validate order quantities and prices, check open orders/positions before submitting, and have a kill switch. Never reuse demo credentials for live.
+Run its offline unit tests with:
 
-## Prototype limitations
-- Yahoo Finance data is for research and may be delayed, adjusted or incomplete. The prototype converts common USD/EUR/CAD/AUD quotes to GBP using Yahoo FX symbols; verify FX data and quote-currency metadata before relying on simulated accounting.
-- Paper fills assume the observed daily close and omit real spreads, commissions, FX conversion, taxes, liquidity and market impact.
-- No guaranteed stop execution, corporate-action handling, order reconciliation or 24/7 hosting.
-- A Streamlit button-triggered scan is not a continuously running service.
-- A 1% risk budget is a sizing target, not a guarantee that losses will be limited to 1%.
+```bash
+python -m unittest tests.test_trading212_demo -v
+```
+
+The tests use a fake HTTP transport and do not contact Trading 212.
+
+## API constraints
+
+Trading 212's Public API is in beta and currently supports Invest and Stocks
+ISA accounts. Orders are executed only in the account's primary currency;
+multi-currency accounts are not supported by the API. Sell quantities are
+negative. The API documents endpoint-specific rate limits. Its order-creation
+endpoints are not idempotent, so an uncertain submission must be reconciled
+before any retry.
+
+Official reference: https://docs.trading212.com/api
+
+## Release gates
+
+1. Validate DEMO credentials using read-only requests.
+2. Map the existing Yahoo Finance symbols to exact Trading 212 instrument IDs.
+3. Reconcile broker balances, positions, pending orders and fills with the
+   revisioned local ledger.
+4. Design durable order intents and uncertain-commit recovery.
+5. Complete end-to-end DEMO tests before considering any order-writing code.
+6. Keep LIVE execution disabled until a separate, explicit approval and
+   independent release-readiness review.
+
+## Known limitations
+
+- Yahoo Finance data may be delayed, adjusted or incomplete.
+- Research fills cannot reproduce actual spreads, slippage, FX, liquidity,
+  taxes or market impact perfectly.
+- Paper results do not guarantee future performance.
+- A Streamlit dashboard alone is not a continuously running execution service.
