@@ -9,6 +9,7 @@ import yfinance as yf
 
 from market_data_validation import DataRejected, build_signal, calculate_indicators, reconcile_ohlc, validate_market_calendar, validate_ohlc
 from independent_market_data import fetch_dated_usd_gbp_rate, fetch_ohlc_history
+from transaction_store import (atomic_write_json, commit_state, financial_state_digest, load_transactional_state, state_digest)
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
 DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
@@ -34,23 +35,34 @@ CONFIG = {
 }
 
 
-def load_state():
-    if STATE_FILE.exists():
-        state = json.loads(STATE_FILE.read_text())
-    else:
-        state = {}
-    defaults = {
+def _default_state():
+    return {
         "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
         "watchlist": DEFAULT_WATCHLIST, "day_start_equity": 50.0,
         "day": str(date.today()), "peak_equity": 50.0, "locked": False,
     }
+
+
+def load_state():
+    state = load_transactional_state(STATE_FILE, default={})
+    defaults = _default_state()
     for key, value in defaults.items():
         state.setdefault(key, value.copy() if isinstance(value, (dict, list)) else value)
+    if not STATE_FILE.exists():
+        # Initial account creation is an atomic replacement, not an in-place write.
+        atomic_write_json(STATE_FILE, state)
     return state
 
 
 def save_state(state):
-    STATE_FILE.write_text(json.dumps(state, indent=2))
+    # Dashboard metadata may be saved only if the account ledger has not changed
+    # in another session. Financial fields are preserved from the latest disk copy.
+    commit_state(
+        STATE_FILE,
+        state,
+        operation="dashboard_state_update",
+        expected_financial_hash=financial_state_digest(state),
+    )
 
 
 def _normalise_columns(df):
@@ -214,6 +226,20 @@ class PaperBroker:
         self.state = state
         self.cash = float(state["cash"])
         self.positions = state["positions"]
+        self._revision_hash = state_digest(state)
+
+    def _persist_candidate(self, candidate, operation):
+        revision = commit_state(
+            STATE_FILE,
+            candidate,
+            operation=operation,
+            expected_before_hash=self._revision_hash,
+        )
+        self.state.clear()
+        self.state.update(candidate)
+        self.cash = float(self.state["cash"])
+        self.positions = self.state["positions"]
+        self._revision_hash = revision
 
     def equity(self):
         """Return marked-to-market GBP equity; never disguise stale prices as live values."""
@@ -235,6 +261,7 @@ class PaperBroker:
         return total
 
     def _risk_locked(self):
+        before = copy.deepcopy(self.state)
         today = str(date.today())
         equity = self.equity()
         if self.state.get("day") != today:
@@ -248,6 +275,8 @@ class PaperBroker:
         drawdown = (peak - equity) / max(peak, 1.0)
         if daily_loss >= CONFIG["daily_loss_limit"] or drawdown >= CONFIG["max_drawdown"]:
             self.state["locked"] = True
+        if self.state != before:
+            self._persist_candidate(copy.deepcopy(self.state), "risk_state_update")
         return bool(self.state.get("locked"))
 
     def buy(self, ticker, price_gbp, stop_pct):
@@ -262,15 +291,16 @@ class PaperBroker:
         quantity = _risk_sized_quantity(equity, self.cash, price_gbp, stop_distance, fee)
         if quantity <= 0:
             return False
+        candidate = copy.deepcopy(self.state)
         gross = quantity * price_gbp
         total_cost = gross * (1 + CONFIG["cost_per_side"])
-        self.cash -= total_cost
-        self.positions[ticker] = {
+        candidate["cash"] = float(candidate["cash"]) - total_cost
+        candidate.setdefault("positions", {})[ticker] = {
             "quantity": quantity, "entry": price_gbp, "cost": total_cost,
             "stop": price_gbp * (1 - stop_pct), "high_water": price_gbp,
             "opened": str(date.today()),
         }
-        self.state["cash"] = self.cash
+        self._persist_candidate(candidate, f"BUY:{ticker}")
         return True
 
     def update_trailing_stop(self, ticker, current_price_gbp, atr_pct):
@@ -284,21 +314,25 @@ class PaperBroker:
         return float(position["stop"])
 
     def sell(self, ticker, price_gbp, reason):
-        position = self.positions.pop(ticker, None)
+        if not __import__("math").isfinite(float(price_gbp)) or price_gbp <= 0:
+            raise ValueError("Sell price must be a finite positive GBP value.")
+        position = self.positions.get(ticker)
         if not position:
             return False
+        candidate = copy.deepcopy(self.state)
+        position = candidate["positions"].pop(ticker)
         gross = float(position["quantity"]) * price_gbp
         proceeds = gross * (1 - CONFIG["cost_per_side"])
         pnl = proceeds - float(position["cost"])
-        self.cash += proceeds
-        self.state.setdefault("trades", []).append({
+        candidate["cash"] = float(candidate["cash"]) + proceeds
+        candidate.setdefault("trades", []).append({
             "date": str(date.today()), "ticker": ticker,
             "entry": round(float(position["entry"]), 4),
             "exit": round(price_gbp, 4),
             "quantity": round(float(position["quantity"]), 6),
             "pnl": round(pnl, 2), "reason": reason,
         })
-        self.state["cash"] = self.cash
+        self._persist_candidate(candidate, f"SELL:{ticker}")
         return True
 
 
