@@ -355,8 +355,8 @@ class PaperBrokerTransactionTests(unittest.TestCase):
             self.assertIn("peak_equity", loaded)
             broker = bot.PaperBroker(loaded)
             self.assertEqual(
-                broker._revision_hash,
-                state_digest(load_transactional_state(self.path)),
+                broker._revision_financial_hash,
+                bot.financial_state_digest(load_transactional_state(self.path)),
             )
         finally:
             bot.STATE_FILE = original
