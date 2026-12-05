@@ -19,6 +19,7 @@ on:
       - "tests/test_dashboard_process_crash_audit.py"
       - "tests/test_dashboard_consecutive_scan_recovery.py"
       - "tests/test_dashboard_multiday_recovery.py"
+      - "tests/test_dashboard_30day_recovery.py"
       - ".github/workflows/dashboard-shared-execution.yml"
 
 permissions:
@@ -38,6 +39,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Test shared dashboard execution
-        run: python -m unittest -v tests.test_dashboard_execution tests.test_dashboard_paperbroker_integration tests.test_dashboard_fx_conversion tests.test_dashboard_revision_integration tests.test_dashboard_uncertain_commit tests.test_dashboard_process_crash_audit tests.test_dashboard_consecutive_scan_recovery tests.test_dashboard_multiday_recovery
+        run: python -m unittest -v tests.test_dashboard_execution tests.test_dashboard_paperbroker_integration tests.test_dashboard_fx_conversion tests.test_dashboard_revision_integration tests.test_dashboard_uncertain_commit tests.test_dashboard_process_crash_audit tests.test_dashboard_consecutive_scan_recovery tests.test_dashboard_multiday_recovery tests.test_dashboard_30day_recovery
       - name: Test existing daily-bar, FX and end-to-end paper scan contracts
         run: python -m unittest -v tests.test_legacy_execution_diagnostics tests.test_fx_timestamp_alignment tests.test_paper_scan_pipeline
