@@ -196,3 +196,22 @@ python scripts/production_restore.py /secure/recovery-artifact /secure/offline/b
 The signature covers the exact raw `manifest.json` bytes. Only after verification succeeds does the command run the existing manifest/file-inventory checks and call the transactional restore with the caller's expected target revision. Missing signatures, unavailable external keys, wrong keys and altered manifests fail before manifest parsing or target mutation; dedicated regression tests assert this ordering and no-mutation behaviour.
 
 **Important separation:** the existing GitHub-hosted cross-runner drill still uses synthetic test artifacts and its in-artifact hash preflight; no production signing key or public-key secret is configured in that workflow. The new production restore command is not yet wired into that hosted drill because no independently controlled production verification key/signing service exists. Do not describe the current CI backup as cryptographically signed. Production restore remains NO-GO until key custody, signing, external storage and independently launched recovery are provisioned and tested.
+
+
+### Portable signed recovery procedure (provider-neutral)
+
+The recovery bundle now carries the transaction store, the cross-runner drill, the signature verifier and the production restore entry point. Its manifest records hashes for all four recovery components plus every offline dependency wheel. The manifest validator rejects missing, modified or additional wheel files and verifies the recovery-tool hashes. This makes the bundle portable to an independently provisioned recovery machine; it does not make a copy of the bundle or the verifier trustworthy by itself.
+
+For a genuine GitHub-outage drill, the operator must first obtain the artifact from a separately administered storage provider using credentials that do not depend on GitHub. On the recovery machine, obtain the Ed25519 public key and a trusted copy of the restore program through separately authenticated channels. Verify the restore program's digest against an independently retained value before executing it. Install only the wheel from the bundle after its digest has been checked against the signed manifest, and only after the signature has been verified by the separately trusted verifier. Then run:
+
+```bash
+python /secure/recovery-tools/production_restore.py \
+  /mnt/offline-backup/recovery-artifact \
+  /secure/offline-trust/backup-verify-public.pem \
+  /data/paper_state.json \
+  EXPECTED_CURRENT_STATE_SHA256
+```
+
+The expected target digest must be obtained from a trusted current-state snapshot/operator record; do not substitute a guessed value or bypass the revision check. The restore command authenticates the exact raw manifest bytes before it parses the manifest, then checks backup, recovery-code and wheel hashes, and finally calls the transactional restore. A failed signature, missing external key, invalid manifest, incomplete bundle or stale target must stop recovery without overwriting the account.
+
+**What is and is not connected:** the repository now contains a provider-neutral offline restore procedure and a portable signed restore command. No external storage provider, bucket, independent credentials, signing service, production public key, or off-GitHub recovery host has been provisioned. Therefore this is not yet a genuinely independent end-to-end recovery drill and no GitHub-outage recovery claim is made. The next integration step requires an owner-approved storage account/provider and independently controlled credentials; only then can an upload/download and restore test be run with GitHub access blocked. Do not put storage credentials or signing private keys in this repository, workflow logs or recovery artifact.
