@@ -239,8 +239,8 @@ class IndependentStopGapAuditTests(unittest.TestCase):
     def test_extreme_gap_and_intraday_stop_fills_use_only_executable_daily_prices(self):
         cases = [
             # Severe overnight gaps: stop-market fills at the worse opening price.
-            (95.0, 42.0, 48.0, "gap_through_stop", 42.0),
-            (95.0, 70.0, 75.0, "gap_through_stop", 70.0),
+            (95.0, 42.0, 35.0, "gap_through_stop", 42.0),
+            (95.0, 70.0, 65.0, "gap_through_stop", 70.0),
             # At the stop on the open is still a gap/open fill, not a stop-price fill.
             (95.0, 95.0, 90.0, "gap_through_stop", 95.0),
             # No gap: an intraday trade through the stop fills at the stop.
