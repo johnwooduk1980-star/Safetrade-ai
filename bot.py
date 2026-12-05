@@ -167,6 +167,7 @@ def make_signal(df, ticker=None, secondary_close=None):
     atr = float(result["atr_14"])
     return {
         **result,
+        "rsi": float(result["rsi_14"]),
         "atr_pct": atr / close,
         "stop_pct": (2.5 * atr) / close,
         "trend": (
@@ -328,8 +329,7 @@ def _simulate_backtest(x):
 
         aligned = (float(previous["ema_slow"]) > float(previous["ema_trend"])
                    and float(previous["ema_fast"]) > float(previous["ema_slow"])
-                   and float(previous["Close"]) > float(previous["ema_trend"])
-                   and bool(previous["ema_trend_rising"]))
+                   and float(previous["Close"]) > float(previous["ema_trend"]))
         entry_ok = (quantity == 0 and not exited_this_bar and aligned
                     and CONFIG["rsi_min"] <= float(previous["rsi"]) <= CONFIG["rsi_max"])
         if entry_ok:
