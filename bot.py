@@ -7,7 +7,8 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
-from market_data_validation import DataRejected, build_signal, calculate_indicators, dated_fx_rate, validate_market_calendar, validate_ohlc
+from market_data_validation import DataRejected, build_signal, calculate_indicators, validate_market_calendar, validate_ohlc
+from independent_market_data import fetch_dated_usd_gbp_rate, fetch_ohlc_history
 
 STATE_FILE = Path(__file__).with_name("paper_state.json")
 DEFAULT_WATCHLIST = ["VUSA.L", "VUAG.L", "MSFT", "AAPL"]
@@ -77,6 +78,16 @@ def load_prices(ticker, period="2y"):
     return df
 
 
+
+def load_secondary_prices(ticker, period="2y"):
+    """Load independently sourced adjusted OHLC for cross-vendor reconciliation."""
+    years = int(str(period).removesuffix("y")) if str(period).endswith("y") else 2
+    start = (pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.DateOffset(years=years)).date()
+    secondary = fetch_ohlc_history(ticker, start=start)
+    return validate_ohlc(secondary, ticker, minimum_candles=250)
+
+
+
 def price_in_gbp(ticker, quote_price, quote_date=None):
     """Convert using a dated same-session FX close; never use an undated spot rate."""
     try:
@@ -104,19 +115,7 @@ def price_in_gbp(ticker, quote_price, quote_date=None):
     if quote_date is None:
         raise DataRejected(f"DATA REJECTED: dated FX session required for {ticker}.")
     session = pd.Timestamp(quote_date).tz_localize(None).normalize()
-    fx = yf.download(
-        "USDGBP=X",
-        start=session.strftime("%Y-%m-%d"),
-        end=(session + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
-        interval="1d",
-        auto_adjust=True,
-        progress=False,
-        threads=False,
-    )
-    if fx.empty:
-        raise DataRejected(f"DATA REJECTED: same-session USD/GBP rate unavailable for {ticker}.")
-    fx = _normalise_columns(fx)
-    rate = dated_fx_rate(fx, required_session=session, ticker=ticker)
+    rate = fetch_dated_usd_gbp_rate(session)
     return price * rate
 
 
@@ -152,7 +151,7 @@ def indicators(df):
     return x.dropna()
 
 
-def make_signal(df, ticker=None, secondary_close=None):
+def make_signal(df, ticker=None, secondary_close=None, secondary_ohlc=None):
     """Balanced-growth signal; no signal without fully validated independent data."""
     if not ticker:
         return {
@@ -160,7 +159,7 @@ def make_signal(df, ticker=None, secondary_close=None):
             "reason": "DATA REJECTED: ticker identity required for market-calendar validation",
             "status": "DATA REJECTED",
         }
-    result = build_signal(df, ticker=ticker, secondary_close=secondary_close)
+    result = build_signal(df, ticker=ticker, secondary_close=secondary_close, secondary_ohlc=secondary_ohlc)
     if result.get("status") != "VALID":
         return result
     close = float(result["close"])
