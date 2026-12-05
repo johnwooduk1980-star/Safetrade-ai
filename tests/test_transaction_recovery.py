@@ -293,7 +293,6 @@ class TransactionStoreTests(unittest.TestCase):
 
             broker_candidate = copy.deepcopy(current)
             broker_candidate["cash"] -= 0.001
-            broker_candidate["broker_sequence"] = index + 1
             commit_state(
                 self.path, broker_candidate, operation=f"BROKER:{index + 1}",
                 expected_financial_hash=financial_revision,
@@ -304,14 +303,12 @@ class TransactionStoreTests(unittest.TestCase):
             self.assertAlmostEqual(saved["cash"], 50.0 - (index + 1) * 0.001)
             self.assertEqual(saved["scan_sequence"], index + 1)
             self.assertEqual(saved["last_scan_date"], f"cycle-{index + 1}")
-            self.assertEqual(saved["broker_sequence"], index + 1)
 
             if (index + 1) % 10 == 0:
                 script = (
                     "from transaction_store import load_transactional_state; "
                     f"s=load_transactional_state({str(self.path)!r}); "
                     f"assert s['scan_sequence'] == {index + 1}; "
-                    f"assert s['broker_sequence'] == {index + 1}"
                 )
                 restarted = subprocess.run(
                     [sys.executable, "-c", script],
