@@ -5,7 +5,7 @@ on:
     branches: [v62-aws-independent-backup]
     paths:
       - "scripts/aws_backup.py"
-      - "infra/aws/community-cloud-state-api/**"
+      - "infra/aws/community-cloud-state-api/**"\n      - "research/community_cloud_state_store.py"\n      - "tests/test_community_cloud_state_store.py"
       - "tests/test_aws_backup.py"
       - "tests/test_community_cloud_state_api.py"
       - ".github/workflows/aws-backup-adapter-tests.yml"
