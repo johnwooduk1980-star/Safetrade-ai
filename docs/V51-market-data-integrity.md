@@ -28,6 +28,21 @@ OHLC.io documents UK listing coverage and 15 years of history on Pro; its curren
 
 USD-to-GBP conversion now requests the exact historical date from the independent Frankfurter/ECB reference-rate service. It never carries a prior day's rate forward; if no exact dated rate exists, conversion is rejected. LSE pence quotes are converted to pounds by dividing by 100; GBP quotes are unchanged. The ECB reference rate is not an executable FX quote and may be unavailable on some US trading sessions, which must remain an explicit rejection rather than a guessed rate.
 
+## Repository security checks
+
+The GitHub branch metadata was inspected during the V51 audit. Both `main` and `v51-market-data-integrity` currently report `protected: false`, with required status checks disabled. The repository rulesets endpoint returned an empty list. This means passing CI is not currently enforced before changes can be pushed or merged. The connected GitHub capability available to this workflow can read these settings but cannot write branch-protection/ruleset settings, so this remains an administrator action.
+
+Before release, configure branch rules for both `main` and the eventual release branch:
+- Require pull requests before merging; prohibit direct pushes to `main`.
+- Require the V51 market-data validation and CodeQL checks.
+- Require branches to be up to date before merging.
+- Require at least one independent approval where practical.
+- Dismiss stale approvals after new commits and require conversation resolution.
+- Restrict force pushes and branch deletion.
+- Enable secret scanning and push protection where available.
+
+V51 now includes weekly Dependabot updates for pip and GitHub Actions, a `pip-audit` CI step, and scheduled CodeQL Python analysis. These workflows are not a substitute for repository-enforced branch rules or GitHub secret-scanning settings.
+
 ## Tests
 
 The independent adapter and reconciliation tests use mocked provider responses. They verify symbol mapping, secret handling, pagination, all-four-field OHLC reconciliation, missing-session rejection, exact-date FX rejection, and no-forward-fill historical FX behaviour. They do not establish live provider access or prove that current market prices reconcile.
