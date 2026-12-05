@@ -142,6 +142,30 @@ jobs:
         with:
           name: v51-cross-runner-backup
           path: ${{ runner.temp }}/v51-recovery-artifact
+      - name: Verify recovery bundle before installing any bundled code or dependency
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path(__import__("os").environ["RUNNER_TEMP"]) / "v51-recovery-artifact"
+          manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+          checks = {
+              "paper_state.backup.json": "backup_file_sha256",
+              "recovery-kit/transaction_store.py": "transaction_store_sha256",
+              "recovery-kit/hosted_restore_drill.py": "restore_tool_sha256",
+          }
+          for relative, key in checks.items():
+              path = root / relative
+              assert path.is_file(), f"missing recovery component: {relative}"
+              assert hashlib.sha256(path.read_bytes()).hexdigest() == manifest[key], f"hash mismatch: {relative}"
+          wheel_hashes = manifest["dependency_wheels_sha256"]
+          wheel_dir = root / "recovery-kit" / "wheels"
+          actual = {p.name for p in wheel_dir.glob("*.whl")}
+          assert actual == set(wheel_hashes), "missing or unmanifested wheel"
+          for name, expected in wheel_hashes.items():
+              assert hashlib.sha256((wheel_dir / name).read_bytes()).hexdigest() == expected, f"wheel hash mismatch: {name}"
+          print("RECOVERY_BUNDLE_VERIFIED_BEFORE_INSTALL")
+          PY
       - name: Install bundled dependency without repository or package-index access
         run: python -m pip install --no-index --find-links "$RUNNER_TEMP/v51-recovery-artifact/recovery-kit/wheels" filelock
       - name: Reject corrupted and incomplete backup artifacts without target mutation
