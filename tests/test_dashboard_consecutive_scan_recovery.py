@@ -72,7 +72,7 @@ if scan_number == 1:
         ("MSFT", "2026-12-04", {"signal": "BUY", "stop_pct": 0.10, "atr_pct": 0.02}),
         ("AAPL", "2026-12-04", {"signal": "BUY", "stop_pct": 0.10, "atr_pct": 0.02}),
     )
-elif scan_number == 2:
+elif scan_number in (2, 3):
     sessions = (
         # Same ticker and candle as scan one: must be a strict no-op.
         ("MSFT", "2026-12-04", {"signal": "BUY", "stop_pct": 0.10, "atr_pct": 0.02}),
@@ -93,6 +93,13 @@ with __import__("research.dashboard_scan_commit", fromlist=["dashboard_scan_guar
             signal,
         )
         rows.append({"Ticker": ticker, "Session": day, "Action": result["action"]})
+
+if scan_number == 3:
+    if any(row["Action"] != "skip_duplicate" for row in rows):
+        raise AssertionError("post-restart replay was not fully idempotent")
+    if state != before["state"] or broker.cash != before["cash"]:
+        raise AssertionError("post-restart duplicate replay mutated the account")
+    raise SystemExit(0)
 
 if crash_after_replace:
     import research.revisioned_json_store as store_module
@@ -193,6 +200,13 @@ class ConsecutiveScanRecoveryTests(unittest.TestCase):
             self.assertIn("skip_duplicate", revision_three["last_scan"][0]["Action"])
             self.assertEqual(revision_three["last_scan_date"], "05 Dec 2026, 16:30")
             self._assert_ledger_reconciles(revision_three, expected_candles=4)
+
+            # A third fresh process replays every candle from scan two after
+            # recovery. All must be no-ops and the durable revision must remain 3.
+            self._run_worker(path, 3)
+            after_replay, replay_revision = store.read()
+            self.assertEqual(replay_revision, 3)
+            self.assertEqual(after_replay, revision_three)
 
             # The old browser tries to persist a speculative change based on
             # revision 1. The shared revision guard rejects it and preserves
