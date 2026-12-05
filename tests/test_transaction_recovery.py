@@ -339,6 +339,28 @@ class PaperBrokerTransactionTests(unittest.TestCase):
         saved = load_transactional_state(self.path)
         self.assertEqual(saved["cash"], 45.0)
 
+    def test_legacy_account_defaults_are_persisted_before_broker_revision(self):
+        legacy = {
+            "starting_cash": 50.0,
+            "cash": 50.0,
+            "positions": {},
+            "trades": [],
+        }
+        atomic_write_json(self.path, legacy)
+        original = bot.STATE_FILE
+        bot.STATE_FILE = self.path
+        try:
+            loaded = bot.load_state()
+            self.assertIn("day", loaded)
+            self.assertIn("peak_equity", loaded)
+            broker = bot.PaperBroker(loaded)
+            self.assertEqual(
+                broker._revision_hash,
+                state_digest(load_transactional_state(self.path)),
+            )
+        finally:
+            bot.STATE_FILE = original
+
     def test_dashboard_metadata_save_preserves_current_financial_ledger(self):
         current = copy.deepcopy(self.state)
         current["cash"] = 45.0
