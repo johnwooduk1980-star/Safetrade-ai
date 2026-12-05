@@ -89,7 +89,7 @@ def validate_daily_ohlc(frame: pd.DataFrame) -> pd.DataFrame:
     if result.index.has_duplicates:
         raise ValueError("Price provider returned duplicate timestamps.")
     if not result.index.is_monotonic_increasing:
-        raise ValueError("Price provider returned timestamps out of order.")
+        raise ValueError("Price provider timestamps are not chronological.")
     if result[required].isna().any().any():
         raise ValueError("Price provider returned incomplete OHLC rows.")
     for column in required:
@@ -147,5 +147,5 @@ def select_fx_for_asset(asset_time, observations: pd.DataFrame, *, max_trading_s
             if fx_trading_sessions_elapsed(timestamp, asset) <= max_trading_sessions:
                 candidates.append((timestamp, rate))
     if not candidates:
-        raise ValueError("No sufficiently recent point-in-time FX rate for asset candle.")
+        raise ValueError("FX observation is stale or future-dated for asset candle.")
     return max(candidates, key=lambda item: item[0])
