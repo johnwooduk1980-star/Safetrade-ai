@@ -21,7 +21,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 
 from research.revisioned_json_store import _exclusive_file_lock
 
-BUCKET_DEFAULT = "safetrade-ai-independent-backups"
+BUCKET_DEFAULT = ""  # Deliberately unset: S3 bucket names are globally unique.
 REGION_DEFAULT = "eu-north-1"
 RETENTION_DAYS = 30
 SIGNING_ALGORITHM = "RSASSA_PSS_SHA_256"
@@ -326,7 +326,12 @@ def main() -> None:
     parser.add_argument("--target-file", default="paper_state.restored.json")
     parser.add_argument("--expected-before-sha256")
     args = parser.parse_args()
-    bucket = os.environ.get("SAFETRADE_S3_BUCKET", BUCKET_DEFAULT)
+    bucket = os.environ.get("SAFETRADE_S3_BUCKET", BUCKET_DEFAULT).strip()
+    if not bucket:
+        raise SystemExit(
+            "Set SAFETRADE_S3_BUCKET to the exact bucket name confirmed in your AWS account; "
+            "no default bucket name is assumed."
+        )
     region = os.environ.get("SAFETRADE_AWS_REGION", REGION_DEFAULT)
     expected_account = os.environ.get("SAFETRADE_AWS_ACCOUNT_ID")
     sts, s3, kms = _clients(region)
