@@ -10,7 +10,7 @@ V51 introduces a fail-closed market-data boundary for the balanced-growth scanne
 - Reject missing/non-numeric/non-finite/non-positive OHLC values. Do not drop or repair rows.
 - Reject duplicate or non-ascending session dates.
 - Reject impossible candle relationships: High must be at least Open, Close and Low; Low must be no greater than Open, Close and High.
-- Validate every observed date and the latest completed candle against the instrument's exchange calendar (LSE for `.L` tickers, NYSE for US shares).
+- Validate every observed date and the latest completed candle against the instrument's exchange calendar (LSE for `.L` tickers, NASDAQ for MSFT/AAPL).
 - Require a complete independent secondary close series. Maximum permitted close discrepancy is 0.25%; missing secondary data means DATA REJECTED.
 - Require an FX close on the exact same session as the US instrument candle. No undated/latest-available FX fallback.
 - Use one EMA convention for every instrument: `ewm(span=n, adjust=False, min_periods=n)`.
