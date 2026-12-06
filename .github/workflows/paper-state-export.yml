@@ -1,0 +1,30 @@
+name: SAFETRADE paper account export checks
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "app.py"
+      - "tests/test_paper_state_export.py"
+      - ".github/workflows/paper-state-export.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paper-state-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile application
+        run: python -m py_compile app.py bot.py
+      - name: Run paper account export regression checks
+        run: python -m unittest discover -s tests -p "test_paper_state_export.py" -v
