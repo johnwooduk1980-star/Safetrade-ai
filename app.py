@@ -4,6 +4,15 @@ from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
+import os
+
+# Optional AWS settings/credentials are read from Streamlit's secret store.
+# Never commit AWS credentials to source control.
+for _key in ("SAFETRADE_S3_BUCKET", "SAFETRADE_S3_PREFIX", "AWS_DEFAULT_REGION",
+             "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+    if _key not in os.environ and _key in st.secrets:
+        os.environ[_key] = str(st.secrets[_key])
+
 
 from bot import (
     CONFIG,
