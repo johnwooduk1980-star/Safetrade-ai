@@ -60,11 +60,15 @@ def backup_state_file(state_file: Path):
             "sha256": digest, "size_bytes": len(raw), "created_at_utc": stamp,
         }
         mraw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+        manifest_digest = hashlib.sha256(mraw).hexdigest()
         s3.put_object(
             Bucket=bucket, Key=manifest_key, Body=mraw,
             ContentType="application/json", ServerSideEncryption="AES256",
+            Metadata={"sha256": manifest_digest, "format": "safetrade-backup-manifest-v1"},
         )
-        if s3.head_object(Bucket=bucket, Key=manifest_key).get("ContentLength") != len(mraw):
+        manifest_head = s3.head_object(Bucket=bucket, Key=manifest_key)
+        if (manifest_head.get("ContentLength") != len(mraw)
+                or manifest_head.get("Metadata", {}).get("sha256") != manifest_digest):
             raise BackupError("Manifest verification failed.")
         return {"bucket": bucket, "key": key, "manifest_key": manifest_key, "sha256": digest}
     except BackupError:
