@@ -4,12 +4,12 @@
 
 ## Scope and current evidence
 
-Reviewed PR #7 on `safetrade-s3-backup-recovery` at branch head `0cd61fd031dfc64494e981a72f3e77715ac5775a` (6 December 2026). PR #7 remains open, draft and unmerged.
+Reviewed PR #7 on `safetrade-s3-backup-recovery` at verified branch head `2a111f3e8ecb07e04d103b2a63bf155c86858a32` (6 December 2026). PR #7 remains open, draft and unmerged.
 
-The latest completed push workflow #70 and pull-request workflow #71 both ran on this head. Each actual Ubuntu job log shows dependency installation and Python compilation succeeded, `pip-audit -r requirements.txt` reported `No known vulnerabilities found`, and pytest reported **33 passed**. These are 33 tests executed twice, not 66 unique tests.
+The latest completed push workflow #74 and pull-request workflow #75 both ran on this head. Each actual Ubuntu job log shows dependency installation and Python compilation succeeded, `pip-audit -r requirements.txt` reported `No known vulnerabilities found`, and pytest reported **33 passed**. These are 33 tests executed twice, not 66 unique tests.
 
-- [Push workflow #70](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47644233159)
-- [Pull-request workflow #71](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47644237545)
+- [Push workflow #74](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47667961991)
+- [Pull-request workflow #75](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47667968332)
 
 ## Findings
 
