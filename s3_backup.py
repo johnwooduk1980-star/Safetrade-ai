@@ -64,19 +64,33 @@ def backup_state_file(state_file: Path):
         }
         mraw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
         manifest_digest = hashlib.sha256(mraw).hexdigest()
-        s3.put_object(
-            Bucket=bucket, Key=manifest_key, Body=mraw,
-            ContentType="application/json", ServerSideEncryption="AES256",
-            Metadata={"sha256": manifest_digest, "format": "safetrade-backup-manifest-v1"},
-        )
-        manifest_head = s3.head_object(Bucket=bucket, Key=manifest_key)
-        if (manifest_head.get("ContentLength") != len(mraw)
-                or manifest_head.get("Metadata", {}).get("sha256") != manifest_digest):
-            raise BackupError("Manifest verification failed.")
-        uploaded_manifest = s3.get_object(Bucket=bucket, Key=manifest_key)["Body"].read()
-        if (len(uploaded_manifest) != len(mraw)
-                or hashlib.sha256(uploaded_manifest).hexdigest() != manifest_digest):
-            raise BackupError("Manifest read-back checksum verification failed.")
+        # The manifest is the commit marker: without it, restore refuses this object.
+        # The backup identity deliberately has no delete permission, so a failed
+        # manifest write may leave an unreferenced object for bucket lifecycle expiry.
+        try:
+            s3.put_object(
+                Bucket=bucket, Key=manifest_key, Body=mraw,
+                ContentType="application/json", ServerSideEncryption="AES256",
+                Metadata={"sha256": manifest_digest, "format": "safetrade-backup-manifest-v1"},
+            )
+            manifest_head = s3.head_object(Bucket=bucket, Key=manifest_key)
+            if (manifest_head.get("ContentLength") != len(mraw)
+                    or manifest_head.get("Metadata", {}).get("sha256") != manifest_digest):
+                raise BackupError("Manifest verification failed.")
+            uploaded_manifest = s3.get_object(Bucket=bucket, Key=manifest_key)["Body"].read()
+            if (len(uploaded_manifest) != len(mraw)
+                    or hashlib.sha256(uploaded_manifest).hexdigest() != manifest_digest):
+                raise BackupError("Manifest read-back checksum verification failed.")
+        except Exception as exc:
+            if isinstance(exc, BackupError):
+                detail = str(exc)
+            else:
+                detail = f"{type(exc).__name__}: {exc}"
+            raise BackupError(
+                f"Backup data object {key} was uploaded but its manifest was not "
+                f"verified; restore will reject it as incomplete. Configure S3 "
+                f"lifecycle expiry for orphaned objects. Cause: {detail}"
+            ) from exc
         return {"bucket": bucket, "key": key, "manifest_key": manifest_key, "sha256": digest}
     except BackupError:
         raise
