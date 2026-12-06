@@ -100,6 +100,13 @@ def backup_state_file(state_file: Path):
 
 def restore_to_isolated_directory(bucket: str, key: str, manifest_key: str, destination: Path):
     """Validate and restore into a NEW directory only; never writes live STATE_FILE."""
+    # Bind each manifest to exactly one data object. Reject ambiguous or traversal-like
+    # keys before making any remote request; callers must use backup-generated keys.
+    key_parts = str(key).split("/")
+    if (not str(bucket).strip() or any(
+            part in ("", ".", "..") for part in key_parts
+    ) or str(key).startswith("/") or str(manifest_key) != f"{key}.manifest.json"):
+        raise BackupError("Invalid backup bucket, object key, or matching manifest key.")
     target = Path(destination).resolve()
     if target.exists():
         raise BackupError("Restore destination exists; refusing to overwrite.")
