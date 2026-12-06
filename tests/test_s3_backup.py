@@ -279,3 +279,55 @@ def test_backup_rejects_manifest_readback_checksum_mismatch(monkeypatch, tmp_pat
     fake.get_object = get_corrupt_manifest
     with pytest.raises(s3_backup.BackupError, match="Manifest read-back checksum"):
         s3_backup.backup_state_file(path)
+
+
+def test_save_state_reports_local_success_when_backup_is_unavailable(monkeypatch, tmp_path):
+    import bot
+
+    state_file = tmp_path / "paper_state.json"
+    monkeypatch.setattr(bot, "STATE_FILE", state_file)
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "")
+    result = bot.save_state({"cash": 50, "positions": {}, "trades": []})
+
+    assert result["local_saved"] is True
+    assert result["backup"] is None
+    assert result["backup_error"] is None
+    assert json.loads(state_file.read_text())["cash"] == 50
+
+
+def test_save_state_reports_backup_failure_without_losing_local_save(monkeypatch, tmp_path):
+    import bot
+
+    state_file = tmp_path / "paper_state.json"
+    monkeypatch.setattr(bot, "STATE_FILE", state_file)
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+
+    def fail_backup(_path):
+        raise s3_backup.BackupError("simulated remote outage")
+
+    monkeypatch.setattr(s3_backup, "backup_state_file", fail_backup)
+    result = bot.save_state({"cash": 42, "positions": {}, "trades": []})
+
+    assert result["local_saved"] is True
+    assert result["backup"] is None
+    assert "simulated remote outage" in result["backup_error"]
+    assert json.loads(state_file.read_text())["cash"] == 42
+
+
+def test_save_state_reports_verified_backup_separately(monkeypatch, tmp_path):
+    import bot
+
+    state_file = tmp_path / "paper_state.json"
+    monkeypatch.setattr(bot, "STATE_FILE", state_file)
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    verified = {"bucket": "test", "key": "backups/state.json", "sha256": "abc"}
+    monkeypatch.setattr(s3_backup, "backup_state_file", lambda _path: verified)
+
+    result = bot.save_state({"cash": 25, "positions": {}, "trades": []})
+
+    assert result == {
+        "local_saved": True,
+        "backup": verified,
+        "backup_error": None,
+    }
+    assert json.loads(state_file.read_text())["cash"] == 25
