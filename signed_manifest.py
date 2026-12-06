@@ -36,7 +36,7 @@ def verify_signed_manifest(
     """
     if not isinstance(manifest_bytes, bytes) or not manifest_bytes:
         raise SignatureVerificationError("Manifest bytes are missing or invalid.")
-    if not isinstance(envelope_bytes, bytes) or len(envelope_bytes) > 16_384:
+    if not isinstance(envelope_bytes, bytes) or not envelope_bytes or len(envelope_bytes) > 16_384:
         raise SignatureVerificationError("Signature envelope is missing or too large.")
     try:
         envelope = json.loads(envelope_bytes.decode("utf-8"))
