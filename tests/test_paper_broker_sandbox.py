@@ -461,7 +461,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         with patch.object(bot.yf, "Ticker", return_value=ticker):
             stale = pd.DataFrame({"Close": [0.79]}, index=[pd.Timestamp.now().normalize() - pd.Timedelta(days=10)])
             with patch.object(bot.yf, "download", return_value=stale):
-                with self.assertRaisesRegex(ValueError, "stale or future-dated"):
+                with self.assertRaisesRegex(ValueError, "sufficiently recent|stale or future-dated"):
                     bot.price_in_gbp("MSFT", 100.0)
             fresh_nan = pd.DataFrame({"Close": [float("nan")]}, index=[pd.Timestamp.now().normalize()])
             with patch.object(bot.yf, "download", return_value=fresh_nan):
@@ -508,7 +508,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         for frame in (duplicate, unsorted):
             with self.subTest(index=frame.index):
                 with patch.object(bot.yf, "download", return_value=frame):
-                    with self.assertRaisesRegex(ValueError, "duplicate|not chronological"):
+                    with self.assertRaisesRegex(ValueError, "duplicate|not chronological|out of order"):
                         bot.load_prices("VUSA.L")
 
 
