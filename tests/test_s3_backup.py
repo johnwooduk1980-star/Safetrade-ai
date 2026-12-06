@@ -102,7 +102,8 @@ def test_backup_object_write_failure_is_reported(monkeypatch, tmp_path):
     monkeypatch.setattr(s3_backup.datetime, "now", lambda tz: type(
         "Fixed", (), {"strftime": lambda self, fmt: "20261206T000000000000Z"}
     )())
-    fake.fail_put_key = "safetrade/backups/20261206T000000000000Z-2f4f7c6f0f7a.json"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    fake.fail_put_key = f"safetrade/backups/20261206T000000000000Z-{digest[:12]}.json"
 
     with pytest.raises(s3_backup.BackupError, match="S3 backup failed"):
         s3_backup.backup_state_file(path)
