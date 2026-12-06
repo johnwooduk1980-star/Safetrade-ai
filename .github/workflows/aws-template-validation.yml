@@ -28,8 +28,8 @@ jobs:
           python-version: "3.12"
       - name: Install CloudFormation linter
         run: python -m pip install --disable-pip-version-check cfn-lint
-      - name: Lint SAM and CloudFormation template
-        run: cfn-lint -t infra/aws/community-cloud-state-api/template.yaml
+      - name: Lint both SAM and CloudFormation template copies
+        run: cfn-lint -t infra/aws/community-cloud-state-api/template.yaml infra/aws/community-cloud-state-api/template-community.yaml
       - name: Confirm no deployment commands are present
         shell: bash
         run: |
