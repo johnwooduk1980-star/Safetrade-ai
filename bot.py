@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -47,10 +49,34 @@ def load_state():
 
 
 def save_state(state):
-    # Persist locally first, then synchronously back up the exact saved file.
-    # If S3 is configured and backup fails, raise so the UI cannot report a
-    # successful fully-backed-up save. With S3 unconfigured, paper mode is unchanged.
-    STATE_FILE.write_text(json.dumps(state, indent=2))
+    """Atomically persist locally, then synchronously back up the exact bytes."""
+    payload = json.dumps(state, indent=2)
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{STATE_FILE.name}.", suffix=".tmp", dir=str(STATE_FILE.parent)
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, STATE_FILE)
+        # Flush directory metadata where supported, so rename durability is improved.
+        try:
+            directory_fd = os.open(STATE_FILE.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+    finally:
+        try:
+            temporary_path.unlink()
+        except FileNotFoundError:
+            pass
+
     from s3_backup import backup_state_file
     backup_state_file(STATE_FILE)
 
@@ -97,8 +123,6 @@ def price_in_gbp(ticker, quote_price):
     price = float(quote_price)
     if not pd.notna(price) or not __import__("math").isfinite(price) or price <= 0:
         raise ValueError(f"Invalid price for {ticker}.")
-    # Yahoo Finance uses the mixed-case code GBp for pence and GBP for pounds.
-    # Preserve that distinction before normalising other currency codes.
     if raw_currency == "GBp" or currency in {"GBX", "GBXP"}:
         return price / 100.0
     if currency == "GBP":
@@ -139,8 +163,6 @@ def indicators(df):
     ], axis=1).max(axis=1)
     x["atr"] = true_range.rolling(CONFIG["atr_period"]).mean()
     x["atr_pct"] = x["atr"] / close
-
-    # ADX trend-strength filter for balanced-growth entries
     up_move = x["High"].diff()
     down_move = -x["Low"].diff()
     plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
@@ -211,7 +233,6 @@ class PaperBroker:
         self.positions = state["positions"]
 
     def equity(self):
-        """Return marked-to-market GBP equity; never disguise stale prices as live values."""
         total = self.cash
         for ticker, position in self.positions.items():
             try:
@@ -302,12 +323,10 @@ def _simulate_backtest(x):
     values, closed_trades = [], []
     fee = CONFIG["cost_per_side"]
     entry_cost = None
-
     for i in range(1, len(x)):
         previous, row = x.iloc[i - 1], x.iloc[i]
         op, hi, lo, cl = map(float, (row["Open"], row["High"], row["Low"], row["Close"]))
         exited_this_bar = False
-
         if quantity > 0:
             if lo <= stop:
                 fill = min(op, float(stop))
@@ -329,7 +348,6 @@ def _simulate_backtest(x):
                     cash += proceeds
                     quantity, stop, high_water, entry_cost = 0.0, None, None, None
                     exited_this_bar = True
-
         aligned = (float(previous["ema_slow"]) > float(previous["ema_trend"])
                    and float(previous["ema_fast"]) > float(previous["ema_slow"])
                    and float(previous["Close"]) > float(previous["ema_trend"])
@@ -341,24 +359,18 @@ def _simulate_backtest(x):
             fill = op
             stop_distance = CONFIG["initial_atr_multiple"] * float(previous["atr"])
             if stop_distance > 0 and fill > 0:
-                equity_before = cash
-                quantity = _risk_sized_quantity(
-                    equity_before, cash, fill, stop_distance, fee
-                )
+                quantity = _risk_sized_quantity(cash, cash, fill, stop_distance, fee)
                 if quantity > 0:
                     entry_cost = quantity * fill * (1 + fee)
                     cash -= entry_cost
                     stop = fill - stop_distance
                     high_water = fill
-
         values.append(cash + quantity * cl)
-
     if quantity > 0:
         final_close = float(x.iloc[-1]["Close"])
         proceeds = quantity * final_close * (1 - fee)
         closed_trades.append(proceeds - float(entry_cost))
         values[-1] = cash + proceeds
-
     curve = pd.Series(values, index=x.index[1:], dtype=float)
     if curve.empty:
         raise ValueError("Not enough data to calculate backtest.")
@@ -410,4 +422,3 @@ def run_backtest(df):
         "train_stats": train_stats,
         "test_stats": test_stats,
     }
-
