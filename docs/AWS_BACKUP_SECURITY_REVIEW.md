@@ -48,11 +48,11 @@ These are recommendations only. No bucket, IAM policy, KMS key, versioning, Obje
 
 ### 4. Repository protection
 
-The GitHub branch API was checked on 6 December 2026:
+The previous GitHub branch API check on 6 December 2026 reported:
 - `main`: `protected: false`, protection disabled, required status checks enforcement off.
 - `safetrade-s3-backup-recovery`: `protected: false`, protection disabled, required status checks enforcement off.
 
-This is a verified repository configuration blocker. No settings have been changed. Recommended main-branch rules: require pull requests and successful CI checks, independent approval where available, dismiss stale approvals after new commits, resolve conversations, and block force pushes/deletions. Keep PR #7 draft pending security integration and independent review.
+A fresh branch-protection read in this monitoring cycle returned HTTP 403 (administration permission unavailable), so the above remains the last verified state, not a newly confirmed current read. Treat it as an unresolved repository configuration blocker. No settings have been changed. Recommended main-branch rules: require pull requests and successful CI checks, independent approval where available, dismiss stale approvals after new commits, resolve conversations, and block force pushes/deletions. Keep PR #7 draft pending security integration and independent review.
 
 ### 5. Dependency and code scanning
 
@@ -76,8 +76,9 @@ The current branch head is reported by GitHub as unsigned. This is not evidence 
 ## Current verified state
 
 - PR #7 is open, draft, unmerged and undeployed.
-- Latest branch head: `0cd61fd031dfc64494e981a72f3e77715ac5775a`.
-- Latest push #70 and pull-request #71: each 33 tests passed; dependency audit and compilation passed.
+- Latest observed branch head: `3d8a947393b3577c0652658dfa87fcf9b89212b5`.
+- Latest push #72 and pull-request #73: each 33 tests passed; dependency audit and compilation passed.
+- The revisioned state-store workflow file is not present at this PR branch ref (GitHub contents API returned 404); no fresh three-platform matrix is evidenced by these backup runs. The previously reported 99-test matrix is historical only.
 - Mocked signature-verifier boundary exists and is tested, but is not integrated into S3 restore.
 - Main and feature branch protection are disabled.
 - Dependabot/CodeQL status is not verified.
