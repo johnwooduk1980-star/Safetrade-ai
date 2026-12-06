@@ -40,7 +40,7 @@ def backup_state_file(state_file: Path):
         raise BackupError("Paper state root must be a JSON object.")
 
     digest = hashlib.sha256(raw).hexdigest()
-    prefix = os.getenv("SAFETRADE_S3_PREFIX", "safetrade/backups").strip("/")
+    prefix = os.getenv("SAFETRADE_S3_PREFIX", "safetrade/backups").strip("/") or "safetrade/backups"
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     key = f"{prefix}/{stamp}-{digest[:12]}.json"
     manifest_key = key + ".manifest.json"
