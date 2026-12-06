@@ -181,6 +181,29 @@ def test_restore_refuses_existing_destination(monkeypatch, tmp_path):
         s3_backup.restore_to_isolated_directory("b", "k", "m", destination)
     assert list(destination.iterdir()) == []
 
+@pytest.mark.parametrize(
+    "key,manifest_key",
+    [
+        ("../outside/state.json", "../outside/state.json.manifest.json"),
+        ("/absolute/state.json", "/absolute/state.json.manifest.json"),
+        ("safe/state.json", "other/state.json.manifest.json"),
+        ("safe//state.json", "safe//state.json.manifest.json"),
+    ],
+)
+def test_restore_rejects_unsafe_or_unmatched_object_keys(
+    monkeypatch, tmp_path, key, manifest_key
+):
+    calls = []
+    monkeypatch.setattr(s3_backup, "_client", lambda: calls.append("client"))
+    destination = tmp_path / "must-not-be-created"
+    with pytest.raises(s3_backup.BackupError, match="Invalid backup"):
+        s3_backup.restore_to_isolated_directory(
+            "test", key, manifest_key, destination
+        )
+    assert calls == []
+    assert not destination.exists()
+
+
 
 
 def test_manifest_verification_rejects_missing_checksum_metadata(monkeypatch, tmp_path):
