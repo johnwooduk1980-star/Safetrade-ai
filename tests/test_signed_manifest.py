@@ -109,7 +109,7 @@ def test_rejects_wrong_signing_key():
 
 def test_rejects_invalid_signature_encoding_and_length():
     manifest = b'{"cash":50}'
-    envelope = make_envelope(manifest, b"too-short")
+    envelope = make_envelope(manifest, b"short")
     with pytest.raises(SignatureVerificationError, match="length"):
         verify_signed_manifest(
             manifest, envelope,
