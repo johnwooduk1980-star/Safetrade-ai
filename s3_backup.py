@@ -87,7 +87,12 @@ def restore_to_isolated_directory(bucket: str, key: str, manifest_key: str, dest
         target.mkdir(parents=True, exist_ok=False)
         created = True
         s3 = _client()
+        manifest_head = s3.head_object(Bucket=bucket, Key=manifest_key)
         manifest_raw = s3.get_object(Bucket=bucket, Key=manifest_key)["Body"].read()
+        manifest_digest = hashlib.sha256(manifest_raw).hexdigest()
+        if (manifest_head.get("ContentLength") != len(manifest_raw)
+                or manifest_head.get("Metadata", {}).get("sha256") != manifest_digest):
+            raise BackupError("Restore manifest integrity verification failed.")
         manifest = json.loads(manifest_raw.decode("utf-8"))
         if manifest.get("format") != "safetrade-backup-manifest-v1" or manifest.get("object_key") != key:
             raise BackupError("Manifest does not match backup object.")
