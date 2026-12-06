@@ -1,0 +1,81 @@
+# SAFETRADE signed-backup design — draft
+
+**Status:** architecture proposal only. No signer, KMS key, broker, AWS resource, credential, or production setting is created or enabled by this document.
+
+## Security objective
+
+A SHA-256 manifest detects accidental corruption, but it does not authenticate the backup writer. A principal able to replace both a state object and its manifest can calculate a matching digest. Restore must therefore fail closed unless the exact manifest bytes have a valid signature from a separately controlled signing identity.
+
+## Trust boundaries
+
+1. **Streamlit application / backup client:** may request a backup. It must not possess the signing private key or permission to sign arbitrary manifests.
+2. **Backup storage identity:** may write state objects to one narrowly scoped prefix. It must not overwrite signatures, delete objects, administer the bucket, or use the signing key.
+3. **Signing service:** independently validates the requested object identity and digest, then signs the exact manifest bytes. Its identity/key is separate from the Streamlit app and storage writer.
+4. **Restore verifier:** has read-only access to backup objects and a pinned trusted public key. It verifies the signature before trusting any manifest-supplied object key, size, digest, timestamp, or format.
+5. **Recovery operator:** separately authorises restore. Restore always targets a new isolated directory; never the live paper account path.
+
+## Proposed signed record
+
+Keep the current manifest fields and add a unique backup identifier and schema version. The detached signature record should contain only:
+- envelope format/version;
+- signature algorithm identifier;
+- immutable key identifier;
+- signature bytes (base64);
+- digest of the exact signed manifest bytes.
+
+The signature input must be domain-separated, for example the fixed UTF-8 prefix `SAFETRADE-BACKUP-MANIFEST-V1\0` followed by the exact manifest byte sequence. The signing service and verifier must use the same documented byte-level format. Do not parse and re-serialise JSON before signature verification.
+
+The algorithm must be selected and pinned to an asymmetric signing key supported by the chosen KMS/service. Do not accept an algorithm supplied by an untrusted manifest. The verifier must reject unknown envelope versions, algorithms, key IDs, malformed signatures, and unexpected signature lengths.
+
+## Required restore order
+
+1. Validate caller-supplied bucket and object-key syntax; reject absolute paths, empty segments, dot segments, and mismatched manifest/signature key relationships before remote access.
+2. Fetch the manifest bytes and detached signature envelope.
+3. Validate the envelope's bounded size, version, pinned key ID, and fixed algorithm.
+4. Verify the signature over the exact manifest bytes using a pinned public key. Any failure aborts restore.
+5. Only after successful signature verification, parse the manifest and validate its schema, backup ID, object key, expected prefix, size, digest, and timestamp policy.
+6. Fetch the named data object and verify exact byte length and SHA-256 against the authenticated manifest.
+7. Parse the state as a JSON object and write it with exclusive creation into a new isolated directory.
+8. On any failure, remove only the newly created isolated directory. Never write to or replace the live `paper_state.json`.
+
+A matching SHA-256 value without a valid signature is not sufficient. Missing signature material must be a hard failure, not a compatibility fallback.
+
+## Signing-service controls
+
+- Authenticate the app with a revocable, app-specific token or short-lived identity; never accept long-lived AWS access keys from Streamlit as the preferred design.
+- Permit signing only for an object that the service independently reads from the approved bucket/prefix and hashes itself. Do not blindly sign caller-provided digest or arbitrary bytes.
+- Bind the signed manifest to bucket, exact object key, object version ID where available, byte size, digest, backup ID, creation time, and schema.
+- Apply rate limits, request-size limits, replay/idempotency handling, audit logging, and explicit key-rotation procedures.
+- Keep signing permissions separate from S3 write permissions. The app and storage writer must not be able to invoke unrestricted KMS signing.
+- Do not grant delete, bucket-administration, or broad account permissions to the app.
+- Store signatures in a location/prefix writable only by the signing service, or use an independently protected immutable audit record. A signature stored beside a manifest is not useful if the untrusted writer can also replace the signature.
+
+## Adversarial test plan (mocked only)
+
+Before implementing cloud integration, add unit tests proving that restore rejects:
+- missing signature or signature object;
+- altered manifest bytes after signing;
+- a signature from the wrong public key;
+- unknown key ID or algorithm downgrade;
+- a forged manifest whose object key points outside the approved prefix;
+- altered object key, version ID, size, digest, backup ID, or timestamp;
+- altered data bytes even when the attacker also updates the unsigned S3 metadata;
+- malformed/oversized signature envelopes and malformed manifest JSON;
+- replayed or duplicated backup IDs where policy requires uniqueness;
+- signer timeout, rate-limit response, and unavailable signing service;
+- cleanup after each failed verification without touching pre-existing files or live state.
+
+Tests must use fake keys and fake object storage. They must not contact AWS, use real credentials, or upload any user paper-account data.
+
+## Rollout gates
+
+1. Agree the trust model and key-management approach.
+2. Implement a pure signer/verifier interface with fake implementations and adversarial tests on a separate draft branch.
+3. Independently review the cryptographic format and key-rotation/revocation process.
+4. Provision private test resources only through an authorised AWS administrator; verify bucket public-access block, TLS-only policy, versioning, encryption, retention/lifecycle, IAM separation, and audit logging.
+5. Run synthetic-state backup and isolated restore in a test bucket; compare exact bytes and parsed values.
+6. Obtain explicit approval before changing Streamlit secrets, deploying, merging, or touching the live paper account.
+
+## Explicit non-goals
+
+This proposal does not configure AWS, prove a backup exists, create a real backup, obtain the live paper-account export, enable continuous monitoring, or establish trading performance. SAFETRADE remains paper-only. Current approved risk settings remain unchanged.
