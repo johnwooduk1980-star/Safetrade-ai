@@ -35,6 +35,23 @@ from bot import (
     save_state,
 )
 
+
+def show_save_status(result, sidebar=False):
+    """Report local persistence and cloud backup as separate outcomes."""
+    if not result or not result.get("local_saved"):
+        return
+    target = st.sidebar if sidebar else st
+    if result.get("backup_error"):
+        target.warning(
+            "Paper account saved on this server, but cloud backup failed. "
+            f"Retry/backup attention required: {result['backup_error'][:180]}"
+        )
+    elif result.get("backup"):
+        target.success("Paper account saved and cloud backup verified.")
+    else:
+        target.info("Paper account saved locally. Cloud backup is not configured.")
+
+
 # --------------------------------------------------
 # PAGE CONFIGURATION
 # --------------------------------------------------
@@ -101,8 +118,7 @@ if st.sidebar.button("Save settings"):
         state["cash"] = float(capital)
         broker.cash = float(capital)
 
-    save_state(state)
-    st.sidebar.success("Settings saved.")
+    show_save_status(save_state(state), sidebar=True)
 
 # Do not reset an account that already has positions or trades.
 if (
@@ -113,7 +129,7 @@ if (
     state["starting_cash"] = float(capital)
     state["cash"] = float(capital)
     broker.cash = float(capital)
-    save_state(state)
+    show_save_status(save_state(state), sidebar=True)
 
 # --------------------------------------------------
 # ACCOUNT OVERVIEW
@@ -280,7 +296,7 @@ if st.button(
         )
     )
 
-    save_state(state)
+    show_save_status(save_state(state))
     st.rerun()
 
 st.caption(
