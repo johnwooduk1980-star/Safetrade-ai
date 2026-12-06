@@ -1,0 +1,42 @@
+import json
+
+import bot
+import s3_backup
+
+
+def test_save_state_atomically_persists_then_backs_up_exact_file(monkeypatch, tmp_path):
+    state_file = tmp_path / "paper_state.json"
+    monkeypatch.setattr(bot, "STATE_FILE", state_file)
+    observed = []
+
+    def fake_backup(path):
+        observed.append((path.read_bytes(), json.loads(path.read_text())))
+
+    monkeypatch.setattr(s3_backup, "backup_state_file", fake_backup)
+    state = {"cash": 47.5, "positions": {}, "trades": []}
+
+    bot.save_state(state)
+
+    assert json.loads(state_file.read_text()) == state
+    assert observed == [(state_file.read_bytes(), state)]
+    assert not list(tmp_path.glob(".paper_state.json.*.tmp"))
+
+
+def test_backup_failure_keeps_complete_local_state_and_propagates(monkeypatch, tmp_path):
+    state_file = tmp_path / "paper_state.json"
+    monkeypatch.setattr(bot, "STATE_FILE", state_file)
+
+    def failed_backup(path):
+        raise s3_backup.BackupError("simulated S3 outage")
+
+    monkeypatch.setattr(s3_backup, "backup_state_file", failed_backup)
+    state = {"cash": 49.0, "positions": {"VUSA.L": {"quantity": 1}}, "trades": []}
+
+    try:
+        bot.save_state(state)
+        assert False, "Backup failure should be reported to caller"
+    except s3_backup.BackupError as exc:
+        assert "simulated S3 outage" in str(exc)
+
+    assert json.loads(state_file.read_text()) == state
+    assert not list(tmp_path.glob(".paper_state.json.*.tmp"))
