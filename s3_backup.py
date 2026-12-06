@@ -1,0 +1,79 @@
+from __future__ import annotations
+import hashlib, json, os
+from datetime import datetime, timezone
+from pathlib import Path
+
+try:
+    import boto3
+except ImportError:
+    boto3 = None
+
+class BackupError(RuntimeError):
+    pass
+
+def _client():
+    if boto3 is None:
+        raise BackupError("Install boto3 to enable S3 backups.")
+    return boto3.client("s3", region_name=os.getenv("AWS_DEFAULT_REGION", "eu-north-1"))
+
+def backup_state_file(state_file: Path):
+    """Upload persisted JSON plus SHA-256 manifest; verify both S3 objects."""
+    bucket = os.getenv("SAFETRADE_S3_BUCKET", "").strip()
+    if not bucket:
+        return None
+    path = Path(state_file)
+    if not path.is_file():
+        raise BackupError("Paper state file is missing.")
+    raw = path.read_bytes()
+    try:
+        state = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise BackupError("Paper state is not valid UTF-8 JSON.") from exc
+    if not isinstance(state, dict):
+        raise BackupError("Paper state root must be a JSON object.")
+    digest = hashlib.sha256(raw).hexdigest()
+    prefix = os.getenv("SAFETRADE_S3_PREFIX", "safetrade/backups").strip("/")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    key = f"{prefix}/{stamp}-{digest[:12]}.json"
+    manifest_key = key + ".manifest.json"
+    s3 = _client()
+    try:
+        s3.put_object(Bucket=bucket, Key=key, Body=raw, ContentType="application/json",
+                      ServerSideEncryption="AES256",
+                      Metadata={"sha256": digest, "format": "safetrade-paper-state-v1"})
+        head = s3.head_object(Bucket=bucket, Key=key)
+        if head.get("ContentLength") != len(raw) or head.get("Metadata", {}).get("sha256") != digest:
+            raise BackupError("Backup object verification failed.")
+        manifest = {"format":"safetrade-backup-manifest-v1","object_key":key,
+                    "sha256":digest,"size_bytes":len(raw),"created_at_utc":stamp}
+        mraw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+        s3.put_object(Bucket=bucket, Key=manifest_key, Body=mraw,
+                      ContentType="application/json", ServerSideEncryption="AES256")
+        if s3.head_object(Bucket=bucket, Key=manifest_key).get("ContentLength") != len(mraw):
+            raise BackupError("Manifest verification failed.")
+        return {"bucket":bucket,"key":key,"manifest_key":manifest_key,"sha256":digest}
+    except BackupError:
+        raise
+    except Exception as exc:
+        raise BackupError(f"S3 backup failed: {type(exc).__name__}: {exc}") from exc
+
+def restore_to_isolated_directory(bucket: str, key: str, manifest_key: str, destination: Path):
+    """Validate and restore into a NEW directory only; never writes live STATE_FILE."""
+    target = Path(destination).resolve()
+    if target.exists():
+        raise BackupError("Restore destination exists; refusing to overwrite.")
+    target.mkdir(parents=True, exist_ok=False)
+    s3 = _client()
+    manifest = json.loads(s3.get_object(Bucket=bucket, Key=manifest_key)["Body"].read())
+    if manifest.get("format") != "safetrade-backup-manifest-v1" or manifest.get("object_key") != key:
+        raise BackupError("Manifest does not match backup object.")
+    raw = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    if hashlib.sha256(raw).hexdigest() != manifest.get("sha256") or len(raw) != manifest.get("size_bytes"):
+        raise BackupError("Backup checksum or size validation failed.")
+    state = json.loads(raw.decode("utf-8"))
+    if not isinstance(state, dict):
+        raise BackupError("Restored state must be a JSON object.")
+    restored = target / "paper_state.json"
+    with restored.open("xb") as stream:
+        stream.write(raw)
+    return restored
