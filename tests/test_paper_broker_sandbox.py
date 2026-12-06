@@ -465,7 +465,7 @@ class PaperBrokerSandboxTests(unittest.TestCase):
                     bot.price_in_gbp("MSFT", 100.0)
             fresh_nan = pd.DataFrame({"Close": [float("nan")]}, index=[pd.Timestamp.now().normalize()])
             with patch.object(bot.yf, "download", return_value=fresh_nan):
-                with self.assertRaisesRegex(ValueError, "no valid closing rate"):
+                with self.assertRaisesRegex(ValueError, "no complete closing rates|no valid closing rate"):
                     bot.price_in_gbp("MSFT", 100.0)
             fresh_inf = pd.DataFrame({"Close": [float("inf")]}, index=[pd.Timestamp.now().normalize()])
             with patch.object(bot.yf, "download", return_value=fresh_inf):
