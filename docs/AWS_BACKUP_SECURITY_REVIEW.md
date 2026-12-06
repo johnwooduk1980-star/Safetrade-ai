@@ -4,12 +4,12 @@
 
 ## Scope and current evidence
 
-Reviewed PR #7 on `safetrade-s3-backup-recovery` at branch head `f286cd0c5d693bc44af9fcbc95d09a517ddac3b4` (6 December 2026). PR #7 remains open, draft and unmerged.
+Reviewed PR #7 on `safetrade-s3-backup-recovery` at branch head `0cd61fd031dfc64494e981a72f3e77715ac5775a` (6 December 2026). PR #7 remains open, draft and unmerged.
 
-The latest completed push workflow #68 and pull-request workflow #69 both ran on this head. Each actual Ubuntu job log shows dependency installation and Python compilation succeeded, `pip-audit -r requirements.txt` reported `No known vulnerabilities found`, and pytest reported **33 passed**. These are 33 tests executed twice, not 66 unique tests.
+The latest completed push workflow #70 and pull-request workflow #71 both ran on this head. Each actual Ubuntu job log shows dependency installation and Python compilation succeeded, `pip-audit -r requirements.txt` reported `No known vulnerabilities found`, and pytest reported **33 passed**. These are 33 tests executed twice, not 66 unique tests.
 
-- [Push workflow #68](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47633855377)
-- [Pull-request workflow #69](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47633857524)
+- [Push workflow #70](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47644233159)
+- [Pull-request workflow #71](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47644237545)
 
 ## Findings
 
@@ -76,8 +76,8 @@ The current branch head is reported by GitHub as unsigned. This is not evidence 
 ## Current verified state
 
 - PR #7 is open, draft, unmerged and undeployed.
-- Latest branch head: `f286cd0c5d693bc44af9fcbc95d09a517ddac3b4`.
-- Latest push #68 and pull-request #69: each 33 tests passed; dependency audit and compilation passed.
+- Latest branch head: `0cd61fd031dfc64494e981a72f3e77715ac5775a`.
+- Latest push #70 and pull-request #71: each 33 tests passed; dependency audit and compilation passed.
 - Mocked signature-verifier boundary exists and is tested, but is not integrated into S3 restore.
 - Main and feature branch protection are disabled.
 - Dependabot/CodeQL status is not verified.
