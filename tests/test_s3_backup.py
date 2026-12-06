@@ -238,3 +238,44 @@ def test_restore_rejects_tampered_manifest_body(monkeypatch, tmp_path):
             "test", backup["key"], backup["manifest_key"], tmp_path / "tampered-restore"
         )
     assert not (tmp_path / "tampered-restore").exists()
+
+
+
+def test_backup_rejects_object_readback_checksum_mismatch(monkeypatch, tmp_path):
+    path = tmp_path / "paper_state.json"
+    sample_state(path)
+    fake = FakeS3()
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+
+    original_get = fake.get_object
+
+    def get_corrupt_object(Bucket, Key):
+        result = original_get(Bucket, Key)
+        if not Key.endswith(".manifest.json"):
+            return {"Body": Body(b'{"cash":0}')}
+        return result
+
+    fake.get_object = get_corrupt_object
+    with pytest.raises(s3_backup.BackupError, match="read-back checksum"):
+        s3_backup.backup_state_file(path)
+
+
+def test_backup_rejects_manifest_readback_checksum_mismatch(monkeypatch, tmp_path):
+    path = tmp_path / "paper_state.json"
+    sample_state(path)
+    fake = FakeS3()
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+
+    original_get = fake.get_object
+
+    def get_corrupt_manifest(Bucket, Key):
+        result = original_get(Bucket, Key)
+        if Key.endswith(".manifest.json"):
+            return {"Body": Body(b'{"tampered":true}')}
+        return result
+
+    fake.get_object = get_corrupt_manifest
+    with pytest.raises(s3_backup.BackupError, match="Manifest read-back checksum"):
+        s3_backup.backup_state_file(path)
