@@ -15,8 +15,9 @@ def test_save_state_atomically_persists_then_backs_up_exact_file(monkeypatch, tm
     monkeypatch.setattr(s3_backup, "backup_state_file", fake_backup)
     state = {"cash": 47.5, "positions": {}, "trades": []}
 
-    bot.save_state(state)
+    result = bot.save_state(state)
 
+    assert result == {"local_saved": True, "backup": None, "backup_error": None}
     assert json.loads(state_file.read_text()) == state
     assert observed == [(state_file.read_bytes(), state)]
     assert not list(tmp_path.glob(".paper_state.json.*.tmp"))
@@ -32,11 +33,10 @@ def test_backup_failure_keeps_complete_local_state_and_propagates(monkeypatch, t
     monkeypatch.setattr(s3_backup, "backup_state_file", failed_backup)
     state = {"cash": 49.0, "positions": {"VUSA.L": {"quantity": 1}}, "trades": []}
 
-    try:
-        bot.save_state(state)
-        assert False, "Backup failure should be reported to caller"
-    except s3_backup.BackupError as exc:
-        assert "simulated S3 outage" in str(exc)
+    result = bot.save_state(state)
 
+    assert result["local_saved"] is True
+    assert result["backup"] is None
+    assert "simulated S3 outage" in result["backup_error"]
     assert json.loads(state_file.read_text()) == state
     assert not list(tmp_path.glob(".paper_state.json.*.tmp"))
