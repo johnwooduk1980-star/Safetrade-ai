@@ -16,8 +16,11 @@ class Body:
 class FakeS3:
     def __init__(self):
         self.data = {}
+        self.fail_put_key = None
 
     def put_object(self, Bucket, Key, Body, **kwargs):
+        if self.fail_put_key == Key:
+            raise OSError("simulated S3 write failure")
         self.data[(Bucket, Key)] = {
             "body": bytes(Body),
             "meta": kwargs.get("Metadata", {}),
@@ -53,6 +56,20 @@ def test_backup_creates_verified_object_and_manifest(monkeypatch, tmp_path):
     assert manifest["sha256"] == result["sha256"]
 
 
+def test_blank_prefix_uses_safe_default(monkeypatch, tmp_path):
+    path = tmp_path / "paper_state.json"
+    sample_state(path)
+    fake = FakeS3()
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    monkeypatch.setenv("SAFETRADE_S3_PREFIX", "///")
+    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+
+    result = s3_backup.backup_state_file(path)
+
+    assert result["key"].startswith("safetrade/backups/")
+    assert not result["key"].startswith("/")
+
+
 def test_backup_is_opt_in(monkeypatch, tmp_path):
     monkeypatch.delenv("SAFETRADE_S3_BUCKET", raising=False)
     assert s3_backup.backup_state_file(tmp_path / "missing.json") is None
@@ -63,6 +80,52 @@ def test_backup_rejects_invalid_json(monkeypatch, tmp_path):
     path.write_text("not-json")
     monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
     with pytest.raises(s3_backup.BackupError):
+        s3_backup.backup_state_file(path)
+
+
+def test_backup_rejects_non_object_json(monkeypatch, tmp_path):
+    path = tmp_path / "paper_state.json"
+    path.write_text("[]")
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    with pytest.raises(s3_backup.BackupError, match="JSON object"):
+        s3_backup.backup_state_file(path)
+
+
+def test_backup_object_write_failure_is_reported(monkeypatch, tmp_path):
+    path = tmp_path / "paper_state.json"
+    sample_state(path)
+    fake = FakeS3()
+    fake.fail_put_key = "safetrade/backups/object.json"
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+    # Force deterministic object key generation.
+    monkeypatch.setattr(s3_backup.datetime, "now", lambda tz: type(
+        "Fixed", (), {"strftime": lambda self, fmt: "20261206T000000000000Z"}
+    )())
+    fake.fail_put_key = "safetrade/backups/20261206T000000000000Z-2f4f7c6f0f7a.json"
+
+    with pytest.raises(s3_backup.BackupError, match="S3 backup failed"):
+        s3_backup.backup_state_file(path)
+
+
+def test_manifest_write_failure_is_reported(monkeypatch, tmp_path):
+    path = tmp_path / "paper_state.json"
+    sample_state(path)
+    fake = FakeS3()
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+
+    original_put = fake.put_object
+    calls = {"count": 0}
+
+    def fail_manifest(Bucket, Key, Body, **kwargs):
+        calls["count"] += 1
+        if Key.endswith(".manifest.json"):
+            raise OSError("simulated manifest failure")
+        return original_put(Bucket, Key, Body, **kwargs)
+
+    fake.put_object = fail_manifest
+    with pytest.raises(s3_backup.BackupError, match="S3 backup failed"):
         s3_backup.backup_state_file(path)
 
 
