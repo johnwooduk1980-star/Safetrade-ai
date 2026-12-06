@@ -57,7 +57,7 @@ The latest reviewed branch commit reports GitHub verification as `unsigned`. Thi
 ## Current verified state
 
 - Draft PR #7 remains open, draft and unmerged.
-- The reviewed CI push and pull-request runs both passed: dependency audit reported no known vulnerabilities, compilation passed, and 20 tests passed.
+- The reviewed CI push and pull-request runs both passed: dependency audit reported no known vulnerabilities, compilation passed, and 24 tests passed (push run #57 and pull-request run #58; both logs show `24 passed in` the pytest output).
 - No live AWS bucket, IAM role, lifecycle rule, versioning setting, signed manifest, or real restore has been configured or verified.
 - No real hosted paper-account export has been obtained.
 - Risk settings remain 0.5% per trade, 1% daily loss limit, 20% maximum position allocation and 5% maximum drawdown.
