@@ -49,7 +49,11 @@ def load_state():
 
 
 def save_state(state):
-    """Atomically persist locally, then synchronously back up the exact bytes."""
+    """Persist locally first; report cloud-backup status separately.
+
+    A cloud-backup failure must never make a successful local save look failed.
+    Local write/replace errors still raise and are never reported as saved.
+    """
     payload = json.dumps(state, indent=2)
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(
@@ -77,8 +81,14 @@ def save_state(state):
         except FileNotFoundError:
             pass
 
-    from s3_backup import backup_state_file
-    backup_state_file(STATE_FILE)
+    result = {"local_saved": True, "backup": None, "backup_error": None}
+    try:
+        from s3_backup import backup_state_file
+        result["backup"] = backup_state_file(STATE_FILE)
+    except Exception as exc:
+        # Local state is already durable. Surface the backup failure distinctly.
+        result["backup_error"] = f"{type(exc).__name__}: {exc}"
+    return result
 
 
 def _normalise_columns(df):
