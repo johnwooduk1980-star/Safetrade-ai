@@ -13,4 +13,4 @@ jobs:
           python-version: "3.11"
       - run: pip install pytest pandas yfinance boto3
       - run: python -m py_compile app.py bot.py s3_backup.py
-      - run: pytest -q tests/test_s3_backup.py
+      - run: pytest -q tests
