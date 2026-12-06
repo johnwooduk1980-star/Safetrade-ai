@@ -2,6 +2,8 @@ from __future__ import annotations
 
 
 
+import json
+
 import pandas as pd
 import streamlit as st
 
@@ -48,6 +50,18 @@ state.setdefault("last_scan", [])
 state.setdefault("last_scan_date", "Not scanned yet")
 
 broker = PaperBroker(state)
+
+# --------------------------------------------------
+# EXPORT CURRENT PAPER ACCOUNT (READ-ONLY)
+# --------------------------------------------------
+
+st.download_button(
+    "Download paper account (paper_state.json)",
+    data=json.dumps(state, indent=2, allow_nan=False),
+    file_name="paper_state.json",
+    mime="application/json",
+    help="Downloads a read-only copy of the current paper account state. Does not change the account.",
+)
 
 # --------------------------------------------------
 # SIDEBAR SETTINGS
