@@ -178,3 +178,24 @@ def test_restore_refuses_existing_destination(monkeypatch, tmp_path):
     with pytest.raises(s3_backup.BackupError):
         s3_backup.restore_to_isolated_directory("b", "k", "m", destination)
     assert list(destination.iterdir()) == []
+
+
+
+def test_manifest_verification_rejects_missing_checksum_metadata(monkeypatch, tmp_path):
+    path = tmp_path / "paper_state.json"
+    sample_state(path)
+    fake = FakeS3()
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+
+    original_head = fake.head_object
+
+    def head_without_manifest_digest(Bucket, Key):
+        result = original_head(Bucket, Key)
+        if Key.endswith(".manifest.json"):
+            result["Metadata"] = {}
+        return result
+
+    fake.head_object = head_without_manifest_digest
+    with pytest.raises(s3_backup.BackupError, match="Manifest verification failed"):
+        s3_backup.backup_state_file(path)
