@@ -2,6 +2,11 @@ name: SAFETRADE AWS template validation
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [v62-aws-independent-backup]
+    paths:
+      - "infra/aws/community-cloud-state-api/**"
+      - ".github/workflows/aws-template-validation.yml"
   push:
     branches: [v64-aws-template-safety-validation]
     paths:
