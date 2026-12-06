@@ -133,8 +133,10 @@ def test_manifest_write_failure_is_reported(monkeypatch, tmp_path):
         return original_put(Bucket, Key, Body, **kwargs)
 
     fake.put_object = fail_manifest
-    with pytest.raises(s3_backup.BackupError, match="S3 backup failed"):
+    with pytest.raises(s3_backup.BackupError, match="uploaded but its manifest was not verified"):
         s3_backup.backup_state_file(path)
+    # Backup identity cannot delete objects; orphan remains uncommitted without a manifest.
+    assert len(fake.data) == 1
 
 
 def test_restore_successfully_writes_only_to_isolated_directory(monkeypatch, tmp_path):
