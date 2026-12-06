@@ -199,3 +199,42 @@ def test_manifest_verification_rejects_missing_checksum_metadata(monkeypatch, tm
     fake.head_object = head_without_manifest_digest
     with pytest.raises(s3_backup.BackupError, match="Manifest verification failed"):
         s3_backup.backup_state_file(path)
+
+
+
+def test_backup_rejects_object_size_mismatch(monkeypatch, tmp_path):
+    path = tmp_path / "paper_state.json"
+    sample_state(path)
+    fake = FakeS3()
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+
+    original_head = fake.head_object
+
+    def head_with_wrong_object_size(Bucket, Key):
+        result = original_head(Bucket, Key)
+        if not Key.endswith(".manifest.json"):
+            result["ContentLength"] += 1
+        return result
+
+    fake.head_object = head_with_wrong_object_size
+    with pytest.raises(s3_backup.BackupError, match="Backup object verification failed"):
+        s3_backup.backup_state_file(path)
+
+
+def test_restore_rejects_tampered_manifest_body(monkeypatch, tmp_path):
+    state_path = tmp_path / "source.json"
+    sample_state(state_path)
+    fake = FakeS3()
+    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
+    backup = s3_backup.backup_state_file(state_path)
+
+    manifest_record = fake.data[("test", backup["manifest_key"])]
+    manifest_record["body"] = b'{"format":"safetrade-backup-manifest-v1","object_key":"attacker.json"}'
+
+    with pytest.raises(s3_backup.BackupError, match="manifest integrity"):
+        s3_backup.restore_to_isolated_directory(
+            "test", backup["key"], backup["manifest_key"], tmp_path / "tampered-restore"
+        )
+    assert not (tmp_path / "tampered-restore").exists()
