@@ -98,10 +98,17 @@ def test_backup_object_write_failure_is_reported(monkeypatch, tmp_path):
     fake.fail_put_key = "safetrade/backups/object.json"
     monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
     monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-    # Force deterministic object key generation.
-    monkeypatch.setattr(s3_backup.datetime, "now", lambda tz: type(
-        "Fixed", (), {"strftime": lambda self, fmt: "20261206T000000000000Z"}
-    )())
+    # Replace the datetime class rather than mutating its immutable C-level method.
+    class FixedDateTime:
+        @staticmethod
+        def now(tz):
+            class FixedStamp:
+                @staticmethod
+                def strftime(fmt):
+                    return "20261206T000000000000Z"
+            return FixedStamp()
+
+    monkeypatch.setattr(s3_backup, "datetime", FixedDateTime)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     fake.fail_put_key = f"safetrade/backups/20261206T000000000000Z-{digest[:12]}.json"
 
