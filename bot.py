@@ -47,7 +47,12 @@ def load_state():
 
 
 def save_state(state):
+    # Persist locally first, then synchronously back up the exact saved file.
+    # If S3 is configured and backup fails, raise so the UI cannot report a
+    # successful fully-backed-up save. With S3 unconfigured, paper mode is unchanged.
     STATE_FILE.write_text(json.dumps(state, indent=2))
+    from s3_backup import backup_state_file
+    backup_state_file(STATE_FILE)
 
 
 def _normalise_columns(df):
