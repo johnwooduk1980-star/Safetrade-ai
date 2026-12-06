@@ -48,3 +48,29 @@ Before connecting, verify current API permissions, endpoints, order rules, rate 
 - No guaranteed stop execution, corporate-action handling, order reconciliation or 24/7 hosting.
 - A Streamlit button-triggered scan is not a continuously running service.
 - A 1% risk budget is a sizing target, not a guarantee that losses will be limited to 1%.
+
+
+## AWS paper-state backup integration (opt-in, not yet deployed)
+
+The S3 backup module is disabled unless `SAFETRADE_S3_BUCKET` is set. It
+backs up the exact persisted `paper_state.json` after a successful save,
+uploads a SHA-256 manifest, and verifies S3 object size/metadata. The restore
+helper writes only to a new, caller-supplied isolated directory and refuses an
+existing destination. It never writes to the live `STATE_FILE`.
+
+For Streamlit Community Cloud, configure secrets/environment variables in
+the app's secret manager, not in Git:
+- `SAFETRADE_S3_BUCKET = "safetrade-ai-independant-backups"`
+- `SAFETRADE_S3_PREFIX = "safetrade/backups"`
+- `AWS_DEFAULT_REGION = "eu-north-1"`
+- AWS credentials through the standard boto3 provider chain.
+
+**Credential warning:** Streamlit Community Cloud does not automatically inherit
+an AWS IAM role from your AWS account. Do not use root credentials. Use a
+dedicated IAM principal with only `s3:PutObject` and the minimum required
+verification permissions scoped to the backup prefix, and plan key rotation.
+A short-lived credential broker is preferable for production. Do not enable
+this integration until the AWS identity and policy are independently reviewed.
+
+This code change alone does not create AWS roles, schedules, retention rules,
+or perform a live restore. S3 versioning must be enabled on the bucket first.
