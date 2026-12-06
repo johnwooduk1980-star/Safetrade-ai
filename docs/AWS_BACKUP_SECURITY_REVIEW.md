@@ -76,8 +76,8 @@ The current branch head is reported by GitHub as unsigned. This is not evidence 
 ## Current verified state
 
 - PR #7 is open, draft, unmerged and undeployed.
-- Latest observed branch head: `3d8a947393b3577c0652658dfa87fcf9b89212b5`.
-- Latest push #72 and pull-request #73: each 33 tests passed; dependency audit and compilation passed.
+- Latest verified branch head: `2a111f3e8ecb07e04d103b2a63bf155c86858a32`.
+- Latest push #74 and pull-request #75: each 33 tests passed; dependency audit and compilation passed.
 - The revisioned state-store workflow file is not present at this PR branch ref (GitHub contents API returned 404); no fresh three-platform matrix is evidenced by these backup runs. The previously reported 99-test matrix is historical only.
 - Mocked signature-verifier boundary exists and is tested, but is not integrated into S3 restore.
 - Main and feature branch protection are disabled.
