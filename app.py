@@ -8,10 +8,19 @@ import os
 
 # Optional AWS settings/credentials are read from Streamlit's secret store.
 # Never commit AWS credentials to source control.
+try:
+    _streamlit_secrets = st.secrets
+except Exception:
+    _streamlit_secrets = {}
+
 for _key in ("SAFETRADE_S3_BUCKET", "SAFETRADE_S3_PREFIX", "AWS_DEFAULT_REGION",
              "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
-    if _key not in os.environ and _key in st.secrets:
-        os.environ[_key] = str(st.secrets[_key])
+    try:
+        if _key not in os.environ and _key in _streamlit_secrets:
+            os.environ[_key] = str(_streamlit_secrets[_key])
+    except Exception:
+        # Local runs without a configured secrets file remain supported.
+        pass
 
 
 from bot import (
