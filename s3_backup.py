@@ -54,6 +54,9 @@ def backup_state_file(state_file: Path):
         head = s3.head_object(Bucket=bucket, Key=key)
         if head.get("ContentLength") != len(raw) or head.get("Metadata", {}).get("sha256") != digest:
             raise BackupError("Backup object verification failed.")
+        uploaded_raw = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+        if len(uploaded_raw) != len(raw) or hashlib.sha256(uploaded_raw).hexdigest() != digest:
+            raise BackupError("Backup object read-back checksum verification failed.")
 
         manifest = {
             "format": "safetrade-backup-manifest-v1", "object_key": key,
@@ -70,6 +73,10 @@ def backup_state_file(state_file: Path):
         if (manifest_head.get("ContentLength") != len(mraw)
                 or manifest_head.get("Metadata", {}).get("sha256") != manifest_digest):
             raise BackupError("Manifest verification failed.")
+        uploaded_manifest = s3.get_object(Bucket=bucket, Key=manifest_key)["Body"].read()
+        if (len(uploaded_manifest) != len(mraw)
+                or hashlib.sha256(uploaded_manifest).hexdigest() != manifest_digest):
+            raise BackupError("Manifest read-back checksum verification failed.")
         return {"bucket": bucket, "key": key, "manifest_key": manifest_key, "sha256": digest}
     except BackupError:
         raise
