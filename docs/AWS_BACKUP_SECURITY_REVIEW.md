@@ -2,63 +2,86 @@
 
 **Status:** design review only. This document does not enable AWS, change the live Streamlit app, or modify paper-account data.
 
-## Scope and evidence
+## Scope and current evidence
 
-Reviewed the draft branch `safetrade-s3-backup-recovery` at commit `f9185fd14a134df1c6e1e223c46a97ab790fb9af`, including `app.py`, `s3_backup.py`, `bot.py`, the backup tests, workflow and README. The backup feature remains opt-in and PR #7 remains draft.
+Reviewed PR #7 on `safetrade-s3-backup-recovery` at branch head `f286cd0c5d693bc44af9fcbc95d09a517ddac3b4` (6 December 2026). PR #7 remains open, draft and unmerged.
+
+The latest completed push workflow #68 and pull-request workflow #69 both ran on this head. Each actual Ubuntu job log shows dependency installation and Python compilation succeeded, `pip-audit -r requirements.txt` reported `No known vulnerabilities found`, and pytest reported **33 passed**. These are 33 tests executed twice, not 66 unique tests.
+
+- [Push workflow #68](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47633855377)
+- [Pull-request workflow #69](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47633857524)
 
 ## Findings
 
-### 1. Backup integrity is not backup authenticity
+### 1. Checksum integrity is not authenticity
 
-The SHA-256 values and read-back checks detect accidental corruption and incomplete writes. They do not establish the identity of the writer: an actor able to replace both the state object and its manifest can generate a matching digest pair.
+SHA-256 checksums and S3 read-back checks detect accidental corruption and incomplete writes. They do not establish writer identity: an actor able to replace both state object and manifest can create a matching digest pair.
 
-**Required design improvement:** authenticate the manifest independently of the S3 write identity. Preferred options are a detached digital signature produced by a separately controlled signing service/KMS asymmetric key, or an equivalent independently protected immutable audit record. Restore must verify the signature against a pinned public key before trusting the manifest's object key, size or digest. A checksum alone must never be described as protection against a malicious writer.
+A separate `signed_manifest.py` module now defines a fail-closed verifier boundary and tests mocked verification behaviour. It pins the accepted envelope fields and algorithm, checks the exact manifest-byte digest, rejects unknown key IDs, malformed signatures and verifier failures, and parses the manifest only after verification.
 
-### 2. Streamlit secrets currently permit long-lived AWS access keys
+**Critical limitation:** this verifier is not yet called by `s3_backup.restore_to_isolated_directory`. The existing restore path still authenticates only through checksums and manifest consistency. Therefore backup authenticity is **not enforced during restore**, and the current feature must not be described as production-secure or production-ready.
 
-The current `app.py` copies `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` from Streamlit secrets into the process environment. The README documents the standard boto3 credential chain. This is operationally convenient but permits static credentials to be configured in the hosted app.
+Required next change: integrate mandatory signature verification before trusting any manifest field or object key. No unsigned fallback. The trusted public-key set must be provisioned independently of the uploader. Use mocked keys and fake verifier tests until an independently protected signing service/KMS exists. Test coordinated object+manifest substitution, wrong/revoked key, key rotation, signature failure, replay and cleanup.
 
-**Required design improvement:** prefer a narrow HTTPS backup broker authenticated with a revocable, app-specific token or short-lived workload credential. The broker should assume a dedicated role and keep AWS credentials out of Streamlit. Do not silently remove the existing credential path until the actual deployed configuration is confirmed and a migration is approved. No AWS credentials or bucket configuration have been verified in this review.
+### 2. Streamlit credential compatibility and broker migration
 
-### 3. Backup and recovery privileges need separation
+The current application supports AWS access-key values supplied through Streamlit secrets and boto3's credential chain. This is a compatibility constraint, not evidence that credentials are configured safely.
 
-The current uploader uses `PutObject`, `HeadObject` and `GetObject` to verify the uploaded object and manifest. In IAM, `HeadObject` is generally authorised through `s3:GetObject`; it is not a separate S3 permission. The uploader therefore has read access as well as write access.
+Preferred future architecture: a narrow HTTPS backup broker authenticated by a revocable app-specific token or short-lived workload credential. The broker holds AWS credentials and assumes a dedicated role. Do not silently remove the existing Streamlit secret path: retain and document compatibility until the deployed configuration is confirmed and a migration is explicitly approved. No AWS credentials or account access are available in this review.
 
-**Required design improvement:** separate backup creation, backup verification/signing, and recovery identities where practical. Scope every permission to the exact bucket and prefix. Do not grant `s3:DeleteObject`, bucket administration, or broad account permissions to the application. Recovery should be a separately authorised process. Consider S3 Versioning and, where retention requirements justify it, Object Lock; configure lifecycle expiry for incomplete/orphaned uploads. These are recommendations, not configured controls.
+### 3. Least privilege and S3 controls
 
-### 4. Repository branch protection is absent
+The uploader currently uses `PutObject`, `HeadObject` and `GetObject` for read-back verification. S3 generally authorises `HeadObject` through `s3:GetObject`; it is not a separate IAM permission. The uploader therefore needs read access as well as write access under the current design.
 
-The GitHub branch metadata returned `protected: false` for both `main` and `safetrade-s3-backup-recovery`; the `main` response also showed protection disabled and no required status checks. This is a verified configuration gap, not a permissions-related unknown.
+Required design:
+- Separate backup/uploader, signing and recovery identities.
+- Scope permissions to the exact bucket and prefix.
+- No application `s3:DeleteObject`, bucket administration or broad account permissions.
+- Recovery is separately authorised and writes only into a new isolated destination.
+- Private bucket with all public-access blocks enabled.
+- TLS-only bucket policy and server-side encryption.
+- S3 Versioning; assess Object Lock retention/legal-hold suitability against recovery and deletion requirements.
+- Lifecycle expiry for orphaned/incomplete uploads, with retention tested against recovery objectives.
+- CloudTrail data events or equivalent audit records for object access and recovery.
 
-**Required action:** enable repository rules for `main`: require pull requests, require the CI status check, require at least one approval if an independent reviewer is available, dismiss stale approvals after new commits, require conversation resolution, and block force pushes/deletions. Keep the feature branch draft until reviewed. These settings have not been changed.
+These are recommendations only. No bucket, IAM policy, KMS key, versioning, Object Lock, lifecycle rule, public-access block, TLS policy or audit logging has been configured or verified.
 
-### 5. Dependency audit is a point-in-time check
+### 4. Repository protection
 
-The current workflow runs `pip-audit -r requirements.txt` and passed at the reviewed commit. This does not establish continuous alerting or code scanning. Dependabot/code-scanning status remains unverified.
+The GitHub branch API was checked on 6 December 2026:
+- `main`: `protected: false`, protection disabled, required status checks enforcement off.
+- `safetrade-s3-backup-recovery`: `protected: false`, protection disabled, required status checks enforcement off.
 
-**Required action:** enable Dependabot security updates/alerts and CodeQL or equivalent scanning in repository settings, then verify their results. Keep the scheduled or PR CI dependency audit.
+This is a verified repository configuration blocker. No settings have been changed. Recommended main-branch rules: require pull requests and successful CI checks, independent approval where available, dismiss stale approvals after new commits, resolve conversations, and block force pushes/deletions. Keep PR #7 draft pending security integration and independent review.
 
-### 6. Commit authenticity
+### 5. Dependency and code scanning
 
-The latest reviewed branch commit reports GitHub verification as `unsigned`. This does not prove malicious activity, but signed commits improve provenance.
+The two latest PR CI jobs each passed a point-in-time `pip-audit` run with no known vulnerabilities. This does not prove continuous Dependabot alerting or CodeQL/code scanning is enabled. Their repository settings and alert inventories remain unverified.
 
-**Recommended action:** enable vigilant mode/verified signatures where practical and require signed commits through repository rules if the user's workflow supports it.
+### 6. Commit provenance
+
+The current branch head is reported by GitHub as unsigned. This is not evidence of malicious activity, but signed commits and verified provenance are recommended where the user's workflow supports them.
 
 ## Safe implementation sequence
 
-1. Preserve the current live Streamlit app and paper-state file; do not reset, migrate or redeploy during this review.
-2. Agree the backup broker trust model and signature verification format before changing credential handling.
-3. Implement broker client and signature-verification code on a separate draft branch with mocked tests only.
-4. Add tests for forged manifest, altered object key, altered size/digest, wrong signing key, expired/revoked app token, broker timeout, replayed request and restore cleanup.
-5. Provision AWS resources only through an authorised AWS administrator: private bucket, block public access, versioning, encryption, TLS-only bucket policy, lifecycle/retention, narrowly scoped roles and audit logging.
-6. Test a synthetic state file in an isolated test bucket; restore to a new temporary directory and compare the exact bytes and parsed state.
-7. Obtain independent review and explicit user approval before any merge or deployment.
+1. Preserve the live Streamlit application and protected paper-state file.
+2. Integrate mandatory signature verification into the isolated restore path, with no unsigned fallback.
+3. Add adversarial tests for coordinated manifest/object substitution, unknown/revoked keys, key rotation, replay, partial upload, read-back failure and cleanup.
+4. Keep the signer/verifier boundary mocked until a separately administered KMS/signing service exists.
+5. Document and test a credential-broker migration while retaining current Streamlit secret compatibility.
+6. Have an authorised AWS administrator provision and independently review the private bucket, versioning, encryption, TLS-only policy, retention/lifecycle, narrowly scoped identities and audit logging.
+7. Test only synthetic state in an isolated test bucket; restore into a new temporary directory and compare exact bytes and parsed state.
+8. Obtain independent review and explicit approval before any merge, AWS deployment or production account export.
 
 ## Current verified state
 
-- Draft PR #7 remains open, draft and unmerged.
-- The reviewed CI push and pull-request runs both passed: dependency audit reported no known vulnerabilities, compilation passed, and 24 tests passed (push run #57 and pull-request run #58; both logs show `24 passed in` the pytest output).
-- No live AWS bucket, IAM role, lifecycle rule, versioning setting, signed manifest, or real restore has been configured or verified.
-- No real hosted paper-account export has been obtained.
-- Risk settings remain 0.5% per trade, 1% daily loss limit, 20% maximum position allocation and 5% maximum drawdown.
-- No changes in this review have been merged or deployed.
+- PR #7 is open, draft, unmerged and undeployed.
+- Latest branch head: `f286cd0c5d693bc44af9fcbc95d09a517ddac3b4`.
+- Latest push #68 and pull-request #69: each 33 tests passed; dependency audit and compilation passed.
+- Mocked signature-verifier boundary exists and is tested, but is not integrated into S3 restore.
+- Main and feature branch protection are disabled.
+- Dependabot/CodeQL status is not verified.
+- No AWS resources, credentials, signing service or real restore have been configured or verified.
+- No live Community Cloud paper-account export has been obtained.
+- Approved risk settings remain 0.5% per trade, 1% daily loss limit, 20% maximum position allocation and 5% maximum drawdown.
+- No merge, deployment, production-state access or modification has occurred.
