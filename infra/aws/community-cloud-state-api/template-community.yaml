@@ -17,6 +17,8 @@ Parameters:
 Resources:
   PaperStateTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       TableName: safetrade-paper-state
       BillingMode: PAY_PER_REQUEST
