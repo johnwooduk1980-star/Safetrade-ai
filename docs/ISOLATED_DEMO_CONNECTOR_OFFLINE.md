@@ -1,63 +1,52 @@
-# Isolated Trading 212 demo connector — offline implementation
+# Isolated Trading 212 demo connector — Render deployment design
 
-Status: OFFLINE TEST HARNESS ONLY. No concrete HTTP client, credentials, broker request, deployment, dashboard integration or order capability is included.
+Status: CODE PREPARED / OFFLINE TESTS ONLY. No service, IP set, secret value, broker request or deployment has been created.
 
-## Separation
+## Selected host
 
-- The Streamlit Community Cloud paper dashboard remains unchanged.
-- The connector is a separate Python module and is not imported by the dashboard.
-- Its only public operation is `fetch_account_summary()`.
-- The only URL is assembled internally from the fixed demo origin and the single allowlisted path: `GET /api/v0/equity/account/summary`.
-- There is no generic request method, caller-supplied URL, method, path, order method or cancel method.
+**Render background worker in a dedicated workspace environment.** Use a dedicated outbound IP set in the same region as the worker. Render documents that dedicated IPs require a Pro workspace or higher plus an additional monthly fee; each IP set contains three IPv4 addresses and is region-scoped. Obtain the actual IP set from the Render dashboard after purchase/creation and verify it from the running worker before configuring Trading 212 IP restrictions.
 
-## Transport contract
+The worker must remain separate from the existing Streamlit Community Cloud dashboard. Do not put broker credentials into Streamlit or GitHub Actions.
 
-A future hosting adapter must provide the injected `DemoTransport.get` interface and must:
-- use HTTPS with certificate and hostname verification enabled;
-- use the bounded connect/read timeout supplied by the client;
-- disable redirect following and reject all 3xx responses;
-- make no automatic retries, particularly after timeouts or ambiguous outcomes;
-- never log headers, request objects, response bodies or exception text that may contain secrets;
-- enforce outbound network policy so the only destination is `demo.trading212.com:443`.
+## Private secret storage
 
-The current module passes `verify_tls=True`, `allow_redirects=False` and a bounded timeout to the injected transport. This is a contract, not proof that a real transport or hosting platform enforces it. No real transport is supplied.
+Use Render's service-level Environment Variables as the private secret store for this isolated worker. Render documents that service environment variables are intended for sensitive credentials and are configured in the service dashboard rather than committed in source. Configure exactly:
+- `TRADING212_DEMO_API_KEY`
+- `TRADING212_DEMO_API_SECRET`
 
-## Static-egress hosting requirement
+Do not populate either value until the Trading 212 demo key has been separately created with verified read-only permissions. No values belong in a Blueprint, repository, CI secret, log, local file, browser or chat. The code provider reads only those two exact names and fails closed if missing.
 
-The existing Streamlit Community Cloud dashboard is not used as the credential-bearing connector host. A separate service must be selected only if it can provide:
-1. a dedicated, stable outbound IPv4 address (or documented stable egress range);
-2. outbound allowlisting to the Trading 212 demo host over TLS;
-3. private secret storage and restricted operator access;
-4. isolated logs with secret redaction;
-5. a deployment process independent of the paper dashboard.
+## Real HTTP transport
 
-The provider is intentionally not selected in this offline change. The actual egress IP must be verified from the deployed service and remain stable before it is entered in Trading 212's trusted-IP list. Do not use an arbitrary IP, a phone/home IP, a developer workstation IP, or an unrestricted key as a workaround.
+`RequestsDemoTransport` is now the concrete Python HTTP transport. It:
+- uses a private `requests.Session` with ambient proxy/netrc environment configuration disabled;
+- accepts only the exact HTTPS demo account-summary URL;
+- rejects live host, HTTP, lookalike host, query/fragment and alternate paths;
+- requires the exact bounded connect/read timeout;
+- requires certificate and hostname verification (`verify=True`);
+- disables redirects;
+- has no retry adapter configured;
+- exposes no generic HTTP method and closes the response after parsing.
 
-## Secret boundary
+The client only accepts HTTP 200 and a JSON object. All other status codes, including redirects, 401/403, 429 and server failures, fail closed. It makes one attempt and never retries an uncertain result.
 
-The client loads only `TRADING212_DEMO_API_KEY` and `TRADING212_DEMO_API_SECRET` from an injected provider at call time. No provider implementation is included. Tests use dummy strings held only in memory. Credentials are not committed, deployed, logged or requested in chat.
+## Important limits
 
-## Offline tests
+- Unit tests use fake sessions and dummy credentials; they do not contact Trading 212.
+- Code flags and unit tests cannot prove Render's real egress address, provider secret access controls, DNS/TLS behaviour or the vendor's current key scopes.
+- Render dedicated IP sets contain multiple addresses; Trading 212's exact IP allowlist requirements must be confirmed before activation.
+- Host deployment, billing, environment secret entry and network verification require explicit owner action and approval. No paid resource has been created.
+- A separate independent reviewer should review the transport and host controls before any authenticated request.
 
-The tests use fake providers, fake responses and an in-memory fake transport. They verify:
-- construction causes zero secret reads and zero transport calls;
-- exactly one fixed GET is attempted when the operation is explicitly invoked;
-- TLS verification is requested, redirects are disabled and timeout is bounded;
-- redirects, 401, 403, 429, 5xx and malformed response bodies fail closed;
-- provider and transport exceptions are replaced with generic secret-free errors;
-- no retry occurs after an ambiguous transport failure;
-- no generic URL/method/path or order/cancel operation is exposed.
+## Required deployment checklist
 
-Passing these tests proves the wrapper's behaviour with the fake transport only. It does not prove real TLS, DNS, firewall, static egress, secret-manager or Trading 212 behaviour.
+1. Approve the Render Pro workspace and dedicated IP recurring costs.
+2. Create a separate worker service in the selected region; do not modify the Streamlit app.
+3. Create the dedicated outbound IP set and record the provider-issued addresses.
+4. Verify the actual worker egress addresses using a non-secret IP-check request; compare every address with the assigned set.
+5. Configure the two secret names in Render's service Environment page only after the key permissions are verified.
+6. Confirm worker logs and observability never include request headers, response bodies or secret values.
+7. Confirm the Trading 212 demo key is read-only and restricted to the verified egress IP set.
+8. Complete independent review and obtain separate explicit approval before the single account-summary GET.
 
-## Gate before any authenticated request
-
-1. Independently choose and configure a static-egress host.
-2. Verify its actual outbound IP from the isolated service.
-3. Implement and separately review a concrete HTTP transport that honours the contract above.
-4. Connect a private secret store without exposing values to GitHub, Streamlit, logs, browser or chat.
-5. Confirm a newly created Trading 212 key is in Practice/Demo mode and has only the minimum verified read-only permission(s), with the service IP restricted.
-6. Run all offline tests and an independent code review.
-7. Obtain a separate explicit user approval for exactly one read-only account-summary GET.
-
-No key is to be created and no authenticated request is authorised by this document.
+Until all gates are satisfied, no worker is deployed and no authenticated broker request is made.
