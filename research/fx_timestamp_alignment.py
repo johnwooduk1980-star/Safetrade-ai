@@ -47,3 +47,51 @@ def align_fx_observations(asset_times, observations, max_age="2D"):
         raise AssertionError("Future FX observation selected.")
     aligned["age"] = aligned["asset_time"] - aligned["timestamp"]
     return aligned
+
+
+def convert_quote_to_gbp_exact(price, currency, asset_timestamp, fx_observations=None):
+    """Convert one quote to GBP, requiring an exact point-in-time FX match.
+
+    FX rate convention is GBP per one unit of quote currency (for example
+    USDGBP=X). USD conversion is refused unless exactly one observation has
+    the same timezone-aware timestamp as the asset candle. Daily date-only
+    observations are not sufficient evidence of same-timestamp alignment.
+    """
+    import math
+
+    if isinstance(price, bool):
+        raise ValueError("Quote price must be finite and positive.")
+    try:
+        value = float(price)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Quote price must be finite and positive.") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError("Quote price must be finite and positive.")
+
+    code = str(currency).strip()
+    if code == "GBp" or code.upper() in {"GBX", "GBXP"}:
+        return value / 100.0
+    normalized = code.upper()
+    if normalized == "GBP":
+        return value
+    if normalized != "USD":
+        raise ValueError(f"Unsupported or unverified quote currency: {currency}")
+
+    asset = pd.Timestamp(asset_timestamp)
+    if pd.isna(asset) or asset.tzinfo is None:
+        raise ValueError("Asset timestamp must be valid and timezone-aware.")
+    asset = asset.tz_convert("UTC")
+    if not isinstance(fx_observations, pd.DataFrame) or not {"timestamp", "rate"} <= set(fx_observations):
+        raise ValueError("USD conversion requires timestamped FX observations.")
+    fx = fx_observations[["timestamp", "rate"]].copy()
+    parsed = [pd.Timestamp(item) for item in fx["timestamp"]]
+    if any(pd.isna(item) or item.tzinfo is None for item in parsed):
+        raise ValueError("FX timestamps must be valid and timezone-aware.")
+    fx["timestamp"] = pd.to_datetime(parsed, utc=True, errors="raise")
+    exact = fx.loc[fx["timestamp"] == asset]
+    if len(exact) != 1:
+        raise ValueError("USD conversion requires exactly one FX observation at the asset timestamp.")
+    rate = pd.to_numeric(exact.iloc[0]["rate"], errors="coerce")
+    if not math.isfinite(float(rate)) or float(rate) <= 0:
+        raise ValueError("FX rate must be finite and positive.")
+    return value * float(rate)
