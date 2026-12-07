@@ -9,12 +9,12 @@ permissions:
   contents: read
 jobs:
   revisioned-store:
-    name: Revisioned store / \${{ matrix.os }}
+    name: Revisioned store / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
