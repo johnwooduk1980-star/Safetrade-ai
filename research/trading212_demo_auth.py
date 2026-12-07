@@ -13,10 +13,9 @@ from urllib.parse import urlsplit
 DEMO_ORIGIN = "https://demo.trading212.com"
 API_ROOT = "/api/v0"
 ALLOWED_READ_PATHS = frozenset({
+    # Only the account-summary GET is currently approved for first auth.
+    # Add other paths only after checking the current vendor OpenAPI schema.
     "/api/v0/equity/account/summary",
-    "/api/v0/equity/account/info",
-    "/api/v0/equity/metadata/instruments",
-    "/api/v0/equity/portfolio",
 })
 ALLOWED_METHOD = "GET"
 
@@ -86,15 +85,26 @@ def load_demo_credentials(provider: SecretProvider) -> DemoCredentials:
     return DemoCredentials(key, secret)
 
 
-def basic_auth_header(credentials: DemoCredentials) -> str:
-    """Create an ephemeral header for an approved transport call.
+@dataclass(frozen=True)
+class SensitiveAuthorizationHeader:
+    value: str = field(repr=False)
 
-    Callers must not log, persist, display or include this value in exceptions.
-    This function itself performs no network operation.
+    def __repr__(self) -> str:
+        return "SensitiveAuthorizationHeader([REDACTED])"
+
+    def __str__(self) -> str:
+        return "SensitiveAuthorizationHeader([REDACTED])"
+
+
+def basic_auth_header(credentials: DemoCredentials) -> SensitiveAuthorizationHeader:
+    """Create an ephemeral, redacted header wrapper; performs no network operation.
+
+    The value property is for a future transport boundary only. Never log, persist,
+    display or include it in exceptions.
     """
     import base64
 
     token = base64.b64encode(
         f"{credentials.api_key}:{credentials.api_secret}".encode("utf-8")
     ).decode("ascii")
-    return f"Basic {token}"
+    return SensitiveAuthorizationHeader(f"Basic {token}")
