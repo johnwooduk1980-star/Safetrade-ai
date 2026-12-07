@@ -211,3 +211,50 @@ def test_backup_rejects_non_object_json_before_upload(tmp_path, signing):
             source, signing_key_id="test-key-1",
             sign_message=signing[1], trusted_public_keys=signing[0],
         )
+
+
+
+def test_partial_signature_upload_leaves_backup_unrestorable(tmp_path, signing):
+    trusted, sign_message, fake = signing
+    source = tmp_path / "partial.json"
+    source.write_text('{"cash":50}')
+    original_put = fake.put_object
+
+    def fail_signature_put(Bucket, Key, Body, **kwargs):
+        if Key.endswith(".sig.json"):
+            raise OSError("simulated interrupted signature upload")
+        return original_put(Bucket, Key, Body, **kwargs)
+
+    fake.put_object = fail_signature_put
+    with pytest.raises(s3_backup.BackupError, match="S3 backup failed"):
+        s3_backup.backup_state_file(
+            source, signing_key_id="test-key-1",
+            sign_message=sign_message, trusted_public_keys=trusted,
+        )
+    object_key = next(key for bucket, key in fake.data if not key.endswith(".manifest.json"))
+    manifest_key = object_key + ".manifest.json"
+    destination = tmp_path / "orphaned-backup"
+    with pytest.raises(s3_backup.BackupError, match="validation failed"):
+        s3_backup.restore_to_isolated_directory(
+            "test-bucket", object_key, manifest_key, destination,
+            trusted_public_keys=trusted,
+        )
+    assert not destination.exists()
+
+
+def test_restore_cleans_new_directory_when_local_write_fails(tmp_path, signing, monkeypatch):
+    from pathlib import Path
+
+    _, _, result = make_backup(tmp_path, signing)
+    destination = tmp_path / "write-failure"
+    original_open = Path.open
+
+    def fail_restored_state_open(path, *args, **kwargs):
+        if path == destination / "paper_state.json":
+            raise OSError("simulated local disk write failure")
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_restored_state_open)
+    with pytest.raises(s3_backup.BackupError, match="Isolated restore write failed"):
+        restore(signing, result, destination)
+    assert not destination.exists()
