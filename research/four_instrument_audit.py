@@ -30,7 +30,7 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(symbol: str) -> pd.DataFrame:
+def download(symbol: str, close_only: bool = False) -> pd.DataFrame:
     df = yf.download(symbol, period="3y", interval="1d", auto_adjust=True,
                      actions=False, progress=False, threads=False)
     if df is None or df.empty:
@@ -46,7 +46,7 @@ def download(symbol: str) -> pd.DataFrame:
         df = df.xs(symbol, axis=1, level=ticker_level, drop_level=True)
         if isinstance(df.columns, pd.MultiIndex):
             raise ValueError(f"{symbol}: unexpected remaining MultiIndex columns")
-    required = ["Open", "High", "Low", "Close", "Volume"]
+    required = ["Close"] if close_only else ["Open", "High", "Low", "Close", "Volume"]
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(f"{symbol}: missing fields {missing}")
@@ -57,13 +57,17 @@ def download(symbol: str) -> pd.DataFrame:
     df.index = df.index.normalize()
     df = df[~df.index.duplicated(keep="last")].sort_index()
     df = df.apply(pd.to_numeric, errors="coerce")
-    df = df.dropna(subset=["Open", "High", "Low", "Close"])
-    if (df[["Open", "High", "Low", "Close"]] <= 0).any().any():
-        raise ValueError(f"{symbol}: non-positive OHLC value")
-    if (df["High"] < df[["Open", "Close", "Low"]].max(axis=1)).any():
-        raise ValueError(f"{symbol}: invalid high/low relationship")
-    if (df["Low"] > df[["Open", "Close", "High"]].min(axis=1)).any():
-        raise ValueError(f"{symbol}: invalid low/high relationship")
+    df = df.dropna(subset=required if close_only else ["Open", "High", "Low", "Close"])
+    if close_only:
+        if (df["Close"] <= 0).any():
+            raise ValueError(f"{symbol}: non-positive close value")
+    else:
+        if (df[["Open", "High", "Low", "Close"]] <= 0).any().any():
+            raise ValueError(f"{symbol}: non-positive OHLC value")
+        if (df["High"] < df[["Open", "Close", "Low"]].max(axis=1)).any():
+            raise ValueError(f"{symbol}: invalid high/low relationship")
+        if (df["Low"] > df[["Open", "Close", "High"]].min(axis=1)).any():
+            raise ValueError(f"{symbol}: invalid low/high relationship")
     return df
 
 
@@ -114,7 +118,7 @@ def currency_for(symbol: str) -> str:
 def main() -> None:
     now = datetime.now(timezone.utc)
     today = pd.Timestamp(now.date())
-    fx = download("USDGBP=X")
+    fx = download("USDGBP=X", close_only=True)
     fx_path = OUT / "USDGBP_X.csv"
     fx.to_csv(fx_path, index_label="Date")
     fx_hash = sha256(fx_path)
