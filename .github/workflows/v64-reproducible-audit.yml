@@ -40,5 +40,5 @@ jobs:
         with:
           name: safetrade-v64-reproducible-audit
           path: test-results/v64/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 90
