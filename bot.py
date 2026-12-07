@@ -268,9 +268,12 @@ class PaperBroker:
             self.state["locked"] = False
         peak = max(float(self.state.get("peak_equity", equity)), equity)
         self.state["peak_equity"] = peak
-        day_start = max(float(self.state.get("day_start_equity", equity)), 1.0)
+        # Use a near-zero denominator guard, not a £1 floor: the latter
+        # materially overstates losses on small paper accounts.
+        denominator_floor = 1e-12
+        day_start = max(float(self.state.get("day_start_equity", equity)), denominator_floor)
         daily_loss = (day_start - equity) / day_start
-        drawdown = (peak - equity) / max(peak, 1.0)
+        drawdown = (peak - equity) / max(peak, denominator_floor)
         if daily_loss >= CONFIG["daily_loss_limit"] or drawdown >= CONFIG["max_drawdown"]:
             self.state["locked"] = True
         return bool(self.state.get("locked"))
