@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile safety modules
+      - name: Install isolated transport dependency\n        run: python -m pip install 'requests>=2.32,<3.0'\n      - name: Compile safety modules
         run: python -m py_compile research/live_broker_safety.py research/offline_broker_journal.py research/offline_auth.py research/trading212_demo_auth.py research/trading212_demo_connector.py
       - name: Run offline tests
         run: python -m unittest discover -s tests -p 'test_live_broker_safety_offline.py' -v
