@@ -104,3 +104,29 @@ def reference_indicators(frame: pd.DataFrame, config: dict) -> pd.DataFrame:
         "atr_wilder": atr_wilder,
         "adx": recursive_ewm(dx, 1.0 / adx_period),
     }, index=frame.index)
+
+
+def ohlc_range_violation(row) -> float:
+    """Return the largest positive range inversion without changing source values."""
+    try:
+        opening, high, low, close = (float(row[name]) for name in ("Open", "High", "Low", "Close"))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return float("inf")
+    if not all(math.isfinite(value) for value in (opening, high, low, close)):
+        return float("inf")
+    return max(0.0, max(opening, close, low) - high, low - min(opening, close, high))
+
+
+def ohlc_valid_with_float_tolerance(row, relative_tolerance: float = 1e-12) -> bool:
+    """Validate OHLC with a documented machine-precision-only boundary tolerance.
+
+    No source value is modified. Material range inversions remain invalid.
+    """
+    try:
+        values = [float(row[name]) for name in ("Open", "High", "Low", "Close")]
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    if not all(math.isfinite(value) and value > 0 for value in values):
+        return False
+    tolerance = max(1e-12, max(abs(value) for value in values) * float(relative_tolerance))
+    return ohlc_range_violation(row) <= tolerance
