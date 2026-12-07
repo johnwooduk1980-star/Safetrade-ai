@@ -55,7 +55,10 @@ class DemoAccountSummaryClient:
     secret_provider: SecretProvider
     transport: DemoTransport
 
-    def __repr__(self) -> str:\n        return "DemoAccountSummaryClient([REDACTED])"\n\n    def fetch_account_summary(self) -> dict[str, Any]:
+    def __repr__(self) -> str:
+        return "DemoAccountSummaryClient([REDACTED])"
+
+    def fetch_account_summary(self) -> dict[str, Any]:
         """Perform exactly one approved GET; caller must separately approve use."""
         try:
             origin = validate_demo_origin(DEMO_ORIGIN)
