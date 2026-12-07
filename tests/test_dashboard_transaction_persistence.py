@@ -162,7 +162,7 @@ def test_returning_to_an_earlier_snapshot_is_not_mistaken_for_old_commit(tmp_pat
     configure_store(path)
     final = bot.load_state()
     assert final["cash"] == 45.0
-    assert bot._STATE_REVISION == 3
+    assert final.store_revision == 3
 
 
 
