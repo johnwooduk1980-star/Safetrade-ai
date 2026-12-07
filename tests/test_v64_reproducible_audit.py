@@ -75,7 +75,7 @@ class V64ReferenceIndicatorTests(unittest.TestCase):
         low = pd.Series([9.5, 12.5])
         tr = true_range_reference(high, low, close)
         self.assertAlmostEqual(float(tr.iloc[0]), 1.0)
-        self.assertAlmostEqual(float(tr.iloc[1]), 1.0)
+        self.assertAlmostEqual(float(tr.iloc[1]), 3.0)
 
     def test_wilder_atr_is_distinct_from_production_sma_atr(self):
         tr = pd.Series([1.0, 1.0, 1.0, 10.0, 1.0, 1.0, 1.0])
