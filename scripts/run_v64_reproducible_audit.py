@@ -18,7 +18,9 @@ import yfinance as yf
 import bot
 from bot import CONFIG, DEFAULT_WATCHLIST, _normalise_columns, indicators, _risk_sized_quantity, _simulate_backtest, run_backtest
 from research.market_data_reliability import exchange_calendar_for
-from research.v64_audit_reference import (\n    ohlc_range_violation, ohlc_valid_with_float_tolerance, reference_indicators,\n)
+from research.v64_audit_reference import (
+    ohlc_range_violation, ohlc_valid_with_float_tolerance, reference_indicators,
+)
 
 OUT = Path("test-results/v64")
 OUT.mkdir(parents=True, exist_ok=True)
