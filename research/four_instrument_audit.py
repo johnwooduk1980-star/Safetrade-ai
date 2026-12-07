@@ -36,13 +36,16 @@ def download(symbol: str) -> pd.DataFrame:
     if df is None or df.empty:
         raise ValueError(f"{symbol}: provider returned no candles")
     if isinstance(df.columns, pd.MultiIndex):
-        # yfinance may return either (field, ticker) or (ticker, field).
-        if symbol in df.columns.get_level_values(-1):
-            df.columns = df.columns.get_level_values(-1)
-        elif symbol in df.columns.get_level_values(0):
-            df.columns = df.columns.get_level_values(0)
-        else:
-            df.columns = df.columns.get_level_values(0)
+        # Select this ticker's field columns. Do not replace the columns with
+        # the ticker level: that produces repeated ticker labels and loses OHLCV.
+        levels = [df.columns.get_level_values(i) for i in range(df.columns.nlevels)]
+        matching_levels = [i for i, values in enumerate(levels) if symbol in values]
+        if not matching_levels:
+            raise ValueError(f"{symbol}: ticker not present in returned column levels")
+        ticker_level = matching_levels[-1]
+        df = df.xs(symbol, axis=1, level=ticker_level, drop_level=True)
+        if isinstance(df.columns, pd.MultiIndex):
+            raise ValueError(f"{symbol}: unexpected remaining MultiIndex columns")
     required = ["Open", "High", "Low", "Close", "Volume"]
     missing = [c for c in required if c not in df.columns]
     if missing:
@@ -211,6 +214,12 @@ def main() -> None:
         "repository_commit": os.getenv("GITHUB_SHA", "local-uncommitted"),
         "branch": os.getenv("GITHUB_REF_NAME", "local"),
         "provider": "Yahoo Finance via yfinance",
+        "runtime": {
+            "python": __import__("platform").python_version(),
+            "pandas": pd.__version__,
+            "numpy": np.__version__,
+            "yfinance": yf.__version__
+        },
         "method": {
             "prices": "auto-adjusted daily OHLCV; indicators calculated in GBP",
             "ema": "pandas EWM span 20/50/200, adjust=False, min_periods=200",
