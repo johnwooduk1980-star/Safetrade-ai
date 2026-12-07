@@ -93,6 +93,20 @@ class PaperBrokerAccountingEdgeTests(unittest.TestCase):
                 self.assertEqual(state["cash"], before_cash)
                 self.assertEqual(state["trades"], before_trades)
 
+    def test_malformed_trade_history_fails_sell_without_mutation(self):
+        self.state["cash"] = 25.0
+        self.state["trades"] = {}
+        self.state["positions"]["MSFT"] = {
+            "quantity": 2.0, "entry": 10.0, "cost": 20.02,
+            "stop": 9.0, "high_water": 10.0,
+        }
+        self.broker = bot.PaperBroker(self.state)
+        self.assertFalse(self.broker.sell("MSFT", 12.0, "ledger error"))
+        self.assertIn("MSFT", self.state["positions"])
+        self.assertEqual(self.broker.cash, 25.0)
+        self.assertEqual(self.state["cash"], 25.0)
+        self.assertEqual(self.state["trades"], {})
+
     def test_invalid_fee_configuration_fails_sell_without_mutation(self):
         self.state["cash"] = 25.0
         self.state["positions"]["MSFT"] = {
