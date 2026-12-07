@@ -64,6 +64,8 @@ def validate_completed_daily_bars(
     # Preserve its calendar date even when a provider attaches UTC midnight;
     # converting UTC midnight to New York would incorrectly shift it backward.
     session_dates = pd.Index(frame.index.date)
+    if session_dates.has_duplicates:
+        raise ValueError(f"Multiple daily candles share a session date for {ticker}.")
 
     today = local_now.date()
     if any(session_date > today for session_date in session_dates):
