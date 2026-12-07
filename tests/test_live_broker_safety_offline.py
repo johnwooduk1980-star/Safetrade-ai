@@ -184,5 +184,50 @@ class OfflineExecutionLifecycleTests(unittest.TestCase):
             ledger.acknowledge(record.intent_id, "broker-1")
 
 
+    def test_kill_switch_between_intent_and_submit_blocks_transport(self):
+        ledger = OfflineOrderLedger()
+        record = ledger.create_intent(request())
+        ledger.activate_kill_switch()
+        transport_calls = []
+        with self.assertRaisesRegex(SafetyError, "kill switch"):
+            ledger.begin_submission(record.intent_id)
+            transport_calls.append("must-not-run")
+        self.assertEqual(transport_calls, [])
+        self.assertEqual(record.status, OrderStatus.INTENT_CREATED)
+
+    def test_reconciliation_is_required_before_resubmission_after_timeout(self):
+        ledger = OfflineOrderLedger()
+        record = submit_with_uncertain_failure(
+            ledger, request(), lambda req: (_ for _ in ()).throw(TimeoutError())
+        )
+        with self.assertRaisesRegex(SafetyError, "duplicate"):
+            ledger.create_intent(request())
+        self.assertEqual(record.status, OrderStatus.UNKNOWN)
+
+    def test_partial_fill_cannot_exceed_requested_quantity(self):
+        ledger = OfflineOrderLedger()
+        record = ledger.create_intent(request(qty="3"))
+        ledger.begin_submission(record.intent_id)
+        ledger.acknowledge(record.intent_id, "broker-3")
+        ledger.reconcile(record.intent_id, broker_order_id="broker-3",
+                         status=OrderStatus.PARTIALLY_FILLED,
+                         filled_quantity=Decimal("1.5"))
+        self.assertEqual(record.filled_quantity, Decimal("1.5"))
+        with self.assertRaises(SafetyError):
+            ledger.reconcile(record.intent_id, broker_order_id="broker-3",
+                             status=OrderStatus.FILLED,
+                             filled_quantity=Decimal("3.1"))
+
+    def test_unknown_state_is_not_treated_as_rejected_or_safe_to_retry(self):
+        ledger = OfflineOrderLedger()
+        record = submit_with_uncertain_failure(
+            ledger, request(), lambda req: (_ for _ in ()).throw(ConnectionError())
+        )
+        self.assertEqual(record.status, OrderStatus.UNKNOWN)
+        self.assertIsNone(record.broker_order_id)
+        with self.assertRaises(SafetyError):
+            ledger.begin_submission(record.intent_id)
+
+
 if __name__ == "__main__":
     unittest.main()
