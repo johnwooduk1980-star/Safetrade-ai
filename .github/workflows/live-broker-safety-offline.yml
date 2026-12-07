@@ -8,6 +8,8 @@ on:
     paths:
       - "research/live_broker_safety.py"
       - "tests/test_live_broker_safety_offline.py"
+      - "research/offline_broker_journal.py"
+      - "tests/test_offline_broker_journal.py"
       - ".github/workflows/live-broker-safety-offline.yml"
 
 jobs:
@@ -22,4 +24,6 @@ jobs:
       - name: Compile safety module
         run: python -m py_compile research/live_broker_safety.py
       - name: Run offline tests
-        run: python -m unittest discover -s tests -p 'test_live_broker_safety_offline.py' -v\n      - name: Run durable journal restart tests\n        run: python -m unittest discover -s tests -p 'test_offline_broker_journal.py' -v
+        run: python -m unittest discover -s tests -p 'test_live_broker_safety_offline.py' -v
+      - name: Run durable journal restart tests
+        run: python -m unittest discover -s tests -p 'test_offline_broker_journal.py' -v
