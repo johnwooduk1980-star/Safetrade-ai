@@ -142,3 +142,22 @@ def test_same_transaction_id_retry_after_process_restart_does_not_duplicate_trad
     final = bot.load_state()
     assert final["cash"] == 45.0
     assert len(final["trades"]) == 1
+
+
+def test_returning_to_an_earlier_snapshot_is_not_mistaken_for_old_commit(tmp_path):
+    path = tmp_path / "paper_state.json"
+    path.write_text(json.dumps(legacy_account()), encoding="utf-8")
+    configure_store(path)
+    state = bot.load_state()
+
+    state["cash"] = 45.0
+    assert bot.save_state(state)["transaction_status"] == "committed"
+    state["cash"] = 50.0
+    assert bot.save_state(state)["transaction_status"] == "committed"
+    state["cash"] = 45.0
+    assert bot.save_state(state)["transaction_status"] == "committed"
+
+    configure_store(path)
+    final = bot.load_state()
+    assert final["cash"] == 45.0
+    assert bot._STATE_REVISION == 3
