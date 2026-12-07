@@ -6,7 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import bot
-from research.revisioned_json_store import CommitOutcomeUnknown, RevisionedJsonStore
+import pytest
+from research.revisioned_json_store import (
+    CommitOutcomeUnknown, ConcurrentStateUpdate, RevisionedJsonStore,
+)
 
 
 def legacy_account():
@@ -25,7 +28,6 @@ def legacy_account():
 
 def configure_store(path):
     bot.STATE_FILE = Path(path)
-    bot._STATE_REVISION = None
 
 
 def test_legacy_paper_account_buy_sell_and_restart_preserves_all_ledgers(tmp_path):
@@ -161,3 +163,27 @@ def test_returning_to_an_earlier_snapshot_is_not_mistaken_for_old_commit(tmp_pat
     final = bot.load_state()
     assert final["cash"] == 45.0
     assert bot._STATE_REVISION == 3
+
+
+
+def test_concurrent_dashboard_sessions_reject_stale_snapshot(tmp_path):
+    path = tmp_path / "paper_state.json"
+    path.write_text(json.dumps(legacy_account()), encoding="utf-8")
+    configure_store(path)
+
+    # Two independent Streamlit sessions load the same initial revision.
+    first_session = bot.load_state()
+    second_session = bot.load_state()
+    assert first_session.store_revision == second_session.store_revision
+
+    first_session["cash"] = 49.0
+    assert bot.save_state(first_session)["transaction_status"] == "committed"
+
+    # The second session must not inherit the first session's newer revision
+    # and overwrite its changes with a stale account snapshot.
+    second_session["cash"] = 48.0
+    with pytest.raises(ConcurrentStateUpdate, match="changed after this session loaded"):
+        bot.save_state(second_session)
+
+    latest = bot.load_state()
+    assert latest["cash"] == 49.0
