@@ -35,16 +35,20 @@ CONFIG = {
 
 
 # Process-local revision token is refreshed on every load and successful commit.
-# A stale Streamlit session is rejected by the store's compare-and-swap check.
+# Keep its file identity too: tests, tools and isolated dashboard instances may
+# point STATE_FILE at different files within the same Python process.
+# A stale Streamlit session using the same file is still rejected by compare-and-swap.
 _STATE_REVISION = None
+_STATE_REVISION_FILE = None
 
 
 def load_state():
     """Load the real paper-account payload, including legacy plain-JSON accounts."""
-    global _STATE_REVISION
+    global _STATE_REVISION, _STATE_REVISION_FILE
     from research.revisioned_json_store import RevisionedJsonStore
 
     state, _STATE_REVISION = RevisionedJsonStore(STATE_FILE).read()
+    _STATE_REVISION_FILE = STATE_FILE
     defaults = {
         "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
         "watchlist": DEFAULT_WATCHLIST, "day_start_equity": 50.0,
@@ -65,7 +69,7 @@ def save_state(state):
     not apply the account mutation twice. Legacy plain-JSON paper_state.json is
     read transparently and upgraded atomically on its first successful save.
     """
-    global _STATE_REVISION
+    global _STATE_REVISION, _STATE_REVISION_FILE
     from research.revisioned_json_store import RevisionedJsonStore
     from research.transaction_commit import commit_transaction
 
@@ -75,6 +79,12 @@ def save_state(state):
                if key != "applied_transactions"}
     store = RevisionedJsonStore(STATE_FILE)
     latest, latest_revision = store.read()
+    # A process-local revision belongs to exactly one state file. When a
+    # different path is selected, initialise from that file's own revision;
+    # never carry a revision from another account/test fixture across paths.
+    if _STATE_REVISION_FILE != STATE_FILE:
+        _STATE_REVISION = latest_revision
+        _STATE_REVISION_FILE = STATE_FILE
     latest_account = {key: value for key, value in latest.items()
                       if key != "applied_transactions"}
     if latest_revision == _STATE_REVISION and latest_account == account:
