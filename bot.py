@@ -260,19 +260,39 @@ class PaperBroker:
         return total
 
     def _risk_locked(self):
+        import math
+
         today = str(date.today())
-        equity = self.equity()
+        try:
+            equity = float(self.equity())
+        except (TypeError, ValueError, OverflowError):
+            self.state["locked"] = True
+            return True
+        if not math.isfinite(equity) or equity < 0:
+            self.state["locked"] = True
+            return True
+
         if self.state.get("day") != today:
             self.state["day"] = today
             self.state["day_start_equity"] = equity
             self.state["locked"] = False
-        peak = max(float(self.state.get("peak_equity", equity)), equity)
+        try:
+            previous_peak = float(self.state.get("peak_equity", equity))
+            day_start_raw = float(self.state.get("day_start_equity", equity))
+        except (TypeError, ValueError, OverflowError):
+            self.state["locked"] = True
+            return True
+        if (not math.isfinite(previous_peak) or not math.isfinite(day_start_raw)
+                or previous_peak <= 0 or day_start_raw <= 0):
+            self.state["locked"] = True
+            return True
+
+        peak = max(previous_peak, equity)
         self.state["peak_equity"] = peak
         # Use a near-zero denominator guard, not a £1 floor: the latter
         # materially overstates losses on small paper accounts.
         denominator_floor = 1e-12
-        day_start = max(float(self.state.get("day_start_equity", equity)), denominator_floor)
-        daily_loss = (day_start - equity) / day_start
+        daily_loss = (day_start_raw - equity) / max(day_start_raw, denominator_floor)
         drawdown = (peak - equity) / max(peak, denominator_floor)
         if daily_loss >= CONFIG["daily_loss_limit"] or drawdown >= CONFIG["max_drawdown"]:
             self.state["locked"] = True
