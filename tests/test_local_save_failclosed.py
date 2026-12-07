@@ -23,7 +23,9 @@ def test_local_paper_save_succeeds_when_signed_backup_service_is_unavailable(mon
     assert result["backup"] is None
     assert "No independent ECDSA signing service" in result["backup_error"]
     persisted, _ = RevisionedJsonStore(state_file).read()
-    assert {key: value for key, value in persisted.items() if key != "applied_transactions"} == state
+    assert {key: value for key, value in persisted.items() if key != "applied_transactions"} == {
+        "cash": 50.0, "positions": {}, "trades": []
+    }
     assert calls == []
 
 
