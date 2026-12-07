@@ -4,13 +4,15 @@ on:
   push:
     branches: [offline-broker-safety-tests]
   pull_request:
-    branches: [main]
+    branches: [main, offline-broker-safety-tests]
     paths:
       - "research/live_broker_safety.py"
       - "tests/test_live_broker_safety_offline.py"
       - "research/offline_broker_journal.py"
       - "research/offline_auth.py"
       - "research/trading212_demo_auth.py"
+      - "research/trading212_demo_connector.py"
+      - "tests/test_trading212_demo_connector.py"
       - "tests/test_trading212_demo_auth.py"
       - "tests/test_offline_broker_journal.py"
       - ".github/workflows/live-broker-safety-offline.yml"
@@ -24,12 +26,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install isolated transport dependency
+        run: python -m pip install 'requests>=2.32,<3.0'
       - name: Compile safety modules
-        run: python -m py_compile research/live_broker_safety.py research/offline_broker_journal.py research/offline_auth.py research/trading212_demo_auth.py
+        run: python -m py_compile research/live_broker_safety.py research/offline_broker_journal.py research/offline_auth.py research/trading212_demo_auth.py research/trading212_demo_connector.py
       - name: Run offline tests
         run: python -m unittest discover -s tests -p 'test_live_broker_safety_offline.py' -v
       - name: Run durable journal restart tests
         run: python -m unittest discover -s tests -p 'test_offline_broker_journal.py' -v
+
+      - name: Run isolated demo connector tests
+        run: python -m unittest discover -s tests -p 'test_trading212_demo_connector.py' -v
 
       - name: Run demo authentication boundary tests
         run: python -m unittest discover -s tests -p 'test_trading212_demo_auth.py' -v
