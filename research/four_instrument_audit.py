@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import platform
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,7 +17,6 @@ MIN_CANDLES = 250
 MAX_STALENESS_DAYS = 4
 RSI_PERIOD = 14
 ATR_PERIOD = 14
-EMA_PERIODS = (20, 50, 200)
 INITIAL_ATR_MULTIPLE = 2.5
 TRAILING_ATR_MULTIPLE = 3.0
 RSI_ENTRY_LOW, RSI_ENTRY_HIGH, RSI_EXIT = 45.0, 68.0, 40.0
@@ -149,19 +147,20 @@ def main() -> None:
                 fx_rate = None
             elif ccy == "USD":
                 fx_series = fx["Close"].dropna()
+                fx_frame = fx_series.rename("USDGBP").rename_axis("FXDate").reset_index().sort_values("FXDate")
+                asset_frame = pd.DataFrame({"Date": x.index}).sort_values("Date")
                 joined = pd.merge_asof(
-                    pd.DataFrame({"Date": x.index}).sort_values("Date"),
-                    fx_series.rename("USDGBP").rename_axis("Date").reset_index().sort_values("Date"),
-                    on="Date", direction="backward", allow_exact_matches=True
+                    asset_frame, fx_frame, left_on="Date", right_on="FXDate",
+                    direction="backward", allow_exact_matches=True
                 ).set_index("Date")
-                if joined["USDGBP"].isna().any():
+                if joined["USDGBP"].isna().any() or joined["FXDate"].isna().any():
                     raise ValueError(f"{symbol}: missing historical USD/GBP conversion")
-                fx_age = (x.index.to_series().reset_index(drop=True) -
-                          joined.index.to_series().reset_index(drop=True)).dt.days
-                if (fx_age > MAX_STALENESS_DAYS).any():
-                    raise ValueError(f"{symbol}: stale historical USD/GBP observation")
+                fx_age = (joined.index.to_series().reset_index(drop=True) -
+                          pd.to_datetime(joined["FXDate"]).reset_index(drop=True)).dt.days
+                if (fx_age < 0).any() or (fx_age > MAX_STALENESS_DAYS).any():
+                    raise ValueError(f"{symbol}: stale or future historical USD/GBP observation")
                 factor = pd.Series(joined["USDGBP"].to_numpy(), index=x.index)
-                fx_date = str(joined.index[-1].date())
+                fx_date = str(pd.Timestamp(joined["FXDate"].iloc[-1]).date())
                 fx_rate = float(factor.iloc[-1])
             else:
                 raise ValueError(f"{symbol}: unsupported quote currency {ccy}")
@@ -181,7 +180,7 @@ def main() -> None:
             rv, av = float(rsi.iloc[-1]), float(atr.iloc[-1])
             if not all(np.isfinite(v) for v in [close, e20, e50, e200, rv, av]):
                 raise ValueError(f"{symbol}: non-finite final indicator")
-            bullish = close > e20 > e50 > e200
+            bullish = e20 > e50 > e200
             sell = (e20 < e50) or (close < e50) or (rv < RSI_EXIT)
             signal = "SELL" if sell else ("BUY" if bullish and RSI_ENTRY_LOW <= rv <= RSI_ENTRY_HIGH else "HOLD")
             reason = ("Exit: EMA20 below EMA50" if e20 < e50 else
@@ -217,7 +216,7 @@ def main() -> None:
             "ema": "pandas EWM span 20/50/200, adjust=False, min_periods=200",
             "rsi": "Wilder smoothing, 14 periods, SMA initial seed from first 14 changes",
             "atr": "Wilder smoothing, 14 periods, SMA initial seed from first 14 true ranges",
-            "entry": "close > EMA20 > EMA50 > EMA200 and RSI 45–68",
+            "entry": "EMA20 > EMA50 > EMA200 and RSI 45–68; close must not be below EMA50 because that is an exit",
             "exit": "EMA20 < EMA50 OR close < EMA50 OR RSI < 40; exit takes precedence",
             "initial_stop": "latest GBP close - 2.5 * ATR14",
             "trailing_context": "latest GBP close - 3 * ATR14; actual trailing stop requires position high-water mark",
