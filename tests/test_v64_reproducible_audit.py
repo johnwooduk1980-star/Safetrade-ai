@@ -17,6 +17,8 @@ from research.v64_audit_reference import (
     reference_indicators,
     true_range_reference,
     wilder_atr_reference,
+    ohlc_range_violation,
+    ohlc_valid_with_float_tolerance,
 )
 
 
@@ -85,6 +87,17 @@ class V64ReferenceIndicatorTests(unittest.TestCase):
         self.assertAlmostEqual(float(wilder.iloc[3]), 4.0)
         self.assertNotAlmostEqual(float(sma.iloc[4]), float(wilder.iloc[4]), places=8)
 
+    def test_machine_precision_ohlc_rounding_is_flagged_but_values_are_valid(self):
+        row = {"Open": 31.35185345834621, "High": 31.52486419677734,
+               "Low": 31.20652331169206, "Close": 31.524864196777344}
+        self.assertGreater(ohlc_range_violation(row), 0.0)
+        self.assertTrue(ohlc_valid_with_float_tolerance(row))
+
+    def test_material_ohlc_range_inversion_remains_invalid(self):
+        row = {"Open": 39.43, "High": 39.43, "Low": 39.43, "Close": 39.81}
+        self.assertGreater(ohlc_range_violation(row), 0.3)
+        self.assertFalse(ohlc_valid_with_float_tolerance(row))
+
     def test_reference_rejects_bad_alpha_and_exposes_zero_denominator(self):
         with self.assertRaises(ValueError):
             from research.v64_audit_reference import recursive_ewm
@@ -139,6 +152,19 @@ class V64CurrencyAndFxTests(unittest.TestCase):
                     bot.price_in_gbp("MSFT", 100.0, stamp),
                     79.0,
                 )
+
+    def test_production_price_in_gbp_accepts_prior_same_session_fx_but_strict_gate_rejects_it(self):
+        stamp = pd.Timestamp("2026-12-07T21:00:00Z")
+        prior = stamp - pd.Timedelta(hours=1)
+        fx = pd.DataFrame({"Close": [0.79]}, index=pd.DatetimeIndex([prior]))
+        with patch.object(bot.yf, "Ticker", return_value=SimpleNamespace(fast_info={"currency": "USD"})):
+            with patch.object(bot.yf, "download", return_value=fx):
+                # Existing production selector permits a prior observation in the same
+                # trading session. This documents why USD signals remain blocked.
+                self.assertAlmostEqual(bot.price_in_gbp("MSFT", 100.0, stamp), 79.0)
+        strict = pd.DataFrame({"timestamp": [prior], "rate": [0.79]})
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            convert_quote_to_gbp_exact(100.0, "USD", stamp, strict)
 
     def test_production_price_in_gbp_rejects_future_usd_fx(self):
         stamp = pd.Timestamp("2026-12-07T21:00:00Z")
