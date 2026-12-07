@@ -49,7 +49,7 @@ def test_rejects_wrong_key(signing_material):
 def test_rejects_unknown_or_revoked_key(signing_material):
     private, _ = signing_material
     manifest = b'{"cash":50}'
-    with pytest.raises(SignatureVerificationError, match="not trusted"):
+    with pytest.raises(SignatureVerificationError, match="No independently trusted"):
         verify_signed_manifest(manifest, signed(manifest, private), trusted_public_keys={})
 
 
