@@ -27,9 +27,9 @@ jobs:
       - name: Test state persistence and fail-closed writes
         run: python -m pytest -q tests/test_state_persistence.py
       - name: Test S3 backup adapter
-        run: python tests/test_s3_backup.py -v
+        run: python -m pytest -q tests/test_s3_backup.py
       - name: Test signed manifest and restore validation
-        run: python tests/test_signed_manifest.py -v
+        run: python -m pytest -q tests/test_signed_manifest.py
       - name: Test dashboard and PaperBroker reconciliation
         run: python tests/test_dashboard_paperbroker_integration_pr7.py -v
       - name: Compile application, research and test modules
