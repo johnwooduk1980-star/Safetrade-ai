@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -33,15 +34,22 @@ CONFIG = {
 }
 
 
+# Process-local revision token is refreshed on every load and successful commit.
+# A stale Streamlit session is rejected by the store's compare-and-swap check.
+_STATE_REVISION = None
+
+
 def load_state():
-    if STATE_FILE.exists():
-        state = json.loads(STATE_FILE.read_text())
-    else:
-        state = {}
+    """Load the real paper-account payload, including legacy plain-JSON accounts."""
+    global _STATE_REVISION
+    from research.revisioned_json_store import RevisionedJsonStore
+
+    state, _STATE_REVISION = RevisionedJsonStore(STATE_FILE).read()
     defaults = {
         "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
         "watchlist": DEFAULT_WATCHLIST, "day_start_equity": 50.0,
         "day": str(date.today()), "peak_equity": 50.0, "locked": False,
+        "applied_transactions": {},
     }
     for key, value in defaults.items():
         state.setdefault(key, value.copy() if isinstance(value, (dict, list)) else value)
@@ -49,44 +57,49 @@ def load_state():
 
 
 def save_state(state):
-    """Persist locally first; report cloud-backup status separately.
+    """Commit one complete account snapshot through the idempotent coordinator.
 
-    A cloud-backup failure must never make a successful local save look failed.
-    Local write/replace errors still raise and are never reported as saved.
+    The request ID is a deterministic hash of the intended account snapshot.
+    If the process exits after replacement but before the UI receives success,
+    loading/retrying the same snapshot finds the durable ledger entry and does
+    not apply the account mutation twice. Legacy plain-JSON paper_state.json is
+    read transparently and upgraded atomically on its first successful save.
     """
-    payload = json.dumps(state, indent=2)
-    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary_name = tempfile.mkstemp(
-        prefix=f".{STATE_FILE.name}.", suffix=".tmp", dir=str(STATE_FILE.parent)
-    )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary_path, STATE_FILE)
-        # Flush directory metadata where supported, so rename durability is improved.
-        try:
-            directory_fd = os.open(STATE_FILE.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        except OSError:
-            pass
-    finally:
-        try:
-            temporary_path.unlink()
-        except FileNotFoundError:
-            pass
+    global _STATE_REVISION
+    from research.revisioned_json_store import RevisionedJsonStore
+    from research.transaction_commit import commit_transaction
 
-    result = {"local_saved": True, "backup": None, "backup_error": None}
+    if not isinstance(state, dict):
+        raise ValueError("Paper account state must be a JSON object.")
+    account = {key: value for key, value in state.items()
+               if key != "applied_transactions"}
+    request = {"operation": "replace_paper_account_snapshot", "snapshot": account}
+    encoded = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    transaction_id = "account-snapshot-" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    store = RevisionedJsonStore(STATE_FILE)
+
+    def replace_account(working):
+        ledger = working.get("applied_transactions", {})
+        working.clear()
+        working.update(account)
+        working["applied_transactions"] = ledger
+
+    committed = commit_transaction(
+        store, state, _STATE_REVISION, transaction_id, request, replace_account
+    )
+    persisted = committed["state"]
+    state.clear()
+    state.update(persisted)
+    _STATE_REVISION = committed["revision"]
+
+    result = {"local_saved": True, "backup": None, "backup_error": None,
+              "transaction_status": committed["status"],
+              "transaction_id": transaction_id,
+              "revision": _STATE_REVISION}
     try:
         from s3_backup import backup_state_file
         result["backup"] = backup_state_file(STATE_FILE)
     except Exception as exc:
-        # Local state is already durable. Surface the backup failure distinctly.
         result["backup_error"] = f"{type(exc).__name__}: {exc}"
     return result
 
