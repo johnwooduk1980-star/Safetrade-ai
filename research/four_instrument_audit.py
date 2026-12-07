@@ -160,8 +160,19 @@ def main() -> None:
                     asset_frame, fx_frame, left_on="Date", right_on="FXDate",
                     direction="backward", allow_exact_matches=True
                 ).set_index("Date")
-                if joined["USDGBP"].isna().any() or joined["FXDate"].isna().any():
-                    raise ValueError(f"{symbol}: missing historical USD/GBP conversion")
+                # Asset and FX providers can begin a few sessions apart even
+                # when both requested the same lookback. Exclude only asset
+                # sessions before the first available FX observation; never
+                # forward-fill them or invent a conversion rate.
+                joined = joined.dropna(subset=["USDGBP", "FXDate"])
+                if joined.empty:
+                    raise ValueError(f"{symbol}: no overlapping historical USD/GBP conversion")
+                x = x.loc[joined.index]
+                if len(x) < MIN_CANDLES:
+                    raise ValueError(
+                        f"{symbol}: only {len(x)} candles remain after historical FX alignment; "
+                        f"need {MIN_CANDLES}"
+                    )
                 fx_age = (joined.index.to_series().reset_index(drop=True) -
                           pd.to_datetime(joined["FXDate"]).reset_index(drop=True)).dt.days
                 if (fx_age < 0).any() or (fx_age > MAX_STALENESS_DAYS).any():
@@ -207,6 +218,8 @@ def main() -> None:
                 "trailing_stop_reference_latest_close_minus_3atr_gbp": trailing_reference,
                 "signal": signal, "reason": reason,
                 "fx_observation_date": fx_date, "usd_gbp_rate": fx_rate,
+                "fx_covered_candles": int(len(x)),
+                "first_fx_covered_candle_date": str(x.index[0].date()),
                 "raw_csv_sha256": raw_hashes[symbol]
             })
         except Exception as exc:
