@@ -35,6 +35,9 @@ from bot import (
     save_state,
 )
 
+from research.revisioned_json_store import ConcurrentStateUpdate
+from research.transaction_commit import TransactionOutcomeUnresolved
+
 
 def show_save_status(result, sidebar=False):
     """Report local persistence and cloud backup as separate outcomes."""
@@ -50,6 +53,32 @@ def show_save_status(result, sidebar=False):
         target.success("Paper account saved and cloud backup verified.")
     else:
         target.info("Paper account saved locally. Cloud backup is not configured.")
+
+
+def save_paper_state_safely(state, sidebar=False):
+    """Save the account or report a concurrent-session conflict without hiding it."""
+    try:
+        result = save_state(state)
+    except ConcurrentStateUpdate:
+        target = st.sidebar if sidebar else st
+        target.error(
+            "Another SAFETRADE session updated this paper account first. "
+            "This save was rejected to protect the newer account. Refresh this "
+            "page to load the latest saved balance and positions, then review "
+            "and reapply any changes before saving again."
+        )
+        return False
+    except TransactionOutcomeUnresolved:
+        target = st.sidebar if sidebar else st
+        target.error(
+            "SAFETRADE cannot confirm whether this save reached durable storage. "
+            "Do not repeat the trade or save action. Refresh only to inspect the "
+            "persisted account after storage becomes readable; reconcile the "
+            "cash, positions and trade history before continuing."
+        )
+        return False
+    show_save_status(result, sidebar=sidebar)
+    return True
 
 
 # --------------------------------------------------
@@ -118,7 +147,8 @@ if st.sidebar.button("Save settings"):
         state["cash"] = float(capital)
         broker.cash = float(capital)
 
-    show_save_status(save_state(state), sidebar=True)
+    if not save_paper_state_safely(state, sidebar=True):
+        st.stop()
 
 # Do not reset an account that already has positions or trades.
 if (
@@ -129,7 +159,8 @@ if (
     state["starting_cash"] = float(capital)
     state["cash"] = float(capital)
     broker.cash = float(capital)
-    show_save_status(save_state(state), sidebar=True)
+    if not save_paper_state_safely(state, sidebar=True):
+        st.stop()
 
 # --------------------------------------------------
 # ACCOUNT OVERVIEW
@@ -296,7 +327,8 @@ if st.button(
         )
     )
 
-    show_save_status(save_state(state))
+    if not save_paper_state_safely(state):
+        st.stop()
     st.rerun()
 
 st.caption(

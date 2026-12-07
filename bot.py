@@ -34,21 +34,19 @@ CONFIG = {
 }
 
 
-# Process-local revision token is refreshed on every load and successful commit.
-# Keep its file identity too: tests, tools and isolated dashboard instances may
-# point STATE_FILE at different files within the same Python process.
-# A stale Streamlit session using the same file is still rejected by compare-and-swap.
-_STATE_REVISION = None
-_STATE_REVISION_FILE = None
+class PaperAccountState(dict):
+    """A paper-account snapshot carrying its own loaded store revision."""
+
+    def __init__(self, *args, store_revision=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.store_revision = store_revision
 
 
 def load_state():
-    """Load the real paper-account payload, including legacy plain-JSON accounts."""
-    global _STATE_REVISION, _STATE_REVISION_FILE
+    """Load the account and keep its revision on this session's snapshot."""
     from research.revisioned_json_store import RevisionedJsonStore
 
-    state, _STATE_REVISION = RevisionedJsonStore(STATE_FILE).read()
-    _STATE_REVISION_FILE = STATE_FILE
+    payload, revision = RevisionedJsonStore(STATE_FILE).read()
     defaults = {
         "starting_cash": 50.0, "cash": 50.0, "positions": {}, "trades": [],
         "watchlist": DEFAULT_WATCHLIST, "day_start_equity": 50.0,
@@ -56,47 +54,40 @@ def load_state():
         "applied_transactions": {},
     }
     for key, value in defaults.items():
-        state.setdefault(key, value.copy() if isinstance(value, (dict, list)) else value)
-    return state
+        payload.setdefault(key, value.copy() if isinstance(value, (dict, list)) else value)
+    return PaperAccountState(payload, store_revision=revision)
 
 
 def save_state(state):
-    """Commit one complete account snapshot through the idempotent coordinator.
+    """Commit one complete account snapshot using its own revision token.
 
-    The request ID is a deterministic hash of the intended account snapshot.
-    If the process exits after replacement but before the UI receives success,
-    loading/retrying the same snapshot finds the durable ledger entry and does
-    not apply the account mutation twice. Legacy plain-JSON paper_state.json is
-    read transparently and upgraded atomically on its first successful save.
+    Revision metadata is attached to the loaded snapshot, not a process-global
+    variable. Concurrent Streamlit sessions therefore retain independent base
+    revisions and stale snapshots are rejected by compare-and-swap.
     """
-    global _STATE_REVISION, _STATE_REVISION_FILE
-    from research.revisioned_json_store import RevisionedJsonStore
+    from research.revisioned_json_store import (
+        ConcurrentStateUpdate, RevisionedJsonStore,
+    )
     from research.transaction_commit import commit_transaction
 
     if not isinstance(state, dict):
         raise ValueError("Paper account state must be a JSON object.")
+    expected_revision = getattr(state, "store_revision", None)
     account = {key: value for key, value in state.items()
                if key != "applied_transactions"}
     store = RevisionedJsonStore(STATE_FILE)
     latest, latest_revision = store.read()
-    # A process-local revision belongs to exactly one state file. When a
-    # different path is selected, initialise from that file's own revision;
-    # never carry a revision from another account/test fixture across paths.
-    if _STATE_REVISION_FILE != STATE_FILE:
-        _STATE_REVISION = latest_revision
-        _STATE_REVISION_FILE = STATE_FILE
     latest_account = {key: value for key, value in latest.items()
                       if key != "applied_transactions"}
-    if latest_revision == _STATE_REVISION and latest_account == account:
-        # Avoid writing a new revision for an identical snapshot. This also
-        # prevents deterministic IDs from suppressing a legitimate later
-        # return to an earlier account state.
+
+    if latest_revision == expected_revision and latest_account == account:
         state.clear()
         state.update(latest)
-        _STATE_REVISION = latest_revision
+        if isinstance(state, PaperAccountState):
+            state.store_revision = latest_revision
         result = {"local_saved": True, "backup": None, "backup_error": None,
                   "transaction_status": "already_committed",
-                  "transaction_id": None, "revision": _STATE_REVISION}
+                  "transaction_id": None, "revision": latest_revision}
         try:
             from s3_backup import backup_state_file
             result["backup"] = backup_state_file(STATE_FILE)
@@ -104,13 +95,22 @@ def save_state(state):
             result["backup_error"] = f"{type(exc).__name__}: {exc}"
         return result
 
+    if latest_revision != expected_revision:
+        raise ConcurrentStateUpdate(
+            "Paper account changed after this session loaded it; reload and "
+            "reconcile before saving this stale snapshot."
+        )
+
     request = {
         "operation": "replace_paper_account_snapshot",
-        "base_revision": _STATE_REVISION,
+        "base_revision": expected_revision,
         "snapshot": account,
     }
     encoded = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False)
     transaction_id = "account-snapshot-" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+    transaction_state = dict(account)
+    transaction_state["applied_transactions"] = state.get("applied_transactions", {})
 
     def replace_account(working):
         ledger = working.get("applied_transactions", {})
@@ -119,24 +119,25 @@ def save_state(state):
         working["applied_transactions"] = ledger
 
     committed = commit_transaction(
-        store, state, _STATE_REVISION, transaction_id, request, replace_account
+        store, transaction_state, expected_revision, transaction_id,
+        request, replace_account,
     )
     persisted = committed["state"]
     state.clear()
     state.update(persisted)
-    _STATE_REVISION = committed["revision"]
+    if isinstance(state, PaperAccountState):
+        state.store_revision = committed["revision"]
 
     result = {"local_saved": True, "backup": None, "backup_error": None,
               "transaction_status": committed["status"],
               "transaction_id": transaction_id,
-              "revision": _STATE_REVISION}
+              "revision": committed["revision"]}
     try:
         from s3_backup import backup_state_file
         result["backup"] = backup_state_file(STATE_FILE)
     except Exception as exc:
         result["backup_error"] = f"{type(exc).__name__}: {exc}"
     return result
-
 
 def _normalise_columns(df):
     if isinstance(df.columns, pd.MultiIndex):
