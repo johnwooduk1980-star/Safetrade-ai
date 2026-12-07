@@ -1,6 +1,6 @@
 # Isolated Trading 212 demo connector — Render deployment design
 
-Status: CODE PREPARED / OFFLINE TESTS ONLY. No service, IP set, secret value, broker request or deployment has been created.
+Status: CONCRETE TRANSPORT AND SECRET-PROVIDER CODE PREPARED / OFFLINE TESTS PASS. No service, IP set, secret value, broker request or deployment has been created.
 
 ## Selected host
 
@@ -38,7 +38,7 @@ The client only accepts HTTP 200 and a JSON object. All other status codes, incl
 - Host deployment, billing, environment secret entry and network verification require explicit owner action and approval. No paid resource has been created.
 - A separate independent reviewer should review the transport and host controls before any authenticated request.
 
-## Required deployment checklist
+## Independent second-pass review\n\nReviewed the implementation separately from the initial implementation pass. The fixed URL/path, HTTPS-only transport, TLS verification, redirects disabled, bounded timeout, disabled ambient proxy/netrc configuration, exact secret-name allowlist, generic exception handling, single-attempt behaviour and response closure are covered by code inspection and offline tests. No actual DNS, TLS handshake, Render egress, secret-dashboard ACL or Trading 212 permission verification was possible because nothing has been deployed or authenticated. A separate human reviewer is still required before the first broker request.\n\nLatest offline workflow: https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47831406032 (all steps passed).\n\n## Required deployment checklist
 
 1. Approve the Render Pro workspace and dedicated IP recurring costs.
 2. Create a separate worker service in the selected region; do not modify the Streamlit app.
