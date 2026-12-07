@@ -30,12 +30,12 @@ def true_range_reference(high, low, close) -> pd.Series:
     low = pd.Series(low, dtype=float)
     close = pd.Series(close, dtype=float)
     previous = close.shift(1)
-    values = np.maximum.reduce([
-        (high - low).abs().to_numpy(dtype=float),
-        (high - previous).abs().to_numpy(dtype=float),
-        (low - previous).abs().to_numpy(dtype=float),
-    ])
-    return pd.Series(values, index=close.index, dtype=float)
+    ranges = pd.concat([
+        (high - low).abs(),
+        (high - previous).abs(),
+        (low - previous).abs(),
+    ], axis=1)
+    return ranges.max(axis=1, skipna=True).astype(float)
 
 
 def wilder_atr_reference(true_range, period: int) -> pd.Series:
