@@ -5,6 +5,9 @@ on:
     branches: [v64-reproducible-market-audit]
     paths:
       - scripts/run_v64_reproducible_audit.py
+      - research/v64_audit_reference.py
+      - research/fx_timestamp_alignment.py
+      - tests/test_v64_reproducible_audit.py
       - .github/workflows/v64-reproducible-audit.yml
   workflow_dispatch:
 
@@ -14,7 +17,7 @@ permissions:
 jobs:
   reproducible-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,7 +28,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run isolated historical audit
+      - name: Run independent V64 reference and FX regressions
+        run: python -m unittest tests.test_v64_reproducible_audit -v
+      - name: Compile audit and research modules
+        run: python -m compileall -q bot.py research scripts tests
+      - name: Run corrected historical audit
         run: python scripts/run_v64_reproducible_audit.py
       - name: Upload reproducible audit bundle
         if: always()
