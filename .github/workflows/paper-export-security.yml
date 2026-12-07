@@ -1,0 +1,38 @@
+name: SAFETRADE private export security tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "paper_export.py"
+      - "tests/test_paper_export_security.py"
+      - ".github/workflows/paper-export-security.yml"
+  push:
+    branches: [safetrade-pin-protected-export]
+    paths:
+      - "app.py"
+      - "paper_export.py"
+      - "tests/test_paper_export_security.py"
+      - ".github/workflows/paper-export-security.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  export-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest streamlit pandas yfinance
+      - name: Compile application and helper
+        run: python -m py_compile app.py paper_export.py
+      - name: Run export security tests
+        run: python -m pytest -q tests/test_paper_export_security.py
