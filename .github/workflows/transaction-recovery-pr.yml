@@ -25,7 +25,7 @@ jobs:
       - name: Test revisioned state store
         run: python tests/test_revisioned_json_store.py -v
       - name: Test state persistence and fail-closed writes
-        run: python tests/test_state_persistence.py -v
+        run: python -m pytest -q tests/test_state_persistence.py
       - name: Test S3 backup adapter
         run: python tests/test_s3_backup.py -v
       - name: Test signed manifest and restore validation
