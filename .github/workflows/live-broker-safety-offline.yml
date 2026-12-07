@@ -10,7 +10,9 @@ on:
       - "tests/test_live_broker_safety_offline.py"
       - "research/offline_broker_journal.py"
       - "research/offline_auth.py"
-      - "research/trading212_demo_auth.py"\n      - "research/trading212_demo_connector.py"\n      - "tests/test_trading212_demo_connector.py"
+      - "research/trading212_demo_auth.py"
+      - "research/trading212_demo_connector.py"
+      - "tests/test_trading212_demo_connector.py"
       - "tests/test_trading212_demo_auth.py"
       - "tests/test_offline_broker_journal.py"
       - ".github/workflows/live-broker-safety-offline.yml"
@@ -25,11 +27,14 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile safety modules
-        run: python -m py_compile research/live_broker_safety.py research/offline_broker_journal.py research/offline_auth.py research/trading212_demo_auth.py
+        run: python -m py_compile research/live_broker_safety.py research/offline_broker_journal.py research/offline_auth.py research/trading212_demo_auth.py research/trading212_demo_connector.py
       - name: Run offline tests
         run: python -m unittest discover -s tests -p 'test_live_broker_safety_offline.py' -v
       - name: Run durable journal restart tests
         run: python -m unittest discover -s tests -p 'test_offline_broker_journal.py' -v
 
-      - name: Run isolated demo connector tests\n        run: python -m unittest discover -s tests -p 'test_trading212_demo_connector.py' -v\n\n      - name: Run demo authentication boundary tests
+      - name: Run isolated demo connector tests
+        run: python -m unittest discover -s tests -p 'test_trading212_demo_connector.py' -v
+
+      - name: Run demo authentication boundary tests
         run: python -m unittest discover -s tests -p 'test_trading212_demo_auth.py' -v
