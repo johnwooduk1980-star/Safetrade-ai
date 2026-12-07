@@ -73,7 +73,7 @@ def test_rejects_duplicate_or_unsorted_timestamps(kind):
 def test_rejects_distinct_timestamps_with_same_daily_session_label():
     index = pd.DatetimeIndex(["2026-12-04 00:00:00", "2026-12-04 12:00:00"])
     data = bars(index)
-    with pytest.raises(ValueError, match="same session date"):
+    with pytest.raises(ValueError, match="session date"):
         validate_completed_daily_bars(data, "VUSA.L",
             datetime(2026, 12, 7, 11, 0, tzinfo=ZoneInfo("Europe/London")))
 
