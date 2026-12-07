@@ -49,6 +49,8 @@ class PaperBrokerAccountingEdgeTests(unittest.TestCase):
 
     def test_buy_with_tiny_cash_never_creates_negative_cash(self):
         self.state["cash"] = 0.01
+        self.state["day_start_equity"] = 0.01
+        self.state["peak_equity"] = 0.01
         self.broker = bot.PaperBroker(self.state)
         with patch.dict(bot.CONFIG, {"risk_per_trade": 0.005, "max_position_fraction": 0.20, "cost_per_side": 0.001}):
             self.assertTrue(self.broker.buy("MSFT", 10.0, 0.10))
