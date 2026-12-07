@@ -1,0 +1,23 @@
+name: SAFETRADE transaction recovery review
+on:
+  pull_request:
+    branches: [safetrade-s3-backup-recovery]
+permissions:
+  contents: read
+jobs:
+  transaction-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install isolated test dependencies
+        run: python -m pip install pytest cryptography pandas yfinance
+      - name: Test revisioned store crash and concurrency recovery
+        run: python tests/test_revisioned_json_store.py -v
+      - name: Test idempotent uncertain transaction recovery
+        run: python tests/test_transaction_commit.py -v
