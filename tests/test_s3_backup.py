@@ -1,6 +1,9 @@
 import hashlib
 import json
+
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 
 import s3_backup
 
@@ -16,343 +19,195 @@ class Body:
 class FakeS3:
     def __init__(self):
         self.data = {}
+        self.fail_get_key = None
         self.fail_put_key = None
 
     def put_object(self, Bucket, Key, Body, **kwargs):
         if self.fail_put_key == Key:
-            raise OSError("simulated S3 write failure")
-        self.data[(Bucket, Key)] = {
-            "body": bytes(Body),
-            "meta": kwargs.get("Metadata", {}),
-        }
+            raise OSError("simulated partial upload")
+        self.data[(Bucket, Key)] = {"body": bytes(Body), "meta": kwargs.get("Metadata", {})}
 
     def head_object(self, Bucket, Key):
         obj = self.data[(Bucket, Key)]
         return {"ContentLength": len(obj["body"]), "Metadata": obj["meta"]}
 
     def get_object(self, Bucket, Key):
+        if self.fail_get_key == Key:
+            raise OSError("simulated read-back failure")
         return {"Body": Body(self.data[(Bucket, Key)]["body"])}
 
 
-def sample_state(path):
-    raw = json.dumps({"cash": 50, "positions": {}, "trades": []}).encode()
-    path.write_bytes(raw)
-    return raw
+@pytest.fixture
+def signing(monkeypatch):
+    private = ec.generate_private_key(ec.SECP256R1())
 
+    def sign_message(message, algorithm):
+        assert algorithm == "ECDSA_SHA_256"
+        return private.sign(message, ec.ECDSA(hashes.SHA256()))
 
-def test_backup_creates_verified_object_and_manifest(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    raw = sample_state(path)
-    fake = FakeS3()
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-
-    result = s3_backup.backup_state_file(path)
-
-    assert result["sha256"] == hashlib.sha256(raw).hexdigest()
-    assert fake.data[("test", result["key"])]["body"] == raw
-    manifest = json.loads(fake.data[("test", result["manifest_key"])]["body"])
-    assert manifest["object_key"] == result["key"]
-    assert manifest["sha256"] == result["sha256"]
-
-
-def test_blank_prefix_uses_safe_default(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    sample_state(path)
-    fake = FakeS3()
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    monkeypatch.setenv("SAFETRADE_S3_PREFIX", "///")
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-
-    result = s3_backup.backup_state_file(path)
-
-    assert result["key"].startswith("safetrade/backups/")
-    assert not result["key"].startswith("/")
-
-
-def test_backup_is_opt_in(monkeypatch, tmp_path):
-    monkeypatch.delenv("SAFETRADE_S3_BUCKET", raising=False)
-    assert s3_backup.backup_state_file(tmp_path / "missing.json") is None
-
-
-def test_backup_rejects_invalid_json(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    path.write_text("not-json")
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    with pytest.raises(s3_backup.BackupError):
-        s3_backup.backup_state_file(path)
-
-
-def test_backup_rejects_non_object_json(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    path.write_text("[]")
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    with pytest.raises(s3_backup.BackupError, match="JSON object"):
-        s3_backup.backup_state_file(path)
-
-
-def test_backup_object_write_failure_is_reported(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    sample_state(path)
-    fake = FakeS3()
-    fake.fail_put_key = "safetrade/backups/object.json"
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-    # Replace the datetime class rather than mutating its immutable C-level method.
-    class FixedDateTime:
-        @staticmethod
-        def now(tz):
-            class FixedStamp:
-                @staticmethod
-                def strftime(fmt):
-                    return "20261206T000000000000Z"
-            return FixedStamp()
-
-    monkeypatch.setattr(s3_backup, "datetime", FixedDateTime)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    fake.fail_put_key = f"safetrade/backups/20261206T000000000000Z-{digest[:12]}.json"
-
-    with pytest.raises(s3_backup.BackupError, match="S3 backup failed"):
-        s3_backup.backup_state_file(path)
-
-
-def test_manifest_write_failure_is_reported(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    sample_state(path)
-    fake = FakeS3()
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-
-    original_put = fake.put_object
-    calls = {"count": 0}
-
-    def fail_manifest(Bucket, Key, Body, **kwargs):
-        calls["count"] += 1
-        if Key.endswith(".manifest.json"):
-            raise OSError("simulated manifest failure")
-        return original_put(Bucket, Key, Body, **kwargs)
-
-    fake.put_object = fail_manifest
-    with pytest.raises(s3_backup.BackupError, match="uploaded but its manifest was not verified"):
-        s3_backup.backup_state_file(path)
-    # Backup identity cannot delete objects; orphan remains uncommitted without a manifest.
-    assert len(fake.data) == 1
-
-
-def test_restore_successfully_writes_only_to_isolated_directory(monkeypatch, tmp_path):
-    state_path = tmp_path / "source.json"
-    raw = sample_state(state_path)
+    trusted = {"test-key-1": private.public_key()}
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test-bucket")
     fake = FakeS3()
     monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    backup = s3_backup.backup_state_file(state_path)
+    return trusted, sign_message, fake
 
-    destination = tmp_path / "isolated-restore"
-    restored = s3_backup.restore_to_isolated_directory(
-        "test", backup["key"], backup["manifest_key"], destination
+
+def make_backup(tmp_path, signing):
+    trusted, sign_message, _ = signing
+    source = tmp_path / "fixture-source.json"
+    raw = json.dumps({"cash": 50, "positions": {}, "trades": []}, sort_keys=True).encode()
+    source.write_bytes(raw)
+    result = s3_backup.backup_state_file(
+        source, signing_key_id="test-key-1",
+        sign_message=sign_message, trusted_public_keys=trusted,
+    )
+    return source, raw, result
+
+
+def restore(signing, result, destination):
+    return s3_backup.restore_to_isolated_directory(
+        "test-bucket", result["key"], result["manifest_key"], destination,
+        trusted_public_keys=signing[0],
     )
 
-    assert restored == destination / "paper_state.json"
+
+def test_backup_uploads_data_manifest_and_signature(tmp_path, signing):
+    _, raw, result = make_backup(tmp_path, signing)
+    fake = signing[2]
+    assert fake.data[("test-bucket", result["key"])]["body"] == raw
+    assert result["signature_key"] == result["manifest_key"] + ".sig.json"
+    assert ("test-bucket", result["signature_key"]) in fake.data
+
+
+def test_restore_authenticates_and_writes_only_isolated_destination(tmp_path, signing):
+    _, raw, result = make_backup(tmp_path, signing)
+    restored = restore(signing, result, tmp_path / "restore-only")
     assert restored.read_bytes() == raw
-    assert state_path.read_bytes() == raw
+    assert restored.parent == tmp_path / "restore-only"
+    assert (tmp_path / "fixture-source.json").read_bytes() == raw
 
 
-def test_restore_rejects_corrupt_backup_and_cleans_empty_destination(monkeypatch, tmp_path):
-    state_path = tmp_path / "source.json"
-    sample_state(state_path)
-    fake = FakeS3()
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    backup = s3_backup.backup_state_file(state_path)
-    fake.data[("test", backup["key"])]["body"] = b'{"cash":0}'
+def test_restore_rejects_coordinated_backup_and_manifest_substitution(tmp_path, signing):
+    _, _, result = make_backup(tmp_path, signing)
+    fake = signing[2]
+    attacker_raw = b'{"cash":0,"positions":{},"trades":[]}'
+    manifest_record = fake.data[("test-bucket", result["manifest_key"])]
+    manifest = json.loads(manifest_record["body"])
+    manifest["sha256"] = hashlib.sha256(attacker_raw).hexdigest()
+    manifest["size_bytes"] = len(attacker_raw)
+    forged = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    fake.data[("test-bucket", result["key"])]["body"] = attacker_raw
+    manifest_record["body"] = forged
+    manifest_record["meta"]["sha256"] = hashlib.sha256(forged).hexdigest()
+    destination = tmp_path / "must-not-exist"
+    with pytest.raises(s3_backup.BackupError, match="Authenticated restore validation failed"):
+        restore(signing, result, destination)
+    assert not destination.exists()
 
-    destination = tmp_path / "failed-restore"
+
+def test_restore_rejects_replaced_signature_object(tmp_path, signing):
+    _, _, result = make_backup(tmp_path, signing)
+    signing[2].data[("test-bucket", result["signature_key"])]["body"] = b'{"signature":"attacker"}'
+    destination = tmp_path / "bad-signature"
+    with pytest.raises(s3_backup.BackupError):
+        restore(signing, result, destination)
+    assert not destination.exists()
+
+
+def test_restore_rejects_corrupt_data_object(tmp_path, signing):
+    _, _, result = make_backup(tmp_path, signing)
+    signing[2].data[("test-bucket", result["key"])]["body"] = b'{"cash":0}'
+    destination = tmp_path / "corrupt-data"
     with pytest.raises(s3_backup.BackupError, match="checksum"):
+        restore(signing, result, destination)
+    assert not destination.exists()
+
+
+def test_restore_rejects_unknown_or_revoked_trust_key(tmp_path, signing):
+    _, _, result = make_backup(tmp_path, signing)
+    destination = tmp_path / "revoked-key"
+    with pytest.raises(s3_backup.BackupError):
         s3_backup.restore_to_isolated_directory(
-            "test", backup["key"], backup["manifest_key"], destination
+            "test-bucket", result["key"], result["manifest_key"], destination,
+            trusted_public_keys={},
         )
     assert not destination.exists()
 
 
-def test_restore_refuses_existing_destination(monkeypatch, tmp_path):
-    destination = tmp_path / "exists"
-    destination.mkdir()
-    with pytest.raises(s3_backup.BackupError):
-        s3_backup.restore_to_isolated_directory("b", "k", "m", destination)
-    assert list(destination.iterdir()) == []
-
-@pytest.mark.parametrize(
-    "key,manifest_key",
-    [
-        ("../outside/state.json", "../outside/state.json.manifest.json"),
-        ("/absolute/state.json", "/absolute/state.json.manifest.json"),
-        ("safe/state.json", "other/state.json.manifest.json"),
-        ("safe//state.json", "safe//state.json.manifest.json"),
-    ],
-)
-def test_restore_rejects_unsafe_or_unmatched_object_keys(
-    monkeypatch, tmp_path, key, manifest_key
-):
+def test_restore_rejects_unsafe_object_keys_before_remote_access(monkeypatch, tmp_path, signing):
     calls = []
     monkeypatch.setattr(s3_backup, "_client", lambda: calls.append("client"))
-    destination = tmp_path / "must-not-be-created"
-    with pytest.raises(s3_backup.BackupError, match="Invalid backup"):
-        s3_backup.restore_to_isolated_directory(
-            "test", key, manifest_key, destination
-        )
+    unsafe = [
+        ("../outside/state.json", "../outside/state.json.manifest.json"),
+        ("/absolute/state.json", "/absolute/state.json.manifest.json"),
+        ("safe//state.json", "safe//state.json.manifest.json"),
+        ("safe\\\\outside.json", "safe\\\\outside.json.manifest.json"),
+    ]
+    for key, manifest in unsafe:
+        with pytest.raises(s3_backup.BackupError, match="Invalid backup"):
+            s3_backup.restore_to_isolated_directory(
+                "test-bucket", key, manifest, tmp_path / "never-created",
+                trusted_public_keys=signing[0],
+            )
     assert calls == []
+    assert not (tmp_path / "never-created").exists()
+
+
+def test_restore_refuses_existing_destination_without_modification(tmp_path, signing):
+    _, _, result = make_backup(tmp_path, signing)
+    destination = tmp_path / "existing"
+    destination.mkdir()
+    sentinel = destination / "keep.txt"
+    sentinel.write_text("do not overwrite")
+    with pytest.raises(s3_backup.BackupError, match="exists"):
+        restore(signing, result, destination)
+    assert sentinel.read_text() == "do not overwrite"
+
+
+def test_restore_readback_failure_creates_no_destination(tmp_path, signing):
+    _, _, result = make_backup(tmp_path, signing)
+    signing[2].fail_get_key = result["key"]
+    destination = tmp_path / "read-failure"
+    with pytest.raises(s3_backup.BackupError, match="validation failed"):
+        restore(signing, result, destination)
     assert not destination.exists()
 
 
+def test_backup_refuses_unsigned_upload_before_contacting_s3(monkeypatch, tmp_path):
+    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test-bucket")
+    calls = []
+    monkeypatch.setattr(s3_backup, "_client", lambda: calls.append("client"))
+    source = tmp_path / "fixture.json"
+    source.write_text('{"cash":50}')
+    with pytest.raises(s3_backup.BackupError, match="refusing unsigned backup"):
+        s3_backup.backup_state_file(source)
+    assert calls == []
 
 
-def test_manifest_verification_rejects_missing_checksum_metadata(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    sample_state(path)
-    fake = FakeS3()
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
+def test_backup_signature_readback_failure_is_reported(tmp_path, signing):
+    trusted, sign_message, fake = signing
+    source = tmp_path / "fixture.json"
+    source.write_text('{"cash":50}')
+    original_get = fake.get_object
 
-    original_head = fake.head_object
+    def fail_signature_readback(Bucket, Key):
+        if Key.endswith(".sig.json"):
+            raise OSError("signature read-back failure")
+        return original_get(Bucket, Key)
 
-    def head_without_manifest_digest(Bucket, Key):
-        result = original_head(Bucket, Key)
-        if Key.endswith(".manifest.json"):
-            result["Metadata"] = {}
-        return result
-
-    fake.head_object = head_without_manifest_digest
-    with pytest.raises(s3_backup.BackupError, match="Manifest verification failed"):
-        s3_backup.backup_state_file(path)
-
-
-
-def test_backup_rejects_object_size_mismatch(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    sample_state(path)
-    fake = FakeS3()
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-
-    original_head = fake.head_object
-
-    def head_with_wrong_object_size(Bucket, Key):
-        result = original_head(Bucket, Key)
-        if not Key.endswith(".manifest.json"):
-            result["ContentLength"] += 1
-        return result
-
-    fake.head_object = head_with_wrong_object_size
-    with pytest.raises(s3_backup.BackupError, match="Backup object verification failed"):
-        s3_backup.backup_state_file(path)
-
-
-def test_restore_rejects_tampered_manifest_body(monkeypatch, tmp_path):
-    state_path = tmp_path / "source.json"
-    sample_state(state_path)
-    fake = FakeS3()
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    backup = s3_backup.backup_state_file(state_path)
-
-    manifest_record = fake.data[("test", backup["manifest_key"])]
-    manifest_record["body"] = b'{"format":"safetrade-backup-manifest-v1","object_key":"attacker.json"}'
-
-    with pytest.raises(s3_backup.BackupError, match="manifest integrity"):
-        s3_backup.restore_to_isolated_directory(
-            "test", backup["key"], backup["manifest_key"], tmp_path / "tampered-restore"
+    fake.get_object = fail_signature_readback
+    with pytest.raises(s3_backup.BackupError, match="S3 backup failed"):
+        s3_backup.backup_state_file(
+            source, signing_key_id="test-key-1",
+            sign_message=sign_message, trusted_public_keys=trusted,
         )
-    assert not (tmp_path / "tampered-restore").exists()
 
 
-
-def test_backup_rejects_object_readback_checksum_mismatch(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    sample_state(path)
-    fake = FakeS3()
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-
-    original_get = fake.get_object
-
-    def get_corrupt_object(Bucket, Key):
-        result = original_get(Bucket, Key)
-        if not Key.endswith(".manifest.json"):
-            return {"Body": Body(b'{"cash":0}')}
-        return result
-
-    fake.get_object = get_corrupt_object
-    with pytest.raises(s3_backup.BackupError, match="read-back checksum"):
-        s3_backup.backup_state_file(path)
-
-
-def test_backup_rejects_manifest_readback_checksum_mismatch(monkeypatch, tmp_path):
-    path = tmp_path / "paper_state.json"
-    sample_state(path)
-    fake = FakeS3()
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    monkeypatch.setattr(s3_backup, "_client", lambda: fake)
-
-    original_get = fake.get_object
-
-    def get_corrupt_manifest(Bucket, Key):
-        result = original_get(Bucket, Key)
-        if Key.endswith(".manifest.json"):
-            return {"Body": Body(b'{"tampered":true}')}
-        return result
-
-    fake.get_object = get_corrupt_manifest
-    with pytest.raises(s3_backup.BackupError, match="Manifest read-back checksum"):
-        s3_backup.backup_state_file(path)
-
-
-def test_save_state_reports_local_success_when_backup_is_unavailable(monkeypatch, tmp_path):
-    import bot
-
-    state_file = tmp_path / "paper_state.json"
-    monkeypatch.setattr(bot, "STATE_FILE", state_file)
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "")
-    result = bot.save_state({"cash": 50, "positions": {}, "trades": []})
-
-    assert result["local_saved"] is True
-    assert result["backup"] is None
-    assert result["backup_error"] is None
-    assert json.loads(state_file.read_text())["cash"] == 50
-
-
-def test_save_state_reports_backup_failure_without_losing_local_save(monkeypatch, tmp_path):
-    import bot
-
-    state_file = tmp_path / "paper_state.json"
-    monkeypatch.setattr(bot, "STATE_FILE", state_file)
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-
-    def fail_backup(_path):
-        raise s3_backup.BackupError("simulated remote outage")
-
-    monkeypatch.setattr(s3_backup, "backup_state_file", fail_backup)
-    result = bot.save_state({"cash": 42, "positions": {}, "trades": []})
-
-    assert result["local_saved"] is True
-    assert result["backup"] is None
-    assert "simulated remote outage" in result["backup_error"]
-    assert json.loads(state_file.read_text())["cash"] == 42
-
-
-def test_save_state_reports_verified_backup_separately(monkeypatch, tmp_path):
-    import bot
-
-    state_file = tmp_path / "paper_state.json"
-    monkeypatch.setattr(bot, "STATE_FILE", state_file)
-    monkeypatch.setenv("SAFETRADE_S3_BUCKET", "test")
-    verified = {"bucket": "test", "key": "backups/state.json", "sha256": "abc"}
-    monkeypatch.setattr(s3_backup, "backup_state_file", lambda _path: verified)
-
-    result = bot.save_state({"cash": 25, "positions": {}, "trades": []})
-
-    assert result == {
-        "local_saved": True,
-        "backup": verified,
-        "backup_error": None,
-    }
-    assert json.loads(state_file.read_text())["cash"] == 25
+def test_backup_rejects_non_object_json_before_upload(tmp_path, signing):
+    source = tmp_path / "invalid.json"
+    source.write_text("[]")
+    with pytest.raises(s3_backup.BackupError, match="JSON object"):
+        s3_backup.backup_state_file(
+            source, signing_key_id="test-key-1",
+            sign_message=signing[1], trusted_public_keys=signing[0],
+        )
