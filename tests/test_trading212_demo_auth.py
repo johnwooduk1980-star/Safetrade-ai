@@ -10,7 +10,7 @@ from research.trading212_demo_auth import (
 
 class FakePrivateSecretStore:
     def __init__(self, values=None, fail=False):
-        self.values = values or {
+        self.values = values if values is not None else {
             "TRADING212_DEMO_API_KEY": "fake-demo-key-123",
             "TRADING212_DEMO_API_SECRET": "fake-demo-secret-value-123456",
         }
