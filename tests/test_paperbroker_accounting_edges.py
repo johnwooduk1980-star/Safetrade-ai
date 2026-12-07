@@ -148,6 +148,33 @@ class PaperBrokerAccountingEdgeTests(unittest.TestCase):
         self.assertEqual(self.state["positions"], {})
         self.assertEqual(self.state["trades"], [])
 
+    def test_invalid_risk_baselines_fail_closed(self):
+        for field, value in [
+            ("day_start_equity", float("nan")),
+            ("day_start_equity", float("inf")),
+            ("day_start_equity", 0.0),
+            ("peak_equity", float("nan")),
+            ("peak_equity", -1.0),
+        ]:
+            with self.subTest(field=field, value=value):
+                state = make_state()
+                state[field] = value
+                broker = bot.PaperBroker(state)
+                with patch.object(broker, "equity", return_value=50.0):
+                    self.assertTrue(broker._risk_locked())
+                self.assertTrue(state["locked"])
+                self.assertFalse(broker.buy("MSFT", 10.0, 0.10))
+
+    def test_nonfinite_or_negative_equity_fails_closed(self):
+        for equity in [float("nan"), float("inf"), -0.01]:
+            with self.subTest(equity=equity):
+                state = make_state()
+                broker = bot.PaperBroker(state)
+                with patch.object(broker, "equity", return_value=equity):
+                    self.assertTrue(broker._risk_locked())
+                self.assertTrue(state["locked"])
+                self.assertFalse(broker.buy("MSFT", 10.0, 0.10))
+
     def test_existing_lock_survives_broker_reconstruction(self):
         self.state["locked"] = True
         restarted = bot.PaperBroker(self.state)
