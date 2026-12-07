@@ -84,9 +84,11 @@ class DemoBoundaryTests(unittest.TestCase):
         expected = base64.b64encode(
             b"fake-demo-key-123:fake-demo-secret-value-123456"
         ).decode("ascii")
-        self.assertEqual(header, "Basic " + expected)
+        self.assertEqual(header.value, "Basic " + expected)
         self.assertNotIn("fake-demo-key-123", repr(creds))
         self.assertNotIn("fake-demo-secret-value-123456", repr(creds))
+        self.assertNotIn(expected, repr(header))
+        self.assertNotIn(expected, str(header))
 
 
 if __name__ == "__main__":
