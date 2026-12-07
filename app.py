@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-import hmac
-import json
-
 import pandas as pd
+
+from paper_export import (
+    export_pin_is_configured,
+    export_pin_matches,
+    serialize_paper_state,
+)
 import streamlit as st
 
 from bot import (
@@ -381,11 +384,11 @@ st.caption(
 )
 
 try:
-    export_pin = str(st.secrets.get("PAPER_EXPORT_PIN", "")).strip()
+    export_pin = st.secrets.get("PAPER_EXPORT_PIN", "")
 except Exception:
     export_pin = ""
 
-if len(export_pin) < 20:
+if not export_pin_is_configured(export_pin):
     st.info(
         "Private export is not enabled. The app owner must configure "
         "PAPER_EXPORT_PIN in Streamlit Secrets using a unique secret of at least 20 characters."
@@ -408,7 +411,7 @@ else:
             key="paper_export_pin_input",
         )
         if st.button("Unlock paper-account export", key="unlock_paper_export"):
-            if hmac.compare_digest(entered_export_pin, export_pin):
+            if export_pin_matches(entered_export_pin, export_pin):
                 st.session_state.paper_export_authorized = True
                 st.success("Export unlocked for this browser session.")
             else:
@@ -416,13 +419,7 @@ else:
                 st.error("Incorrect export PIN.")
     else:
         try:
-            export_payload = json.dumps(
-                state,
-                ensure_ascii=False,
-                indent=2,
-                sort_keys=True,
-                allow_nan=False,
-            ).encode("utf-8")
+            export_payload = serialize_paper_state(state)
             st.download_button(
                 "Download paper-account JSON",
                 data=export_payload,
