@@ -309,19 +309,50 @@ class PaperBroker:
         return float(position["stop"])
 
     def sell(self, ticker, price_gbp, reason):
-        position = self.positions.pop(ticker, None)
-        if not position:
+        # Validate every input and derived ledger value before removing the
+        # position. A bad quote or corrupted position must never destroy a
+        # holding or write NaN/negative cash into the paper account.
+        import math
+
+        position = self.positions.get(ticker)
+        if not isinstance(position, dict):
             return False
-        gross = float(position["quantity"]) * price_gbp
-        proceeds = gross * (1 - CONFIG["cost_per_side"])
-        pnl = proceeds - float(position["cost"])
-        self.cash += proceeds
+        if isinstance(price_gbp, bool):
+            return False
+        try:
+            exit_price = float(price_gbp)
+            fee = float(CONFIG["cost_per_side"])
+            quantity = float(position["quantity"])
+            entry_price = float(position["entry"])
+            entry_cost = float(position["cost"])
+            cash = float(self.cash)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+        values = (exit_price, fee, quantity, entry_price, entry_cost, cash)
+        if not all(math.isfinite(value) for value in values):
+            return False
+        if (exit_price <= 0 or fee < 0 or fee >= 1 or quantity <= 0
+                or entry_price <= 0 or entry_cost < 0 or cash < 0):
+            return False
+
+        gross = quantity * exit_price
+        proceeds = gross * (1 - fee)
+        pnl = proceeds - entry_cost
+        new_cash = cash + proceeds
+        if not all(math.isfinite(value) for value in (gross, proceeds, pnl, new_cash)):
+            return False
+        if proceeds < 0 or new_cash < 0:
+            return False
+
+        # Mutate only after all calculations have passed validation.
+        self.positions.pop(ticker)
+        self.cash = new_cash
         self.state.setdefault("trades", []).append({
             "date": str(date.today()), "ticker": ticker,
-            "entry": round(float(position["entry"]), 4),
-            "exit": round(price_gbp, 4),
-            "quantity": round(float(position["quantity"]), 6),
-            "pnl": round(pnl, 2), "reason": reason,
+            "entry": round(entry_price, 4),
+            "exit": round(exit_price, 4),
+            "quantity": round(quantity, 6),
+            "pnl": round(pnl, 2), "reason": str(reason),
         })
         self.state["cash"] = self.cash
         return True
