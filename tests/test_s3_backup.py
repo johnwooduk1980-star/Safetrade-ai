@@ -141,7 +141,8 @@ def test_restore_rejects_unsafe_object_keys_before_remote_access(monkeypatch, tm
         ("../outside/state.json", "../outside/state.json.manifest.json"),
         ("/absolute/state.json", "/absolute/state.json.manifest.json"),
         ("safe//state.json", "safe//state.json.manifest.json"),
-        ("safe\\\\outside.json", "safe\\\\outside.json.manifest.json"),
+        ("safe\\outside.json", "safe\\outside.json.manifest.json"),
+        ("safe/\x00bad.json", "safe/\x00bad.json.manifest.json"),
     ]
     for key, manifest in unsafe:
         with pytest.raises(s3_backup.BackupError, match="Invalid backup"):
