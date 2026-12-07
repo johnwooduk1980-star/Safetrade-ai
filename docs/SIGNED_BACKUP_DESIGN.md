@@ -79,3 +79,17 @@ Tests must use fake keys and fake object storage. They must not contact AWS, use
 ## Explicit non-goals
 
 This proposal does not configure AWS, prove a backup exists, create a real backup, obtain the live paper-account export, enable continuous monitoring, or establish trading performance. SAFETRADE remains paper-only. Current approved risk settings remain unchanged.
+
+## Implementation status — 7 December 2026
+
+The repository now implements P-256 ECDSA/SHA-256 verification in the isolated restore path. Restore requires a caller-supplied independently trusted public-key mapping, verifies the detached signature over the exact manifest bytes before parsing them, rejects unknown keys and has no unsigned fallback. The backup writer requires an injected signer callback and self-verifies its response before uploading the data, manifest and detached signature object.
+
+The current Streamlit save path does not have an independently protected signing broker/KMS and does not supply the signer callback. When remote backup is configured without that callback, the backup is refused while local state persistence remains successful. This fail-closed behaviour is deliberate.
+
+Temporary P-256 keys and fake S3 are used only in tests. No private key, AWS credential or signing service is configured. The public-key trust set must be provisioned separately from the backup writer before any real restore can be authorised.
+
+The detached signature object currently resides alongside the manifest in the same bucket prefix. The ECDSA signature prevents an uploader from forging a modified manifest, but the storage authority should be further separated so the uploader cannot replace signature records. Replay semantics also require an explicit policy.
+
+A three-platform revisioned-state-store workflow has been restored to PR #7. Fresh results on commit 907199539b96b78cd81f198e7513634d6080f7ff passed on Ubuntu, Windows and macOS. The next revision adds partial-signature-upload and restore-cleanup tests; its CI is pending completion.
+
+This is a research/draft implementation, not production backup readiness. No AWS resource, KMS key, IAM policy, production setting, deployment or live account file has been configured or changed.
