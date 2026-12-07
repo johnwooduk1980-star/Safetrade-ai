@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install isolated validation dependencies
-        run: python -m pip install pytest pandas yfinance
+        run: python -m pip install pytest pandas yfinance tzdata
       - name: Test exchange-aware completed daily candle validation
         run: python -m pytest -q tests/test_market_data_validation.py
       - name: Compile market data validation and broker
