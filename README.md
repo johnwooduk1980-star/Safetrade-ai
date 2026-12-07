@@ -54,16 +54,14 @@ Before connecting, verify current API permissions, endpoints, order rules, rate 
 - Corporate-action handling, exchange-calendar completeness, robust live order reconciliation and 24/7 hosting are not guaranteed.
 - A Streamlit button-triggered scan is not a continuously running service.
 
-## AWS paper-state backup integration (opt-in, not yet deployed)
+## AWS paper-state backup integration (draft, fail-closed)
 
-The S3 backup module is disabled unless `SAFETRADE_S3_BUCKET` is set. It backs up the exact persisted `paper_state.json` after a successful local save, uploads a SHA-256 manifest, and verifies S3 object size/metadata. The restore helper writes only to a new, caller-supplied isolated directory and refuses an existing destination. It never writes to the live `STATE_FILE`.
+The S3 backup code remains opt-in and is **not production-enabled**. It now requires a detached P-256 ECDSA/SHA-256 signature for every backup manifest. Restore verifies the exact manifest bytes against a trusted public key before parsing the manifest, fetching the data object, or creating the isolated restore directory. A checksum match alone is not accepted as proof of authenticity.
 
-For Streamlit Community Cloud, configure settings in the app's secret manager, not in Git:
-- `SAFETRADE_S3_BUCKET = "safetrade-ai-independant-backups"`
-- `SAFETRADE_S3_PREFIX = "safetrade/backups"`
-- `AWS_DEFAULT_REGION = "eu-north-1"`
-- AWS credentials through the standard boto3 provider chain.
+The backup writer accepts an injected signer callback and independently trusted public-key map. The Streamlit application does not currently have an independently administered signing broker configured and does not pass a signer into `backup_state_file`. Therefore, if `SAFETRADE_S3_BUCKET` is set today, the cloud backup fails closed with a clear error while the local paper-state save remains successful. **Do not configure a bucket expecting a successful remote backup until the signing broker and trust-key provisioning have been independently implemented and reviewed.**
 
-**Credential warning:** Streamlit Community Cloud does not automatically inherit an AWS IAM role from your AWS account. Do not use root credentials or broad administrator credentials. The backup identity needs `s3:PutObject` and `s3:GetObject` on the exact backup object prefix because the current uploader verifies each object with `head_object`. The isolated recovery identity needs `s3:GetObject` on that prefix. Neither identity should have `s3:DeleteObject` or bucket-administration permissions. A short-lived credential broker is preferable for production. Do not enable this integration until the AWS identity and policy are independently reviewed.
+Restore requires an independently provisioned `trusted_public_keys` mapping. It rejects missing signatures, unknown/revoked key IDs, malformed envelopes, modified manifest bytes, invalid object keys, and checksum/size mismatches. The detached signature object is stored at the manifest key plus `.sig.json`. The private signing key must never be stored in the repository, Streamlit secrets, backup bucket, or paper-state file.
 
-This code change alone does not create AWS roles, schedules, retention rules, or perform a live restore. Bucket versioning, public-access blocking, encryption, HTTPS-only policy, retention and a real isolated restore test remain separate AWS setup tasks.
+Preferred future architecture: an authenticated short-lived credential broker backed by an independently protected signing service/KMS. Retain current Streamlit secret compatibility during any migration; do not silently remove it. No AWS credentials, broker, KMS key, IAM identity, bucket policy, versioning, Object Lock, lifecycle rule, public-access block, TLS-only policy, audit logging or real restore has been configured or verified.
+
+All tests use temporary signing keys, fake S3 and isolated temporary directories. No live paper-state file is used by the tests. This code does not enable live trading, production deployment or a real paper-account export.
