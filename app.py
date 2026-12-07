@@ -36,6 +36,7 @@ from bot import (
 )
 
 from research.revisioned_json_store import ConcurrentStateUpdate
+from research.transaction_commit import TransactionOutcomeUnresolved
 
 
 def show_save_status(result, sidebar=False):
@@ -65,6 +66,15 @@ def save_paper_state_safely(state, sidebar=False):
             "This save was rejected to protect the newer account. Refresh this "
             "page to load the latest saved balance and positions, then review "
             "and reapply any changes before saving again."
+        )
+        return False
+    except TransactionOutcomeUnresolved:
+        target = st.sidebar if sidebar else st
+        target.error(
+            "SAFETRADE cannot confirm whether this save reached durable storage. "
+            "Do not repeat the trade or save action. Refresh only to inspect the "
+            "persisted account after storage becomes readable; reconcile the "
+            "cash, positions and trade history before continuing."
         )
         return False
     show_save_status(result, sidebar=sidebar)
