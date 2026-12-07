@@ -62,6 +62,7 @@ def test_new_york_utc_midnight_label_does_not_shift_to_prior_session_date():
 
 
 @pytest.mark.parametrize("kind", ["duplicate", "unsorted"])
+@pytest.mark.parametrize("kind", ["duplicate", "unsorted"])
 def test_rejects_duplicate_or_unsorted_timestamps(kind):
     index = pd.to_datetime(["2026-12-04", "2026-12-04"] if kind == "duplicate"
                            else ["2026-12-04", "2026-12-03"])
