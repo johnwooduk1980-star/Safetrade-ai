@@ -98,6 +98,11 @@ class V64ReferenceIndicatorTests(unittest.TestCase):
         self.assertGreater(ohlc_range_violation(row), 0.3)
         self.assertFalse(ohlc_valid_with_float_tolerance(row))
 
+    def test_nonfinite_ohlc_is_not_misclassified_as_rounding(self):
+        row = {"Open": 10.0, "High": float("inf"), "Low": 9.0, "Close": 10.0}
+        self.assertFalse(ohlc_valid_with_float_tolerance(row))
+        self.assertTrue(np.isinf(ohlc_range_violation(row)))
+
     def test_reference_rejects_bad_alpha_and_exposes_zero_denominator(self):
         with self.assertRaises(ValueError):
             from research.v64_audit_reference import recursive_ewm
