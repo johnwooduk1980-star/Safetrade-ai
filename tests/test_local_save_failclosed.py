@@ -1,7 +1,6 @@
 import bot
 import s3_backup
 from research.revisioned_json_store import RevisionedJsonStore
-from research.revisioned_json_store import RevisionedJsonStore
 
 
 def test_local_paper_save_succeeds_when_signed_backup_service_is_unavailable(monkeypatch, tmp_path):
