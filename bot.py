@@ -73,10 +73,34 @@ def save_state(state):
         raise ValueError("Paper account state must be a JSON object.")
     account = {key: value for key, value in state.items()
                if key != "applied_transactions"}
-    request = {"operation": "replace_paper_account_snapshot", "snapshot": account}
+    store = RevisionedJsonStore(STATE_FILE)
+    latest, latest_revision = store.read()
+    latest_account = {key: value for key, value in latest.items()
+                      if key != "applied_transactions"}
+    if latest_revision == _STATE_REVISION and latest_account == account:
+        # Avoid writing a new revision for an identical snapshot. This also
+        # prevents deterministic IDs from suppressing a legitimate later
+        # return to an earlier account state.
+        state.clear()
+        state.update(latest)
+        _STATE_REVISION = latest_revision
+        result = {"local_saved": True, "backup": None, "backup_error": None,
+                  "transaction_status": "already_committed",
+                  "transaction_id": None, "revision": _STATE_REVISION}
+        try:
+            from s3_backup import backup_state_file
+            result["backup"] = backup_state_file(STATE_FILE)
+        except Exception as exc:
+            result["backup_error"] = f"{type(exc).__name__}: {exc}"
+        return result
+
+    request = {
+        "operation": "replace_paper_account_snapshot",
+        "base_revision": _STATE_REVISION,
+        "snapshot": account,
+    }
     encoded = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False)
     transaction_id = "account-snapshot-" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-    store = RevisionedJsonStore(STATE_FILE)
 
     def replace_account(working):
         ledger = working.get("applied_transactions", {})
