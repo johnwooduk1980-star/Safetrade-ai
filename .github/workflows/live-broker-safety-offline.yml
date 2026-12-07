@@ -4,7 +4,7 @@ on:
   push:
     branches: [offline-broker-safety-tests]
   pull_request:
-    branches: [main]
+    branches: [main, offline-broker-safety-tests]
     paths:
       - "research/live_broker_safety.py"
       - "tests/test_live_broker_safety_offline.py"
