@@ -86,3 +86,31 @@ The current branch head is reported by GitHub as unsigned. This is not evidence 
 - No live Community Cloud paper-account export has been obtained.
 - Approved risk settings remain 0.5% per trade, 1% daily loss limit, 20% maximum position allocation and 5% maximum drawdown.
 - No merge, deployment, production-state access or modification has occurred.
+
+## 7 December 2026 implementation update
+
+The previous sections above describe the earlier unsigned restore design and are retained as historical review notes. The current PR head now integrates real P-256 ECDSA/SHA-256 verification into restore_to_isolated_directory.
+
+Current implementation:
+- Signature verification is mandatory before manifest JSON is parsed or any manifest-supplied field is trusted.
+- The exact manifest bytes are bound by a SHA-256 digest inside a detached signature envelope.
+- The accepted algorithm is fixed to ECDSA/SHA-256 on P-256; algorithm downgrades are rejected.
+- Trusted public keys are passed to restore from an independent caller-controlled mapping. Unknown or revoked key IDs fail closed.
+- The data object, manifest and detached signature are uploaded and read back independently. The signature object is the final commit marker.
+- Restore validates the object key, manifest binding, digest and byte size before creating a new destination. It refuses an existing destination and removes a newly created destination if the final local write fails.
+- The backup writer refuses to upload an unsigned backup.
+
+The signing callback is an adapter boundary only. No independent signing service or KMS exists in this environment. The Streamlit save path does not currently pass a signing callback, so remote backup fails closed while the local save remains successful and reports the backup failure separately. This is intentional; do not configure a bucket and infer that remote backup is working.
+
+The current test changes add genuine cryptographic signing with temporary P-256 keys and coordinated object/manifest substitution tests. No real key, AWS credential, AWS resource or paper-account data is used.
+
+The revisioned JSON store research module and its multiprocessing/crash test suite have also been restored to this PR branch. A three-platform GitHub Actions matrix is now present. On commit 907199539b96b78cd81f198e7513634d6080f7ff, both push and pull-request matrix workflows completed successfully on Ubuntu, Windows and macOS; each platform ran 26 revisioned-store tests and 21 ECDSA/restore tests. The subsequent commit adds two more adversarial restore tests and the dependency floor update; its fresh matrix and backup CI are still in progress.
+
+Remaining security work:
+- Provision the trusted public-key set independently of the uploader and document key rotation/revocation.
+- Add replay policy or explicitly document accepted historical-backup replay semantics.
+- Move signature-object write authority to the signing service or otherwise prevent the uploader from replacing signature records; ECDSA prevents forgery, but separate storage authority improves tamper resistance and auditability.
+- Integrate an independently protected signing broker/KMS before enabling remote backups from Streamlit.
+- Complete the full current-head CI, including pip-audit and the added partial-upload/restore-cleanup tests.
+
+No AWS resources have been configured or verified. No production deployment, merge, live state access or paper-account export has occurred.
