@@ -205,11 +205,17 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
         except (TypeError, ValueError, OverflowError):
             has_action = False
         range_violation = ohlc_range_violation(row)
-        price_scale = max(
-            [abs(float(row[name])) for name in OHLC if pd.notna(row.get(name))] or [1.0]
-        )
+        finite_prices = [
+            abs(float(row[name])) for name in OHLC
+            if pd.notna(row.get(name)) and math.isfinite(float(row[name]))
+        ]
+        price_scale = max(finite_prices or [1.0])
         float_tolerance = max(1e-12, price_scale * 1e-12)
-        if range_violation > float_tolerance:
+        if not math.isfinite(range_violation):
+            cause_assessment = (
+                "OHLC contains missing or non-finite source values; excluded without repair."
+            )
+        elif range_violation > float_tolerance:
             if diagnostic.get("unadjusted_ohlc_valid") is False:
                 if has_action:
                     cause_assessment = (
@@ -244,6 +250,8 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
             if volume_flag == "zero" else
             "Provider returned volume of one or less; independent venue-volume confirmation required."
             if volume_flag == "low_le_one" else
+            "Provider volume is missing or non-numeric; independent venue-volume confirmation required."
+            if volume_flag == "missing_or_non_numeric" else
             "No zero/low-volume flag."
         )
         records.append({
@@ -259,7 +267,9 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
             "adjusted_ohlc_valid": valid_ohlc(row),
             "adjusted_ohlc_exact_range_violation": bool(range_violation > 0),
             "adjusted_ohlc_range_violation_amount": range_violation,
-            "adjusted_ohlc_fp_rounding_only": bool(0 < range_violation <= float_tolerance),
+            "adjusted_ohlc_fp_rounding_only": bool(
+                math.isfinite(range_violation) and 0 < range_violation <= float_tolerance
+            ),
             "anomaly_cause_assessment": cause_assessment,
             "volume_cause_assessment": volume_assessment,
             "is_expected_exchange_session": is_session,
