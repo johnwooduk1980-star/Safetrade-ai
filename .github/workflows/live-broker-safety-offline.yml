@@ -22,4 +22,4 @@ jobs:
       - name: Compile safety module
         run: python -m py_compile research/live_broker_safety.py
       - name: Run offline tests
-        run: python -m unittest discover -s tests -p 'test_live_broker_safety_offline.py' -v
+        run: python -m unittest discover -s tests -p 'test_live_broker_safety_offline.py' -v\n      - name: Run durable journal restart tests\n        run: python -m unittest discover -s tests -p 'test_offline_broker_journal.py' -v
