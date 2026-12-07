@@ -143,7 +143,7 @@ def restore_to_isolated_directory(
     key_parts = str(key).split("/")
     if (
         not isinstance(bucket, str) or not bucket.strip()
-        or not isinstance(key, str) or not key or "\\\\" in key or "\\x00" in key
+        or not isinstance(key, str) or not key or "\\" in key or "\x00" in key
         or any(part in ("", ".", "..") for part in key_parts)
         or key.startswith("/")
         or not isinstance(manifest_key, str)
