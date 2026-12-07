@@ -343,17 +343,25 @@ class PaperBroker:
             return False
         if proceeds < 0 or new_cash < 0:
             return False
+        trades = self.state.setdefault("trades", [])
+        if not isinstance(trades, list):
+            return False
+        try:
+            reason_text = str(reason)
+            trade_record = {
+                "date": str(date.today()), "ticker": ticker,
+                "entry": round(entry_price, 4),
+                "exit": round(exit_price, 4),
+                "quantity": round(quantity, 6),
+                "pnl": round(pnl, 2), "reason": reason_text,
+            }
+        except (TypeError, ValueError, OverflowError):
+            return False
 
-        # Mutate only after all calculations have passed validation.
+        # Mutate only after all calculations and ledger structures validate.
         self.positions.pop(ticker)
         self.cash = new_cash
-        self.state.setdefault("trades", []).append({
-            "date": str(date.today()), "ticker": ticker,
-            "entry": round(entry_price, 4),
-            "exit": round(exit_price, 4),
-            "quantity": round(quantity, 6),
-            "pnl": round(pnl, 2), "reason": str(reason),
-        })
+        trades.append(trade_record)
         self.state["cash"] = self.cash
         return True
 
