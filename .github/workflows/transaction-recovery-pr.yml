@@ -21,3 +21,5 @@ jobs:
         run: python tests/test_revisioned_json_store.py -v
       - name: Test idempotent uncertain transaction recovery
         run: python tests/test_transaction_commit.py -v
+      - name: Test PaperBroker cash fees and risk locks
+        run: python tests/test_paperbroker_accounting_edges.py -v
