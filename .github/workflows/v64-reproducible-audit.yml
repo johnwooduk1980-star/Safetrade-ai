@@ -1,0 +1,37 @@
+name: SAFETRADE V64 Reproducible Historical Audit
+
+on:
+  push:
+    branches: [v64-reproducible-market-audit]
+    paths:
+      - scripts/run_v64_reproducible_audit.py
+      - .github/workflows/v64-reproducible-audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproducible-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run isolated historical audit
+        run: python scripts/run_v64_reproducible_audit.py
+      - name: Upload reproducible audit bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safetrade-v64-reproducible-audit
+          path: test-results/v64/
+          if-no-files-found: error
+          retention-days: 90
