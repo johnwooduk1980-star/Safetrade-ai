@@ -130,3 +130,18 @@ The first dependency audit after adding cryptography found seven advisories in c
 The full S3 suite now includes two tests proving local paper-state save remains successful when the independent signing service is unavailable, while remote backup fails closed without contacting S3. This protects local persistence until a separately administered signer exists.
 
 Repository branch-list reads currently report both main and safetrade-s3-backup-recovery as protected=false. The detailed branch-protection endpoint returns HTTP 403 because this GitHub integration lacks administration permission. No protection settings have been changed; an authorised repository administrator must configure them.
+
+## Dashboard reconciliation and final matrix update — 7 December 2026
+
+Current tested code head: 06fafc4052aba97aebf048376785a32bfd652b11.
+
+The revisioned JSON store workflow now also runs the shared daily-bar dashboard execution service against the real PaperBroker class. Both push run 47748705141 and pull-request run 47748712171 completed successfully. Each run completed Ubuntu, Windows and macOS jobs; every platform log reports:
+- 26 revisioned JSON store tests passed;
+- 23 ECDSA and isolated restore tests passed;
+- 9 dashboard-to-PaperBroker integration tests passed, with 4 subtests passed.
+
+The full S3 backup integration workflow also completed successfully on push run 47748705156 and pull-request run 47748712113. Both actual logs report pip-audit clean, Python compilation successful, and 62 tests passed with 4 subtests. The tests include fail-closed local save behaviour when the independent signer is unavailable, partial signature upload, coordinated data/manifest replacement, and restore destination cleanup.
+
+Dashboard integration coverage now verifies buy and sell cash/fee/trade-history reconciliation, risk-lock rejection, duplicate-candle idempotency, overnight gap fills, intraday stop fills, prior-close strategy-exit precedence, same-session entry/stop behaviour, and invalid/missing OHLC rejection. This is a research test harness around the current PaperBroker and shared execution function; it does not change the Streamlit app's production execution path.
+
+Branch protection remains unresolved. The GitHub branch-list API currently reports main and safetrade-s3-backup-recovery as protected=false. The detailed branch-protection endpoint returns HTTP 403, and this integration has no branch-protection write action. An authorised repository administrator must configure the rules. No settings were changed.
