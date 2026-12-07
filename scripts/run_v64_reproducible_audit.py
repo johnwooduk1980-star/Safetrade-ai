@@ -89,6 +89,7 @@ def download_pair(ticker: str) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
         actions=True, progress=False, threads=False, timeout=30,
     )
     unadjusted_done = datetime.now(timezone.utc).isoformat()
+    adjusted_started = datetime.now(timezone.utc).isoformat()
     adjusted = yf.download(
         ticker, period="10y", interval="1d", auto_adjust=True,
         actions=True, progress=False, threads=False, timeout=30,
@@ -101,6 +102,7 @@ def download_pair(ticker: str) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     return unadjusted, adjusted, {
         "unadjusted_download_started_utc": started,
         "unadjusted_download_completed_utc": unadjusted_done,
+        "adjusted_download_started_utc": adjusted_started,
         "adjusted_download_completed_utc": adjusted_done,
         "provider": "Yahoo Finance via yfinance",
         "period": "10y",
@@ -199,7 +201,9 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
         action_dividend = row.get("Dividends", 0.0)
         action_split = row.get("Stock Splits", 0.0)
         try:
-            has_action = bool(float(action_dividend or 0.0) != 0.0 or float(action_split or 0.0) != 0.0)
+            dividend_value = float(action_dividend) if pd.notna(action_dividend) else 0.0
+            split_value = float(action_split) if pd.notna(action_split) else 0.0
+            has_action = bool(dividend_value != 0.0 or split_value != 0.0)
         except (TypeError, ValueError, OverflowError):
             has_action = False
         records.append({
@@ -389,12 +393,25 @@ def reconcile_segment(frame, ticker, segment, production_stats=None):
         ),
     }
     if production_stats is not None:
-        fields["run_backtest_trade_count"] = int(production_stats["trade_count"])
-        fields["run_backtest_trade_count_match"] = int(production_stats["trade_count"]) == len(ledger)
+        stats = production_stats["stats"]
+        run_backtest_end = INITIAL_NATIVE * (1.0 + float(production_stats["return_pct"]) / 100.0)
+        run_backtest_dd = float(production_stats["max_drawdown_pct"])
+        fields["run_backtest_trade_count"] = int(stats["trade_count"])
+        fields["run_backtest_trade_count_match"] = int(stats["trade_count"]) == len(ledger)
+        fields["run_backtest_ending_equity_native"] = run_backtest_end
+        fields["run_backtest_ending_equity_match"] = math.isclose(
+            run_backtest_end, end_custom, rel_tol=1e-10, abs_tol=1e-8
+        )
+        fields["run_backtest_max_drawdown_pct"] = run_backtest_dd
+        fields["run_backtest_max_drawdown_match"] = math.isclose(
+            run_backtest_dd, custom_dd, rel_tol=1e-9, abs_tol=1e-8
+        )
     fields["production_exposed_fields_match"] = all([
         fields["trade_count_match"], fields["per_trade_net_pnl_match_in_order"],
         fields["equity_curve_match"], fields["ending_equity_match"], fields["max_drawdown_match"],
         fields.get("run_backtest_trade_count_match", True),
+        fields.get("run_backtest_ending_equity_match", True),
+        fields.get("run_backtest_max_drawdown_match", True),
     ])
     return fields, ledger, curve_rows
 
@@ -488,16 +505,39 @@ def main():
                 "refusing to move the out-of-sample boundary."
             )
         production_run = run_backtest(eligible)
-        if production_run["test_start_date"] != OOS_STARTS[ticker]:
-            raise RuntimeError(
-                f"bot.run_backtest OOS boundary drift for {ticker}: "
-                f"{production_run['test_start_date']} != {OOS_STARTS[ticker]}"
-            )
-
+        dynamic_split = int(len(x) * 0.70)
+        run_backtest_split_alignment = {
+            "ticker": ticker,
+            "frozen_oos_start": OOS_STARTS[ticker],
+            "run_backtest_dynamic_oos_start": production_run["test_start_date"],
+            "matches_frozen_oos_start": production_run["test_start_date"] == OOS_STARTS[ticker],
+            "note": (
+                "run_backtest retains its default 70/30 split. The audit separately "
+                "preserves the original frozen OOS date and compares that segment "
+                "directly through _simulate_backtest."
+            ),
+        }
+        # Compare both the frozen original segments and run_backtest's own
+        # dynamic segments. Dynamic test results are diagnostics, not a
+        # replacement for the frozen V64 out-of-sample period.
         segments = [
-            ("full", x, production_run["full_stats"]),
-            ("train", x.iloc[:split].copy(), production_run["train_stats"]),
-            ("out_of_sample", x.iloc[split - 1:].copy(), production_run["test_stats"]),
+            ("full", x, {
+                "stats": production_run["full_stats"],
+                "return_pct": production_run["return_pct"],
+                "max_drawdown_pct": production_run["max_drawdown_pct"],
+            }),
+            ("train_frozen", x.iloc[:split].copy(), None),
+            ("out_of_sample_frozen", x.iloc[split - 1:].copy(), None),
+            ("run_backtest_train_dynamic", x.iloc[:dynamic_split].copy(), {
+                "stats": production_run["train_stats"],
+                "return_pct": production_run["train_return_pct"],
+                "max_drawdown_pct": production_run["train_max_drawdown_pct"],
+            }),
+            ("run_backtest_test_dynamic", x.iloc[dynamic_split - 1:].copy(), {
+                "stats": production_run["test_stats"],
+                "return_pct": production_run["test_return_pct"],
+                "max_drawdown_pct": production_run["test_max_drawdown_pct"],
+            }),
         ]
         for segment, frame, stats in segments:
             result, trades, curve = reconcile_segment(frame, ticker, segment, stats)
@@ -525,6 +565,7 @@ def main():
                 "total_fees_native": float(sum(t["total_fees"] for t in trades)),
                 "production_exposed_fields_match": result["production_exposed_fields_match"],
             })
+        source_manifest[ticker]["run_backtest_split_alignment"] = run_backtest_split_alignment
 
         currency = str(quote.get("quote_currency") or "").strip()
         if currency == "GBp" or currency.upper() in {"GBX", "GBXP"}:
@@ -570,6 +611,12 @@ def main():
         "currency_and_fx": currency_report,
         "data_quality_and_results": all_summaries,
         "production_reconciliation": reconciliation_rows,
+        "run_backtest_split_policy": (
+            "The original frozen out-of-sample start is preserved for each instrument. "
+            "bot.run_backtest's internal 70/30 split is also reported separately; when "
+            "filtered invalid observations change the split date, its dynamic train/test "
+            "segments are reconciled separately and are not substituted for frozen OOS."
+        ),
         "production_api_limitations": [
             "bot._simulate_backtest returns an equity curve, max drawdown and net trade P&L sequence, but does not expose per-trade entry/exit dates or a fee breakdown.",
             "Fee totals are independently calculated from recorded ledger fills and unchanged CONFIG; production net trade P&L includes entry and exit fees but the production API does not expose them separately.",
