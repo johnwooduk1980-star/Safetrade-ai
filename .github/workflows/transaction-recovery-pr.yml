@@ -1,7 +1,7 @@
 name: SAFETRADE transaction recovery review
 on:
   pull_request:
-    branches: [safetrade-s3-backup-recovery]
+    branches: [main]
 permissions:
   contents: read
 jobs:
