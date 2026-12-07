@@ -3,3 +3,4 @@ streamlit>=1.35,<2.0
 pandas>=2.0,<3.0
 yfinance>=0.2.40
 exchange-calendars>=4.5,<5.0
+requests>=2.31,<3.0
