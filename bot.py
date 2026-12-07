@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 from datetime import date
+
+from research.market_data_validation import validate_completed_daily_bars
 from pathlib import Path
 
 import pandas as pd
@@ -69,9 +71,9 @@ def load_prices(ticker, period="2y"):
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(f"Missing price columns for {ticker}: {', '.join(missing)}")
-    df = df.dropna(subset=required).copy()
+    df = validate_completed_daily_bars(df, ticker)
     if len(df) < CONFIG["trend_ema"] + 10:
-        raise ValueError("At least 210 daily candles are required for the 200-day trend filter.")
+        raise ValueError("At least 210 completed daily candles are required for the 200-day trend filter.")
     return df
 
 
