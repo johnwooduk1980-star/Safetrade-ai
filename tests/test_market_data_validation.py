@@ -52,6 +52,16 @@ def test_timezone_aware_index_uses_exchange_timezone():
 
 
 @pytest.mark.parametrize("kind", ["duplicate", "unsorted"])
+def test_new_york_utc_midnight_label_does_not_shift_to_prior_session_date():
+    data = bars(pd.DatetimeIndex([
+        "2026-12-04 00:00:00+00:00",
+        "2026-12-07 00:00:00+00:00",
+    ]))
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=ZoneInfo("America/New_York"))
+    result = validate_completed_daily_bars(data, "MSFT", now)
+    assert list(result.index) == [pd.Timestamp("2026-12-04 00:00:00+00:00")]
+
+
 def test_rejects_duplicate_or_unsorted_timestamps(kind):
     index = pd.to_datetime(["2026-12-04", "2026-12-04"] if kind == "duplicate"
                            else ["2026-12-04", "2026-12-03"])
