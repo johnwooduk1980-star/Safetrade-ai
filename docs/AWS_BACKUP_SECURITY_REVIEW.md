@@ -114,3 +114,19 @@ Remaining security work:
 - Complete the full current-head CI, including pip-audit and the added partial-upload/restore-cleanup tests.
 
 No AWS resources have been configured or verified. No production deployment, merge, live state access or paper-account export has occurred.
+
+## Fresh CI evidence — 7 December 2026, 04:19 UTC
+
+Current tested code head before this documentation-only update: 02c534f7d02b54cde87176d2d3318f5ae0e1bc31.
+
+The restored revisioned JSON state-store matrix has now completed successfully on all three platforms in both push and pull-request workflows:
+- Push run 47748358216: Ubuntu, Windows and macOS all completed successfully.
+- Pull-request run 47748366588: Ubuntu, Windows and macOS all completed successfully.
+- Each platform log reports 26 revisioned-store tests and 23 genuine ECDSA/isolated-restore tests passed. These are 49 tests per platform, not 147 unique tests.
+- The full S3 backup workflow passed on push run 47748358250 and pull-request run 47748366586. Each actual job log reports pip-audit clean, Python compilation successful and 53 pytest tests passed.
+
+The first dependency audit after adding cryptography found seven advisories in cryptography 46.0.7. The dependency floor was raised to cryptography >=51,<52. The subsequent current-head audit reports no known vulnerabilities. Do not describe the earlier failed runs as successful; they exposed the version constraint issue and were superseded by the successful runs above.
+
+The full S3 suite now includes two tests proving local paper-state save remains successful when the independent signing service is unavailable, while remote backup fails closed without contacting S3. This protects local persistence until a separately administered signer exists.
+
+Repository branch-list reads currently report both main and safetrade-s3-backup-recovery as protected=false. The detailed branch-protection endpoint returns HTTP 403 because this GitHub integration lacks administration permission. No protection settings have been changed; an authorised repository administrator must configure them.

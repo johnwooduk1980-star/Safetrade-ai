@@ -93,3 +93,11 @@ The detached signature object currently resides alongside the manifest in the sa
 A three-platform revisioned-state-store workflow has been restored to PR #7. Fresh results on commit 907199539b96b78cd81f198e7513634d6080f7ff passed on Ubuntu, Windows and macOS. The next revision adds partial-signature-upload and restore-cleanup tests; its CI is pending completion.
 
 This is a research/draft implementation, not production backup readiness. No AWS resource, KMS key, IAM policy, production setting, deployment or live account file has been configured or changed.
+
+## Fresh cross-platform verification — 7 December 2026
+
+At tested code head 02c534f7d02b54cde87176d2d3318f5ae0e1bc31, both the push and pull-request revisioned-state-store workflows completed successfully on Ubuntu, Windows and macOS. Each platform log records 26 revisioned-store tests plus 23 ECDSA and isolated-restore tests passing. The separate full S3 push and pull-request workflows each passed 53 tests, passed Python compilation and reported no known vulnerabilities from pip-audit.
+
+The dependency constraint is now cryptography >=51,<52 because the first audit found advisories in 46.0.7. The current successful audit is the evidence for the updated constraint.
+
+The Streamlit app still has no independently protected signing broker/KMS configured. Local paper-state saves remain successful; remote backups intentionally fail closed until that signer is provisioned. No AWS resources or real signing keys have been created.
