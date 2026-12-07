@@ -18,7 +18,7 @@ import yfinance as yf
 import bot
 from bot import CONFIG, DEFAULT_WATCHLIST, _normalise_columns, indicators, _risk_sized_quantity, _simulate_backtest, run_backtest
 from research.market_data_reliability import exchange_calendar_for
-from research.v64_audit_reference import reference_indicators
+from research.v64_audit_reference import (\n    ohlc_range_violation, ohlc_valid_with_float_tolerance, reference_indicators,\n)
 
 OUT = Path("test-results/v64")
 OUT.mkdir(parents=True, exist_ok=True)
@@ -56,14 +56,7 @@ def normalized_daily_frame(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def valid_ohlc(row) -> bool:
-    try:
-        values = [float(row[name]) for name in OHLC]
-    except (KeyError, TypeError, ValueError, OverflowError):
-        return False
-    if not all(math.isfinite(value) and value > 0 for value in values):
-        return False
-    opening, high, low, close = values
-    return high >= max(opening, close, low) and low <= min(opening, close, high)
+    return ohlc_valid_with_float_tolerance(row)
 
 
 def _currency_metadata(ticker: str) -> dict:
@@ -136,7 +129,10 @@ def adjustment_diagnostic(adjusted_row, raw_row) -> dict:
             break
     uniform = bool(ratios) and (max(ratios) - min(ratios) <= max(1e-10, abs(float(np.mean(ratios))) * 1e-8))
     if adjusted_valid and raw_valid:
-        classification = "both_adjusted_and_unadjusted_ohlc_valid"
+        if ohlc_range_violation(adjusted_row) > 0:
+            classification = "both_valid_with_machine_precision_adjusted_range_rounding"
+        else:
+            classification = "both_adjusted_and_unadjusted_ohlc_valid"
     elif not adjusted_valid and raw_valid:
         classification = (
             "adjusted_range_anomaly_with_uniform_factor_review_corporate_action"
@@ -206,6 +202,48 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
             has_action = bool(dividend_value != 0.0 or split_value != 0.0)
         except (TypeError, ValueError, OverflowError):
             has_action = False
+        range_violation = ohlc_range_violation(row)
+        price_scale = max(
+            [abs(float(row[name])) for name in OHLC if pd.notna(row.get(name))] or [1.0]
+        )
+        float_tolerance = max(1e-12, price_scale * 1e-12)
+        if range_violation > float_tolerance:
+            if diagnostic.get("unadjusted_ohlc_valid") is False:
+                if has_action:
+                    cause_assessment = (
+                        "Material OHLC range inversion exists in both adjusted and unadjusted "
+                        "provider downloads. A same-session corporate-action field is present, "
+                        "but the unadjusted row is also invalid, so the action is not established "
+                        "as the cause; classify as source/vendor OHLC data invalid."
+                    )
+                else:
+                    cause_assessment = (
+                        "Material OHLC range inversion exists in both adjusted and unadjusted "
+                        "provider downloads, with no same-session dividend/split event recorded. "
+                        "The adjustment transformation is not causal; classify as source/vendor "
+                        "OHLC data invalid pending independent venue data."
+                    )
+            else:
+                cause_assessment = (
+                    "Adjusted-only OHLC range inversion; inspect per-field adjustment factors "
+                    "and corporate-action history before assigning cause."
+                )
+        elif range_violation > 0:
+            cause_assessment = (
+                "Range inversion is below the documented 1e-12 relative floating-point tolerance. "
+                "Original values are retained unchanged and the row is not excluded solely for "
+                "this machine-precision boundary difference."
+            )
+        else:
+            cause_assessment = "No OHLC range inversion detected."
+        volume_assessment = (
+            "Provider returned zero volume; cannot distinguish no trades from missing vendor "
+            "volume without an independent exchange volume feed."
+            if volume_flag == "zero" else
+            "Provider returned volume of one or less; independent venue-volume confirmation required."
+            if volume_flag == "low_le_one" else
+            "No zero/low-volume flag."
+        )
         records.append({
             "ticker": ticker,
             "source_date": day,
@@ -217,6 +255,11 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
             "stock_splits": action_split,
             "corporate_action_same_session": has_action,
             "adjusted_ohlc_valid": valid_ohlc(row),
+            "adjusted_ohlc_exact_range_violation": bool(range_violation > 0),
+            "adjusted_ohlc_range_violation_amount": range_violation,
+            "adjusted_ohlc_fp_rounding_only": bool(0 < range_violation <= float_tolerance),
+            "anomaly_cause_assessment": cause_assessment,
+            "volume_cause_assessment": volume_assessment,
             "is_expected_exchange_session": is_session,
             "is_completed_session": completed,
             "exclusion_reasons": ";".join(reasons),
@@ -239,6 +282,10 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
         "zero_volume_rows": int((audit["volume_flag"] == "zero").sum()),
         "volume_le_one_rows": int(audit["volume_flag"].isin(["zero", "low_le_one"]).sum()),
         "invalid_adjusted_ohlc_rows": int((~audit["adjusted_ohlc_valid"]).sum()),
+        "exact_range_violations": int(audit["adjusted_ohlc_exact_range_violation"].sum()),
+        "machine_precision_rounding_only_rows": int(audit["adjusted_ohlc_fp_rounding_only"].sum()),
+        "adjustment_classification_counts": audit["adjustment_classification"].value_counts(dropna=False).to_dict(),
+        "volume_flag_counts": audit["volume_flag"].value_counts(dropna=False).to_dict(),
         "excluded_rows": len(excluded),
         "excluded_row_reasons": {
             reason: int(audit["exclusion_reasons"].str.contains(reason, regex=False).sum())
@@ -365,6 +412,19 @@ def reconcile_segment(frame, ticker, segment, production_stats=None):
     custom_dd = max_drawdown(custom_curve.to_numpy())
     end_custom = float(custom_curve.iloc[-1]) if len(custom_curve) else INITIAL_NATIVE
     end_production = float(production_curve.iloc[-1]) if len(production_curve) else INITIAL_NATIVE
+    production_curve_dates = {str(pd.Timestamp(value).date()) for value in production_curve.index}
+    ledger_event_dates_present = all(
+        trade["entry_date"] in production_curve_dates and trade["exit_date"] in production_curve_dates
+        for trade in ledger
+    )
+    fee_arithmetic_consistent = all(
+        math.isclose(
+            float(trade["gross_pnl"]) - float(trade["total_fees"]),
+            float(trade["net_pnl"]),
+            rel_tol=1e-10, abs_tol=1e-8,
+        )
+        for trade in ledger
+    )
     fields = {
         "ticker": ticker, "segment": segment,
         "custom_trade_count": len(ledger),
@@ -384,6 +444,9 @@ def reconcile_segment(frame, ticker, segment, production_stats=None):
         "production_fee_breakdown_exposed": False,
         "production_net_trade_pnl_includes_fees": True,
         "production_trade_execution_dates_exposed": False,
+        "ledger_event_dates_are_production_curve_sessions": ledger_event_dates_present,
+        "fee_arithmetic_consistent_with_net_pnl": fee_arithmetic_consistent,
+        "production_net_trade_pnl_matches_fee_inclusive_ledger": pnl_match,
         "custom_trade_execution_dates": [
             {"entry_date": t["entry_date"], "exit_date": t["exit_date"]} for t in ledger
         ],
@@ -409,6 +472,8 @@ def reconcile_segment(frame, ticker, segment, production_stats=None):
     fields["production_exposed_fields_match"] = all([
         fields["trade_count_match"], fields["per_trade_net_pnl_match_in_order"],
         fields["equity_curve_match"], fields["ending_equity_match"], fields["max_drawdown_match"],
+        fields["ledger_event_dates_are_production_curve_sessions"],
+        fields["fee_arithmetic_consistent_with_net_pnl"],
         fields.get("run_backtest_trade_count_match", True),
         fields.get("run_backtest_ending_equity_match", True),
         fields.get("run_backtest_max_drawdown_match", True),
@@ -575,7 +640,11 @@ def main():
         elif currency.upper() == "USD":
             conversion_status = (
                 "BLOCKED_FOR_GBP_RESULTS: 10y daily OHLC does not contain exact "
-                "timestamp FX observations at each eligible asset session close"
+                "timestamp FX observations at each eligible asset session close. "
+                "bot.price_in_gbp currently accepts the latest prior FX close within "
+                "one trading session, which is not strict same-timestamp alignment; "
+                "the research-only exact-timestamp converter is tested but is not "
+                "wired into production signal execution."
             )
         else:
             conversion_status = "BLOCKED: quote currency metadata unresolved or unsupported"
@@ -584,6 +653,11 @@ def main():
             "backtest_unit": currency or "UNVERIFIED_NATIVE_UNIT",
             "gbp_conversion_status": conversion_status,
             "fx_policy": "USD conversion requires exactly one FX observation at the exact asset timestamp.",
+            "production_fx_policy": (
+                "bot.price_in_gbp delegates to select_fx_for_asset(max_trading_sessions=1); "
+                "a prior same-session observation can be accepted. This is weaker than the "
+                "strict exact-timestamp gate and blocks USD signal authorisation."
+            ),
         }
 
     pd.DataFrame(indicator_rows).to_csv(OUT / "indicator-comparison.csv", index=False)
