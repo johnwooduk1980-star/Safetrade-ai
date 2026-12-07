@@ -1,7 +1,6 @@
-import json
-
 import bot
 import s3_backup
+from research.revisioned_json_store import RevisionedJsonStore
 
 
 def test_local_paper_save_succeeds_when_signed_backup_service_is_unavailable(monkeypatch, tmp_path):
@@ -22,7 +21,8 @@ def test_local_paper_save_succeeds_when_signed_backup_service_is_unavailable(mon
     assert result["local_saved"] is True
     assert result["backup"] is None
     assert "No independent ECDSA signing service" in result["backup_error"]
-    assert json.loads(state_file.read_text(encoding="utf-8")) == state
+    persisted, _ = RevisionedJsonStore(state_file).read()
+    assert {key: value for key, value in persisted.items() if key != "applied_transactions"} == state
     assert calls == []
 
 
@@ -33,5 +33,8 @@ def test_local_paper_save_without_bucket_does_not_require_signer(monkeypatch, tm
 
     result = bot.save_state({"cash": 50.0, "positions": {}, "trades": []})
 
-    assert result == {"local_saved": True, "backup": None, "backup_error": None}
-    assert json.loads(state_file.read_text(encoding="utf-8"))["cash"] == 50.0
+    assert result["local_saved"] is True
+    assert result["backup"] is None
+    assert result["backup_error"] is None
+    persisted, _ = RevisionedJsonStore(state_file).read()
+    assert persisted["cash"] == 50.0
