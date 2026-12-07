@@ -60,10 +60,10 @@ def validate_completed_daily_bars(
             raise ValueError("The validation clock must be timezone-aware.")
         local_now = now.astimezone(exchange_tz)
 
-    if frame.index.tz is None:
-        session_dates = pd.Index(frame.index.date)
-    else:
-        session_dates = pd.Index(frame.index.tz_convert(exchange_tz).date)
+    # A daily index is a session-date label, not an intraday instant.
+    # Preserve its calendar date even when a provider attaches UTC midnight;
+    # converting UTC midnight to New York would incorrectly shift it backward.
+    session_dates = pd.Index(frame.index.date)
 
     today = local_now.date()
     if any(session_date > today for session_date in session_dates):
