@@ -279,6 +279,11 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
             **diagnostic,
         })
     missing = sorted(expected - observed_sessions)
+    unadjusted_observed_sessions = {
+        stamp.date().isoformat() for stamp in unadjusted.index
+        if calendar.is_session(pd.Timestamp(stamp.date().isoformat()))
+    }
+    unadjusted_missing = sorted(expected - unadjusted_observed_sessions)
     audit = pd.DataFrame(records)
     excluded = audit.loc[audit["excluded_from_backtest"]].copy()
     return audit, excluded, {
@@ -287,7 +292,11 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
         "last_source_date": last.isoformat(),
         "expected_session_count": len(expected),
         "observed_expected_session_count": len(observed_sessions),
+        "unadjusted_observed_expected_session_count": len(unadjusted_observed_sessions),
         "missing_expected_sessions": missing,
+        "missing_expected_sessions_adjusted": missing,
+        "missing_expected_sessions_unadjusted": unadjusted_missing,
+        "missing_expected_sessions_in_both_sources": sorted(set(missing) & set(unadjusted_missing)),
         "missing_expected_session_count": len(missing),
         "source_rows": len(adjusted),
         "duplicate_session_dates": sorted(duplicate_dates),
@@ -497,6 +506,7 @@ def main():
     now_utc = pd.Timestamp.now(tz="UTC")
     all_summaries, all_trades, all_curves, indicator_rows = [], [], [], []
     source_manifest, missing_rows, excluded_rows, observation_rows, reconciliation_rows = {}, [], [], [], []
+    indicator_comparisons = []
     currency_report = {}
 
     for ticker in DEFAULT_WATCHLIST:
@@ -517,8 +527,16 @@ def main():
         excluded.to_csv(OUT / f"{ticker.replace('.', '_')}-excluded-rows.csv", index=False)
         observation_rows.append(observations)
         excluded_rows.append(excluded)
-        for missing in calendar_audit["missing_expected_sessions"]:
-            missing_rows.append({"ticker": ticker, "exchange_calendar": calendar_name, "missing_session": missing})
+        missing_union = sorted(
+            set(calendar_audit["missing_expected_sessions_adjusted"])
+            | set(calendar_audit["missing_expected_sessions_unadjusted"])
+        )
+        for missing in missing_union:
+            missing_rows.append({
+                "ticker": ticker, "exchange_calendar": calendar_name, "missing_session": missing,
+                "missing_in_adjusted": missing in calendar_audit["missing_expected_sessions_adjusted"],
+                "missing_in_unadjusted": missing in calendar_audit["missing_expected_sessions_unadjusted"],
+            })
 
         source_manifest[ticker] = {
             **download_meta,
@@ -561,6 +579,7 @@ def main():
                 "missing_production": int(left.isna().sum()),
                 "missing_independent": int(right.isna().sum()),
             })
+        indicator_comparisons.append({"ticker": ticker, "comparisons": comparison})
         independent_all = reference_indicators(eligible, CONFIG).reindex(production_indicators.index)
         for stamp in production_indicators.index:
             indicator_rows.append({
@@ -568,7 +587,7 @@ def main():
                 **{column: (float(production_indicators.loc[stamp, column]) if pd.notna(production_indicators.loc[stamp, column]) else None)
                    for column in ("ema_fast", "ema_slow", "ema_trend", "rsi", "atr", "adx")},
                 **{f"reference_{column}": (float(independent_all.loc[stamp, column]) if pd.notna(independent_all.loc[stamp, column]) else None)
-                   for column in ("ema_fast", "ema_slow", "ema_trend", "rsi", "atr", "adx")},
+                   for column in ("ema_fast", "ema_slow", "ema_trend", "rsi", "atr", "adx", "atr_wilder")},
             })
 
         x = indicators(eligible)
@@ -679,9 +698,10 @@ def main():
     pd.DataFrame(reconciliation_rows).to_csv(OUT / "production-ledger-reconciliation.csv", index=False)
     pd.concat(observation_rows, ignore_index=True).to_csv(OUT / "all-source-observations.csv", index=False)
     pd.concat(excluded_rows, ignore_index=True).to_csv(OUT / "all-excluded-rows.csv", index=False)
-    pd.DataFrame(missing_rows, columns=["ticker", "exchange_calendar", "missing_session"]).to_csv(
-        OUT / "missing-expected-sessions.csv", index=False
-    )
+    pd.DataFrame(missing_rows, columns=[
+        "ticker", "exchange_calendar", "missing_session",
+        "missing_in_adjusted", "missing_in_unadjusted",
+    ]).to_csv(OUT / "missing-expected-sessions.csv", index=False)
 
     report = {
         "audit": "SAFETRADE V64 reproducible historical data, indicator and direct production backtest audit",
@@ -697,6 +717,20 @@ def main():
         "currency_and_fx": currency_report,
         "data_quality_and_results": all_summaries,
         "production_reconciliation": reconciliation_rows,
+        "independent_indicator_comparison": indicator_comparisons,
+        "indicator_edge_case_fixture_suite": {
+            "test_module": "tests/test_v64_reproducible_audit.py",
+            "expected_behaviors": {
+                "all_gains_rsi": "NaN because production average loss is zero",
+                "all_losses_rsi": "0 after the first valid change",
+                "flat_series_rsi": "NaN because both smoothed gain and loss are zero",
+                "zero_true_range": "ATR is zero and ADX is NaN",
+                "overnight_gap": "true range includes the gap from previous close",
+                "atr": "production uses rolling SMA; canonical Wilder ATR is reported separately",
+                "ohlc_rounding": "only machine-precision range inversions within 1e-12 relative tolerance are retained unchanged",
+                "fx": "USD conversion requires one exact timezone-aware timestamp match",
+            },
+        },
         "run_backtest_split_policy": (
             "The original frozen out-of-sample start is preserved for each instrument. "
             "bot.run_backtest's internal 70/30 split is also reported separately; when "
