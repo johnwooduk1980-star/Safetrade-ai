@@ -117,7 +117,10 @@ def main():
             comp.append({"indicator":col,"compared_rows":int(valid.size),"max_abs_difference":float(valid.max()) if len(valid) else None,
                          "mean_abs_difference":float(valid.mean()) if len(valid) else None,
                          "missing_reference":int(ref[col].isna().sum()),"missing_independent":int(independent[col].isna().sum())})
-        for stamp in d.index:
+        # The production indicator function drops warm-up rows; compare only
+        # dates it actually returns, and align the independent series by date.
+        independent=independent.reindex(ref.index)
+        for stamp in ref.index:
             indicator_rows.append({"ticker":ticker,"date":str(stamp.date()),**{k:(float(ref.loc[stamp,k]) if pd.notna(ref.loc[stamp,k]) else None) for k in ["ema_fast","ema_slow","ema_trend","rsi","atr","adx"]},
                                    **{f"independent_{k}":(float(independent.loc[stamp,k]) if pd.notna(independent.loc[stamp,k]) else None) for k in ["ema_fast","ema_slow","ema_trend","rsi","atr","adx"]}})
         # Re-run the repository's indicator-ready series; 70/30 split by valid indicator rows.
