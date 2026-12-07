@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [safetrade-s3-backup-recovery, safetrade-transaction-recovery, safetrade-dashboard-transaction-integration]
+    branches: [safetrade-s3-backup-recovery, safetrade-transaction-recovery, safetrade-dashboard-transaction-integration, safetrade-session-scoped-revisions]
 permissions:
   contents: read
 jobs:
