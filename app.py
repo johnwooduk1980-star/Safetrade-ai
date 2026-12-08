@@ -66,6 +66,182 @@ if st.button("Test Trading 212 demo connection"):
     except Exception as exc:
         st.error(f"Demo connection not completed: {exc}")
 
+# --------------------------------------------------
+# TRADING 212 DEMO ORDER ENTRY — LOCKED BY DEFAULT
+# --------------------------------------------------
+st.subheader("Trading 212 demo orders")
+if st.button("Look up VUSA in official Trading 212 demo instruments", key="t212_lookup_vusa"):
+    try:
+        from trading212_demo import get_demo_instruments
+        if str(st.secrets.get("T212_ENV", "")).lower() != "demo":
+            raise ValueError("T212_ENV must be demo.")
+        instruments = get_demo_instruments(
+            st.secrets["T212_API_KEY"], st.secrets["T212_API_SECRET"]
+        )
+        matches = [
+            item for item in instruments
+            if "vanguard s&p 500" in str(item.get("name", "")).lower()
+            or str(item.get("shortName", "")).upper() in {"VUSA", "VUSA.L"}
+            or str(item.get("ticker", "")).upper() in {"VUSA", "VUSA.L"}
+        ]
+        if matches:
+            st.success("Official Trading 212 demo instrument matches:")
+            st.dataframe([
+                {key: item.get(key) for key in (
+                    "ticker", "name", "shortName", "isin", "currencyCode", "type"
+                )}
+                for item in matches
+            ], use_container_width=True)
+        else:
+            st.warning("No matching VUSA instrument found in this demo account's accessible instrument list.")
+    except Exception as exc:
+        st.error(f"Instrument lookup failed: {exc}")
+
+try:
+    demo_writes_enabled = (
+        str(st.secrets.get("T212_ENV", "")).lower() == "demo"
+        and str(st.secrets.get("T212_DEMO_ORDER_WRITES_ENABLED", "false")).lower() == "true"
+    )
+except Exception:
+    demo_writes_enabled = False
+
+if not demo_writes_enabled:
+    st.info(
+        "Order placement is LOCKED. Read-only account access remains available. "
+        "No order can be sent until the demo-write switch is deliberately enabled."
+    )
+else:
+    st.warning(
+        "DEMO ORDER ENTRY ENABLED. Every order requires its own exact approval phrase. "
+        "Entry and protective stop are separate orders; a stop is not attached automatically."
+    )
+    order_ticker = st.text_input(
+        "Exact Trading 212 instrument ticker (from Instruments list)",
+        value="",
+        key="t212_order_ticker",
+    ).strip().upper()
+    order_qty = st.number_input(
+        "Quantity (shares)", min_value=0.0, value=0.0, step=0.1,
+        format="%.6f", key="t212_order_qty",
+    )
+    order_limit = st.number_input(
+        "Limit buy price (£)", min_value=0.0, value=0.0, step=0.01,
+        format="%.4f", key="t212_order_limit",
+    )
+    order_stop = st.number_input(
+        "Protective stop price (£; below limit)", min_value=0.0, value=0.0,
+        step=0.01, format="%.4f", key="t212_order_stop",
+    )
+    if order_ticker and order_qty > 0 and order_limit > 0 and order_stop > 0:
+        expected_approval = (
+            f"APPROVE DEMO BUY {order_ticker} {order_qty:.6f} "
+            f"LIMIT {order_limit:.4f} STOP {order_stop:.4f}"
+        )
+        estimated_risk = order_qty * (
+            (order_limit - order_stop) + order_limit * 0.001 + order_stop * 0.001
+        )
+        estimated_value = order_qty * order_limit
+        st.caption(f"Exact approval phrase: {expected_approval}")
+        st.write(
+            f"Estimated position: £{estimated_value:,.2f} | "
+            f"Estimated risk incl. 0.1% fees each side: £{estimated_risk:,.2f}"
+        )
+        approval_text = st.text_input(
+            "Type the exact phrase above to approve this one demo limit order",
+            key="t212_order_approval",
+        )
+        if st.button("Submit this approved DEMO limit buy", key="t212_submit_limit"):
+            if approval_text != expected_approval:
+                st.error("Order blocked: approval phrase does not match this exact order.")
+            elif order_stop >= order_limit:
+                st.error("Order blocked: stop price must be below the buy limit.")
+            else:
+                try:
+                    from trading212_demo import get_demo_account_summary, place_demo_limit_buy
+                    api_key = st.secrets["T212_API_KEY"]
+                    api_secret = st.secrets["T212_API_SECRET"]
+                    summary = get_demo_account_summary(api_key, api_secret)
+                    account_value = float(summary["totalValue"])
+                    available_cash = float(summary["cash"]["availableToTrade"])
+                    if summary.get("currency") != "GBP":
+                        raise ValueError("Demo account currency is not GBP.")
+                    if estimated_value > account_value * 0.20:
+                        raise ValueError("Order blocked: position exceeds 20% account cap.")
+                    if estimated_risk > account_value * 0.005:
+                        raise ValueError("Order blocked: estimated risk exceeds 0.5% account cap.")
+                    if estimated_value * 1.001 > available_cash:
+                        raise ValueError("Order blocked: insufficient available demo cash including fee.")
+                    with st.spinner("Submitting the individually approved demo limit order..."):
+                        result = place_demo_limit_buy(
+                            api_key, api_secret, order_ticker, order_qty,
+                            order_limit, approved=True,
+                        )
+                    st.success(f"Demo limit order accepted. Order ID: {result['id']}")
+                    st.json(result)
+                    st.warning(
+                        "Entry order only. After checking that it is FILLED, prepare and "
+                        "approve a separate protective stop order. Do not assume the stop is attached."
+                    )
+                except Exception as exc:
+                    st.error(f"Demo order was not confirmed: {exc}")
+    else:
+        st.caption("Enter the instrument ticker, quantity, limit price and stop price to see an order preview.")
+
+    st.divider()
+    st.markdown("**Protective stop — separate approval after entry fill**")
+    st.caption(
+        "A stop order is not automatically attached to the entry. First verify the entry "
+        "is FILLED, then check the live demo position before approving a stop sell."
+    )
+    stop_ticker = st.text_input(
+        "Filled position ticker", value="", key="t212_stop_ticker"
+    ).strip().upper()
+    stop_qty = st.number_input(
+        "Stop quantity", min_value=0.0, value=0.0, step=0.1,
+        format="%.6f", key="t212_stop_qty",
+    )
+    stop_trigger = st.number_input(
+        "Stop trigger price (£)", min_value=0.0, value=0.0, step=0.01,
+        format="%.4f", key="t212_stop_price",
+    )
+    if stop_ticker and stop_qty > 0 and stop_trigger > 0:
+        expected_stop_approval = (
+            f"APPROVE DEMO STOP SELL {stop_ticker} {stop_qty:.6f} "
+            f"AT {stop_trigger:.4f}"
+        )
+        st.caption(f"Exact approval phrase: {expected_stop_approval}")
+        stop_approval_text = st.text_input(
+            "Type the exact phrase to approve this one demo stop order",
+            key="t212_stop_approval",
+        )
+        if st.button("Submit this approved DEMO stop sell", key="t212_submit_stop"):
+            if stop_approval_text != expected_stop_approval:
+                st.error("Stop order blocked: approval phrase does not match.")
+            else:
+                try:
+                    from trading212_demo import get_demo_positions, place_demo_stop_sell
+                    api_key = st.secrets["T212_API_KEY"]
+                    api_secret = st.secrets["T212_API_SECRET"]
+                    positions = get_demo_positions(api_key, api_secret)
+                    matching = [
+                        p for p in positions
+                        if str(p.get("ticker", "")).upper() == stop_ticker
+                    ]
+                    if len(matching) != 1:
+                        raise ValueError("Could not uniquely verify this open demo position.")
+                    held_qty = float(matching[0].get("quantity", 0))
+                    if stop_qty > held_qty or held_qty <= 0:
+                        raise ValueError("Stop quantity exceeds the verified open position.")
+                    with st.spinner("Submitting the individually approved demo stop order..."):
+                        result = place_demo_stop_sell(
+                            api_key, api_secret, stop_ticker, stop_qty,
+                            stop_trigger, approved=True,
+                        )
+                    st.success(f"Demo stop order accepted. Order ID: {result['id']}")
+                    st.json(result)
+                except Exception as exc:
+                    st.error(f"Demo stop order was not confirmed: {exc}")
+
 # LOAD EXISTING PAPER ACCOUNT
 # --------------------------------------------------
 
