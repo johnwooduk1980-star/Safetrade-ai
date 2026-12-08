@@ -181,3 +181,25 @@ def get_demo_positions(api_key: str, api_secret: str, timeout: int = 10):
     if not isinstance(payload, list):
         raise Trading212DemoError("Unexpected demo positions response.")
     return payload
+
+
+def get_demo_instruments(api_key: str, api_secret: str, timeout: int = 20) -> list:
+    """Fetch official demo instrument metadata; callers must match ticker/name/ISIN."""
+    if not api_key.strip() or not api_secret.strip():
+        raise Trading212DemoError("Trading 212 demo credentials are missing.")
+    if timeout < 1 or timeout > 30:
+        raise ValueError("timeout must be between 1 and 30 seconds")
+    token = base64.b64encode(f"{api_key}:{api_secret}".encode()).decode("ascii")
+    request = Request(
+        DEMO_BASE_URL + "/equity/metadata/instruments",
+        headers={"Authorization": f"Basic {token}", "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError):
+        raise Trading212DemoError("Could not retrieve official demo instrument metadata.") from None
+    if not isinstance(payload, list):
+        raise Trading212DemoError("Unexpected demo instruments response.")
+    return payload
