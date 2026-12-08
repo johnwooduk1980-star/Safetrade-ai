@@ -200,9 +200,11 @@ def price_in_gbp(ticker, quote_price, asset_timestamp=None):
     fx = _normalise_columns(fx)
     if "Close" not in fx.columns:
         raise ValueError("FX provider response is missing Close data.")
-    asset_time = pd.Timestamp.now(tz="UTC") if asset_timestamp is None else pd.Timestamp(asset_timestamp)
-    if asset_time.tzinfo is None:
-        asset_time = asset_time.tz_localize("UTC")
+    if asset_timestamp is None:
+        raise ValueError("An explicit eligible asset-candle timestamp is required for FX conversion.")
+    asset_time = pd.Timestamp(asset_timestamp)
+    if pd.isna(asset_time) or asset_time.tzinfo is None:
+        raise ValueError("Asset-candle timestamp must be valid and timezone-aware for FX conversion.")
     try:
         _, rate = select_fx_for_asset(asset_time, fx)
     except ValueError as exc:
