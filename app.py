@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-
-
 import pandas as pd
+
+from paper_export import (
+    export_pin_is_configured,
+    export_pin_matches,
+    serialize_paper_state,
+)
 import streamlit as st
 
 from bot import (
@@ -395,6 +399,67 @@ if trades:
 else:
 
     st.write("No closed paper trades yet.")
+
+# --------------------------------------------------
+# PRIVATE PAPER-ACCOUNT EXPORT
+# --------------------------------------------------
+
+st.subheader("Private paper-account export")
+st.caption(
+    "Read-only export of the paper-account snapshot currently loaded by this session. "
+    "This does not save, reset, scan or otherwise modify the account."
+)
+
+try:
+    export_pin = st.secrets.get("PAPER_EXPORT_PIN", "")
+except Exception:
+    export_pin = ""
+
+if not export_pin_is_configured(export_pin):
+    st.info(
+        "Private export is not enabled. The app owner must configure "
+        "PAPER_EXPORT_PIN in Streamlit Secrets using a unique secret of at least 20 characters."
+    )
+else:
+    if "paper_export_failed_attempts" not in st.session_state:
+        st.session_state.paper_export_failed_attempts = 0
+    if "paper_export_authorized" not in st.session_state:
+        st.session_state.paper_export_authorized = False
+
+    if st.session_state.paper_export_failed_attempts >= 5:
+        st.error(
+            "Export access is locked for this browser session after five unsuccessful attempts. "
+            "Close this session and review the secret configuration before trying again."
+        )
+    elif not st.session_state.paper_export_authorized:
+        entered_export_pin = st.text_input(
+            "Export PIN",
+            type="password",
+            key="paper_export_pin_input",
+        )
+        if st.button("Unlock paper-account export", key="unlock_paper_export"):
+            if export_pin_matches(entered_export_pin, export_pin):
+                st.session_state.paper_export_authorized = True
+                st.success("Export unlocked for this browser session.")
+            else:
+                st.session_state.paper_export_failed_attempts += 1
+                st.error("Incorrect export PIN.")
+    else:
+        try:
+            export_payload = serialize_paper_state(state)
+            st.download_button(
+                "Download paper-account JSON",
+                data=export_payload,
+                file_name="safetrade-paper-account-export.json",
+                mime="application/json",
+                key="download_paper_account_json",
+            )
+            st.caption(
+                "The export contains the loaded account snapshot, including cash, positions, "
+                "trades, watchlist and risk-state fields. It is not an AWS backup or a restore test."
+            )
+        except (TypeError, ValueError) as exc:
+            st.error(f"Account export could not be prepared safely: {exc}")
 
 # --------------------------------------------------
 # V7 PROFITABILITY TESTING
