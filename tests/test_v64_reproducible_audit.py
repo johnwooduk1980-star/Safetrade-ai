@@ -158,18 +158,22 @@ class V64CurrencyAndFxTests(unittest.TestCase):
                     79.0,
                 )
 
-    def test_production_price_in_gbp_accepts_prior_same_session_fx_but_strict_gate_rejects_it(self):
+    def test_production_price_in_gbp_rejects_prior_same_session_fx(self):
         stamp = pd.Timestamp("2026-12-07T21:00:00Z")
         prior = stamp - pd.Timedelta(hours=1)
         fx = pd.DataFrame({"Close": [0.79]}, index=pd.DatetimeIndex([prior]))
         with patch.object(bot.yf, "Ticker", return_value=SimpleNamespace(fast_info={"currency": "USD"})):
             with patch.object(bot.yf, "download", return_value=fx):
-                # Existing production selector permits a prior observation in the same
-                # trading session. This documents why USD signals remain blocked.
-                self.assertAlmostEqual(bot.price_in_gbp("MSFT", 100.0, stamp), 79.0)
-        strict = pd.DataFrame({"timestamp": [prior], "rate": [0.79]})
-        with self.assertRaisesRegex(ValueError, "exactly one"):
-            convert_quote_to_gbp_exact(100.0, "USD", stamp, strict)
+                with self.assertRaisesRegex(ValueError, "exactly one"):
+                    bot.price_in_gbp("MSFT", 100.0, stamp)
+
+    def test_production_price_in_gbp_requires_explicit_timezone_aware_asset_timestamp(self):
+        with patch.object(bot.yf, "Ticker", return_value=SimpleNamespace(fast_info={"currency": "USD"})):
+            with patch.object(bot.yf, "download", return_value=pd.DataFrame({"Close": [0.79]}, index=pd.to_datetime(["2026-12-07T21:00:00Z"]))):
+                with self.assertRaisesRegex(ValueError, "explicit eligible"):
+                    bot.price_in_gbp("MSFT", 100.0)
+                with self.assertRaisesRegex(ValueError, "timezone-aware"):
+                    bot.price_in_gbp("MSFT", 100.0, "2026-12-07 21:00:00")
 
     def test_production_price_in_gbp_rejects_future_usd_fx(self):
         stamp = pd.Timestamp("2026-12-07T21:00:00Z")
