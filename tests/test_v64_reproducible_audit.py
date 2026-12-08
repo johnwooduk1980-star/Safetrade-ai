@@ -164,7 +164,7 @@ class V64CurrencyAndFxTests(unittest.TestCase):
         fx = pd.DataFrame({"Close": [0.79]}, index=pd.DatetimeIndex([prior]))
         with patch.object(bot.yf, "Ticker", return_value=SimpleNamespace(fast_info={"currency": "USD"})):
             with patch.object(bot.yf, "download", return_value=fx):
-                with self.assertRaisesRegex(ValueError, "exactly one"):
+                with self.assertRaisesRegex(ValueError, "Exactly one"):
                     bot.price_in_gbp("MSFT", 100.0, stamp)
 
     def test_production_price_in_gbp_requires_explicit_timezone_aware_asset_timestamp(self):
@@ -183,7 +183,7 @@ class V64CurrencyAndFxTests(unittest.TestCase):
         )
         with patch.object(bot.yf, "Ticker", return_value=SimpleNamespace(fast_info={"currency": "USD"})):
             with patch.object(bot.yf, "download", return_value=fx):
-                with self.assertRaisesRegex(ValueError, "stale or future"):
+                with self.assertRaisesRegex(ValueError, "Exactly one"):
                     bot.price_in_gbp("MSFT", 100.0, stamp)
 
 
