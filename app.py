@@ -70,6 +70,33 @@ if st.button("Test Trading 212 demo connection"):
 # TRADING 212 DEMO ORDER ENTRY — LOCKED BY DEFAULT
 # --------------------------------------------------
 st.subheader("Trading 212 demo orders")
+if st.button("Look up VUSA in official Trading 212 demo instruments", key="t212_lookup_vusa"):
+    try:
+        from trading212_demo import get_demo_instruments
+        if str(st.secrets.get("T212_ENV", "")).lower() != "demo":
+            raise ValueError("T212_ENV must be demo.")
+        instruments = get_demo_instruments(
+            st.secrets["T212_API_KEY"], st.secrets["T212_API_SECRET"]
+        )
+        matches = [
+            item for item in instruments
+            if "vanguard s&p 500" in str(item.get("name", "")).lower()
+            or str(item.get("shortName", "")).upper() in {"VUSA", "VUSA.L"}
+            or str(item.get("ticker", "")).upper() in {"VUSA", "VUSA.L"}
+        ]
+        if matches:
+            st.success("Official Trading 212 demo instrument matches:")
+            st.dataframe([
+                {key: item.get(key) for key in (
+                    "ticker", "name", "shortName", "isin", "currencyCode", "type"
+                )}
+                for item in matches
+            ], use_container_width=True)
+        else:
+            st.warning("No matching VUSA instrument found in this demo account's accessible instrument list.")
+    except Exception as exc:
+        st.error(f"Instrument lookup failed: {exc}")
+
 try:
     demo_writes_enabled = (
         str(st.secrets.get("T212_ENV", "")).lower() == "demo"
