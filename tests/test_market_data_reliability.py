@@ -125,13 +125,25 @@ class MarketDataReliabilityTests(unittest.TestCase):
         self.assertEqual(fx_trading_sessions_elapsed(
             "2026-12-04T17:00:00Z", "2026-12-06T12:00:00Z"), 0)
 
-    def test_fx_rate_never_uses_future_close_and_allows_weekend_age(self):
+    def test_fx_requires_exact_timestamp_and_rejects_weekend_carry_forward(self):
         from research.market_data_reliability import select_fx_for_asset
-        fx = pd.DataFrame({"Close": [0.80, 0.82]},
-            index=pd.to_datetime(["2026-12-04T17:00:00Z", "2026-12-07T17:00:00Z"]))
-        stamp, rate = select_fx_for_asset("2026-12-06T12:00:00Z", fx)
-        self.assertEqual(stamp, pd.Timestamp("2026-12-04T17:00:00Z"))
+        exact = pd.Timestamp("2026-12-07T17:00:00Z")
+        fx = pd.DataFrame({"Close": [0.80]}, index=pd.DatetimeIndex([exact]))
+        stamp, rate = select_fx_for_asset(exact, fx)
+        self.assertEqual(stamp, exact)
         self.assertEqual(rate, 0.80)
+        prior = pd.DataFrame({"Close": [0.80]}, index=pd.DatetimeIndex([exact - pd.Timedelta(days=3)]))
+        with self.assertRaisesRegex(ValueError, "Exactly one"):
+            select_fx_for_asset(exact, prior)
+
+    def test_fx_rejects_same_day_different_time_and_naive_timestamp(self):
+        from research.market_data_reliability import select_fx_for_asset
+        asset = pd.Timestamp("2026-12-07T21:00:00Z")
+        prior = pd.DataFrame({"Close": [0.80]}, index=pd.DatetimeIndex([asset - pd.Timedelta(hours=1)]))
+        with self.assertRaisesRegex(ValueError, "Exactly one"):
+            select_fx_for_asset(asset, prior)
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            select_fx_for_asset("2026-12-07 21:00:00", prior)
 
     def test_london_and_new_york_calendar_holidays_and_different_opens(self):
         import exchange_calendars as xcals
