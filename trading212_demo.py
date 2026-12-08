@@ -69,3 +69,94 @@ def get_demo_account_summary(api_key: str, api_secret: str, timeout: int = 10) -
     if not isinstance(payload, dict):
         raise Trading212DemoError("Trading 212 demo returned an unexpected response.")
     return payload
+
+
+def _demo_post(path: str, payload: dict, api_key: str, api_secret: str, timeout: int = 10) -> dict:
+    """Send one explicitly approved POST to the fixed demo host. Never retries."""
+    if not api_key.strip() or not api_secret.strip():
+        raise Trading212DemoError("Trading 212 demo credentials are missing.")
+    if timeout < 1 or timeout > 30:
+        raise ValueError("timeout must be between 1 and 30 seconds")
+    if not path.startswith("/equity/orders/") or path not in {
+        "/equity/orders/limit", "/equity/orders/stop"
+    }:
+        raise Trading212DemoError("Unsupported demo order endpoint.")
+    token = base64.b64encode(f"{api_key}:{api_secret}".encode()).decode("ascii")
+    request = Request(
+        DEMO_BASE_URL + path,
+        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        headers={
+            "Authorization": f"Basic {token}",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "SAFETRADE-AI-demo-order-gated/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        # Deliberately do not retry: Trading 212 documents order POSTs as
+        # non-idempotent, so a timeout/retry can create a duplicate order.
+        raise Trading212DemoError(
+            f"Trading 212 demo order request returned HTTP {exc.code}. "
+            "Check pending orders before attempting anything again."
+        ) from None
+    except (URLError, TimeoutError):
+        raise Trading212DemoError(
+            "Demo order request outcome is uncertain. Do not retry automatically; "
+            "check pending orders and order history first."
+        ) from None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise Trading212DemoError(
+            "Demo order response was unreadable. Check pending orders before retrying."
+        ) from None
+    if not isinstance(result, dict) or "id" not in result:
+        raise Trading212DemoError(
+            "Demo order response did not contain an order ID. Check order history."
+        )
+    return result
+
+
+def place_demo_limit_buy(
+    api_key: str, api_secret: str, ticker: str, quantity: float,
+    limit_price: float, time_validity: str = "DAY", *, approved: bool = False,
+) -> dict:
+    """Place one limit BUY only after a separate exact-order approval."""
+    if approved is not True:
+        raise Trading212DemoError("Order blocked: explicit approval is required.")
+    if not ticker or not ticker.endswith("_EQ"):
+        raise Trading212DemoError("Use the exact Trading 212 equity ticker from its instruments list.")
+    if quantity <= 0 or limit_price <= 0:
+        raise Trading212DemoError("Quantity and limit price must be positive.")
+    if time_validity not in {"DAY", "GOOD_TILL_CANCEL"}:
+        raise Trading212DemoError("Invalid order time validity.")
+    return _demo_post(
+        "/equity/orders/limit",
+        {"ticker": ticker, "quantity": float(quantity),
+         "limitPrice": float(limit_price), "timeValidity": time_validity},
+        api_key, api_secret,
+    )
+
+
+def place_demo_stop_sell(
+    api_key: str, api_secret: str, ticker: str, quantity: float,
+    stop_price: float, time_validity: str = "GOOD_TILL_CANCEL", *,
+    approved: bool = False,
+) -> dict:
+    """Place one protective stop SELL after the entry fill is confirmed."""
+    if approved is not True:
+        raise Trading212DemoError("Stop order blocked: explicit approval is required.")
+    if not ticker or not ticker.endswith("_EQ"):
+        raise Trading212DemoError("Use the exact Trading 212 equity ticker from its instruments list.")
+    if quantity <= 0 or stop_price <= 0:
+        raise Trading212DemoError("Quantity and stop price must be positive.")
+    if time_validity not in {"DAY", "GOOD_TILL_CANCEL"}:
+        raise Trading212DemoError("Invalid stop order time validity.")
+    return _demo_post(
+        "/equity/orders/stop",
+        {"ticker": ticker, "quantity": -float(quantity),
+         "stopPrice": float(stop_price), "timeValidity": time_validity},
+        api_key, api_secret,
+    )
