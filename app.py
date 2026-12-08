@@ -39,6 +39,33 @@ st.warning(
 )
 
 # --------------------------------------------------
+# --------------------------------------------------
+
+# TRADING 212 DEMO — READ ONLY
+
+# --------------------------------------------------
+st.subheader("Trading 212 demo connection")
+st.caption(
+    "Read-only demo account summary. Fixed demo endpoint; this panel cannot "
+    "place orders or access the live environment."
+)
+
+if st.button("Test Trading 212 demo connection"):
+    try:
+        if str(st.secrets.get("T212_ENV", "")).lower() != "demo":
+            raise ValueError("T212_ENV must be set to demo.")
+        demo_key = st.secrets["T212_API_KEY"]
+        demo_secret = st.secrets["T212_API_SECRET"]
+        from trading212_demo import get_demo_account_summary
+        with st.spinner("Checking Trading 212 demo account..."):
+            summary = get_demo_account_summary(demo_key, demo_secret)
+        st.success("Trading 212 demo connection successful (read-only).")
+        st.json(summary)
+    except KeyError:
+        st.error("Trading 212 demo credentials are missing from Streamlit Secrets.")
+    except Exception as exc:
+        st.error(f"Demo connection not completed: {exc}")
+
 # LOAD EXISTING PAPER ACCOUNT
 # --------------------------------------------------
 
