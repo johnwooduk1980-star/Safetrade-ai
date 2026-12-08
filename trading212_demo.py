@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -128,7 +129,7 @@ def place_demo_limit_buy(
         raise Trading212DemoError("Order blocked: explicit approval is required.")
     if not ticker or not ticker.endswith("_EQ"):
         raise Trading212DemoError("Use the exact Trading 212 equity ticker from its instruments list.")
-    if quantity <= 0 or limit_price <= 0:
+    if not math.isfinite(float(quantity)) or not math.isfinite(float(limit_price)) or quantity <= 0 or limit_price <= 0:
         raise Trading212DemoError("Quantity and limit price must be positive.")
     if time_validity not in {"DAY", "GOOD_TILL_CANCEL"}:
         raise Trading212DemoError("Invalid order time validity.")
@@ -150,7 +151,7 @@ def place_demo_stop_sell(
         raise Trading212DemoError("Stop order blocked: explicit approval is required.")
     if not ticker or not ticker.endswith("_EQ"):
         raise Trading212DemoError("Use the exact Trading 212 equity ticker from its instruments list.")
-    if quantity <= 0 or stop_price <= 0:
+    if not math.isfinite(float(quantity)) or not math.isfinite(float(stop_price)) or quantity <= 0 or stop_price <= 0:
         raise Trading212DemoError("Quantity and stop price must be positive.")
     if time_validity not in {"DAY", "GOOD_TILL_CANCEL"}:
         raise Trading212DemoError("Invalid stop order time validity.")
@@ -160,3 +161,23 @@ def place_demo_stop_sell(
          "stopPrice": float(stop_price), "timeValidity": time_validity},
         api_key, api_secret,
     )
+
+
+def get_demo_positions(api_key: str, api_secret: str, timeout: int = 10):
+    """Fetch current demo positions for protective-stop quantity verification."""
+    if not api_key.strip() or not api_secret.strip():
+        raise Trading212DemoError("Trading 212 demo credentials are missing.")
+    token = base64.b64encode(f"{api_key}:{api_secret}".encode()).decode("ascii")
+    request = Request(
+        DEMO_BASE_URL + "/equity/positions",
+        headers={"Authorization": f"Basic {token}", "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError):
+        raise Trading212DemoError("Could not verify current demo positions.") from None
+    if not isinstance(payload, list):
+        raise Trading212DemoError("Unexpected demo positions response.")
+    return payload
