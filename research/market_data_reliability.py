@@ -126,26 +126,35 @@ def fx_trading_sessions_elapsed(observation_time, asset_time) -> int:
     return count
 
 
-def select_fx_for_asset(asset_time, observations: pd.DataFrame, *, max_trading_sessions=1):
-    """Select latest valid FX close no later than asset time, within open-session age."""
+def select_fx_for_asset(asset_time, observations: pd.DataFrame):
+    """Require one exact, timezone-aware FX close for the asset candle.
+
+    No prior-session, same-day-but-different-time, weekend carry-forward or
+    future observation is accepted. Daily provider bars that cannot prove the
+    eligible market timestamp must fail closed.
+    """
     asset = pd.Timestamp(asset_time)
-    if asset.tzinfo is None:
-        raise ValueError("Asset timestamp must be timezone-aware.")
+    if pd.isna(asset) or asset.tzinfo is None:
+        raise ValueError("Asset timestamp must be valid and timezone-aware.")
+    asset = asset.tz_convert("UTC")
     if not isinstance(observations, pd.DataFrame) or "Close" not in observations:
         raise ValueError("FX provider response is missing Close data.")
-    rates = observations["Close"].dropna()
-    if rates.empty:
-        raise ValueError("FX provider returned no complete closing rates.")
-    candidates = []
+    rates = observations["Close"]
+    if rates.empty or rates.isna().any():
+        raise ValueError("FX provider returned missing closing rates.")
+    matches = []
     for stamp, raw_rate in rates.items():
         timestamp = pd.Timestamp(stamp)
-        timestamp = timestamp.tz_localize("UTC") if timestamp.tzinfo is None else timestamp.tz_convert("UTC")
+        if pd.isna(timestamp) or timestamp.tzinfo is None:
+            raise ValueError("FX observation timestamps must be timezone-aware.")
+        timestamp = timestamp.tz_convert("UTC")
         rate = float(raw_rate)
         if not math.isfinite(rate) or rate <= 0:
             raise ValueError("FX provider returned an invalid rate.")
-        if timestamp <= asset.tz_convert("UTC"):
-            if fx_trading_sessions_elapsed(timestamp, asset) <= max_trading_sessions:
-                candidates.append((timestamp, rate))
-    if not candidates:
-        raise ValueError("FX observation is stale or future-dated for asset candle.")
-    return max(candidates, key=lambda item: item[0])
+        if timestamp == asset:
+            matches.append((timestamp, rate))
+    if len(matches) != 1:
+        raise ValueError(
+            "Exactly one FX observation at the eligible asset timestamp is required."
+        )
+    return matches[0]
