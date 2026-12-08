@@ -670,12 +670,13 @@ def main():
             conversion_status = "GBP_native; no FX conversion required"
         elif currency.upper() == "USD":
             conversion_status = (
-                "BLOCKED_FOR_GBP_RESULTS: 10y daily OHLC does not contain exact "
-                "timestamp FX observations at each eligible asset session close. "
-                "bot.price_in_gbp currently accepts the latest prior FX close within "
-                "one trading session, which is not strict same-timestamp alignment; "
-                "the research-only exact-timestamp converter is tested but is not "
-                "wired into production signal execution."
+                "BLOCKED_FOR_GBP_RESULTS: 10y daily FX OHLC does not establish an "
+                "independently verified FX close at each eligible asset candle timestamp. "
+                "Production bot.price_in_gbp requires an explicit timezone-aware asset "
+                "timestamp and delegates to select_fx_for_asset, which accepts exactly "
+                "one matching timestamp and rejects prior, future, duplicate or naive "
+                "observations. The selector is wired into the production conversion "
+                "path, but this daily provider dataset cannot prove synchronized closes."
             )
         else:
             conversion_status = "BLOCKED: quote currency metadata unresolved or unsupported"
@@ -685,9 +686,11 @@ def main():
             "gbp_conversion_status": conversion_status,
             "fx_policy": "USD conversion requires exactly one FX observation at the exact asset timestamp.",
             "production_fx_policy": (
-                "bot.price_in_gbp delegates to select_fx_for_asset(max_trading_sessions=1); "
-                "a prior same-session observation can be accepted. This is weaker than the "
-                "strict exact-timestamp gate and blocks USD signal authorisation."
+                "bot.price_in_gbp requires an explicit timezone-aware asset timestamp and "
+                "delegates to select_fx_for_asset, which requires exactly one matching "
+                "UTC timestamp. Prior-session and same-day-different-time observations "
+                "are rejected. USD authorisation remains blocked because the daily FX "
+                "provider observations do not independently establish eligible market-close timestamps."
             ),
         }
 
