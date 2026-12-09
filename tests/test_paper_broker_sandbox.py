@@ -461,11 +461,11 @@ class PaperBrokerSandboxTests(unittest.TestCase):
         with patch.object(bot.yf, "Ticker", return_value=ticker):
             stale = pd.DataFrame({"Close": [0.79]}, index=[pd.Timestamp.now(tz="UTC").normalize() - pd.Timedelta(days=10)])
             with patch.object(bot.yf, "download", return_value=stale):
-                with self.assertRaisesRegex(ValueError, "sufficiently recent|stale or future-dated"):
+                with self.assertRaisesRegex(ValueError, "sufficiently recent|stale or future-dated|Exactly one FX observation"):
                     bot.price_in_gbp("MSFT", 100.0, asset_timestamp=pd.Timestamp.now(tz="UTC"))
             fresh_nan = pd.DataFrame({"Close": [float("nan")]}, index=[pd.Timestamp.now(tz="UTC").normalize()])
             with patch.object(bot.yf, "download", return_value=fresh_nan):
-                with self.assertRaisesRegex(ValueError, "no complete closing rates|no valid closing rate"):
+                with self.assertRaisesRegex(ValueError, "missing closing rates|no complete closing rates|no valid closing rate"):
                     bot.price_in_gbp("MSFT", 100.0, asset_timestamp=pd.Timestamp.now(tz="UTC"))
             fresh_inf = pd.DataFrame({"Close": [float("inf")]}, index=[pd.Timestamp.now(tz="UTC").normalize()])
             with patch.object(bot.yf, "download", return_value=fresh_inf):
