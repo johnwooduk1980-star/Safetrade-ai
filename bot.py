@@ -144,6 +144,23 @@ def _completed_daily_candles(df, ticker, now=None):
     return filtered
 
 
+def _session_close_timestamp_utc(ticker, candle_timestamp):
+    """Resolve a daily candle's exchange session close as an aware UTC timestamp."""
+    import exchange_calendars as xcals
+    stamp = pd.Timestamp(candle_timestamp)
+    if pd.isna(stamp):
+        raise ValueError("Daily candle timestamp is invalid.")
+    session_day = stamp.tz_localize(None).normalize() if stamp.tzinfo else stamp.normalize()
+    calendar = xcals.get_calendar(exchange_calendar_for(ticker))
+    if not calendar.is_session(session_day):
+        raise ValueError(f"{ticker} candle date {session_day.date()} is not an exchange session.")
+    session = calendar.date_to_session(session_day, direction="none")
+    close = pd.Timestamp(calendar.session_close(session))
+    if close.tzinfo is None:
+        raise ValueError("Exchange calendar returned a naive session-close timestamp.")
+    return close.tz_convert("UTC")
+
+
 def load_prices(ticker, period="2y"):
     try:
         raw = yf.download(ticker, period=period, interval="1d", auto_adjust=True,
@@ -355,8 +372,10 @@ class PaperBroker:
                 quantity = float(raw_quantity)
                 if not __import__("math").isfinite(quantity) or quantity <= 0:
                     raise ValueError("Position quantity must be a finite positive number.")
-                quote = float(load_prices(ticker)["Close"].iloc[-1])
-                current_gbp = price_in_gbp(ticker, quote)
+                prices = load_prices(ticker)
+                quote = float(prices["Close"].iloc[-1])
+                asset_close = _session_close_timestamp_utc(ticker, prices.index[-1])
+                current_gbp = price_in_gbp(ticker, quote, asset_timestamp=asset_close)
                 if not __import__("math").isfinite(current_gbp) or current_gbp <= 0:
                     raise ValueError("Invalid converted market price.")
                 position_value = quantity * current_gbp

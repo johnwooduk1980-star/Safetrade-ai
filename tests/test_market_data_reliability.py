@@ -179,5 +179,38 @@ class MarketDataReliabilityTests(unittest.TestCase):
                             ny.session_open(pd.Timestamp("2026-07-06")))
 
 
+    def test_msft_and_aapl_are_reconciled_on_nasdaq_calendar(self):
+        self.assertEqual(exchange_calendar_for("MSFT"), "XNAS")
+        self.assertEqual(exchange_calendar_for("AAPL"), "XNAS")
+
+    def test_session_close_timestamp_is_exact_aware_utc_for_nasdaq(self):
+        import exchange_calendars as xcals
+        day = pd.Timestamp("2026-12-08")
+        expected = xcals.get_calendar("XNAS").session_close(day).tz_convert("UTC")
+        self.assertEqual(bot._session_close_timestamp_utc("MSFT", day), expected)
+        self.assertEqual(str(expected.tz), "UTC")
+
+    def test_paperbroker_equity_propagates_asset_session_close_to_fx(self):
+        day = pd.Timestamp("2026-12-08")
+        prices = pd.DataFrame({"Close": [500.0]}, index=pd.DatetimeIndex([day]))
+        state = {"cash": 10.0, "positions": {"MSFT": {"quantity": 1.0}}}
+        expected = bot._session_close_timestamp_utc("MSFT", day)
+        with patch.object(bot, "load_prices", return_value=prices), patch.object(bot, "price_in_gbp", return_value=400.0) as convert:
+            equity = bot.PaperBroker(state).equity()
+        self.assertEqual(equity, 410.0)
+        convert.assert_called_once_with("MSFT", 500.0, asset_timestamp=expected)
+
+    def test_paperbroker_equity_fails_closed_when_fx_bar_cannot_prove_exact_close(self):
+        day = pd.Timestamp("2026-12-08")
+        prices = pd.DataFrame({"Close": [500.0]}, index=pd.DatetimeIndex([day]))
+        fx = pd.DataFrame({"Close": [0.80]}, index=pd.DatetimeIndex([day]))
+        state = {"cash": 10.0, "positions": {"MSFT": {"quantity": 1.0}}}
+        with patch.object(bot, "load_prices", return_value=prices), patch.object(bot.yf, "Ticker") as ticker, patch.object(bot.yf, "download", return_value=fx):
+            ticker.return_value.fast_info = {"currency": "USD"}
+            with self.assertRaisesRegex(RuntimeError, "cannot value MSFT"):
+                bot.PaperBroker(state).equity()
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
