@@ -21,9 +21,9 @@ The artifact contains adjusted OHLCV CSVs only; no raw/unadjusted source files o
 | MSFT-adjusted-ohlc.csv | 2,512 | `eb07e4472c5d3ae43c71a9f14e03ca6391f111c14f47956da043906ebfbce615` |
 | AAPL-adjusted-ohlc.csv | 2,512 | `0ab08ba5bb9b2e3e244e1b1014beae2603add8ad6a9a57ec08887b8e50445e47` |
 | audit.json | 1 | `298016135031bcb5ee1d63488339eef1d39937fec5cd844b7d5267623f150e5c` |
-| indicator-comparison.csv |  | `ebe0d39b0a1739f439699e19bce52fd7e6791e0dc282112b84e021bcb548c22a` |
-| trade-by-trade-ledger.csv |  | `df9ed0e893e59266f474515f6e53b4b990a02d80ef087a6135c8c8fb4954f069` |
-| equity-curves.csv |  | `c7f4eaf6ea942dfad2236b4d9dff1f5b62033d54055407e0d9b062745a854209` |
+| indicator-comparison.csv | 9,406 | `ebe0d39b0a1739f439699e19bce52fd7e6791e0dc282112b84e021bcb548c22a` |
+| trade-by-trade-ledger.csv | 1,005 | `df9ed0e893e59266f474515f6e53b4b990a02d80ef087a6135c8c8fb4954f069` |
+| equity-curves.csv | 18,804 | `c7f4eaf6ea942dfad2236b4d9dff1f5b62033d54055407e0d9b062745a854209` |
 
 The ZIP manifest reports source download at artifact generation time but does not preserve a provider request ID, vendor revision ID, explicit adjustment-factor series, or separately archived raw OHLC. That limits attribution of the anomalies.
 
