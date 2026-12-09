@@ -184,9 +184,12 @@ def indicators(df):
     adx_atr = _wilder_rma(true_range, period)
     smoothed_plus = _wilder_rma(plus_dm, period)
     smoothed_minus = _wilder_rma(minus_dm, period)
-    plus_di = 100 * smoothed_plus / adx_atr.replace(0, float("nan"))
-    minus_di = 100 * smoothed_minus / adx_atr.replace(0, float("nan"))
-    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, float("nan"))
+    plus_di = (100 * smoothed_plus / adx_atr.replace(0, float("nan"))).fillna(0.0)
+    minus_di = (100 * smoothed_minus / adx_atr.replace(0, float("nan"))).fillna(0.0)
+    directional_total = plus_di + minus_di
+    dx = 100 * (plus_di - minus_di).abs() / directional_total.replace(0, float("nan"))
+    # A directionless/flat market has DX=0, not an undefined ADX series.
+    dx = dx.mask(directional_total == 0, 0.0)
     x["adx"] = _wilder_rma(dx, period)
     return x.dropna()
 
