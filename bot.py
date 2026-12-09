@@ -178,12 +178,16 @@ def indicators(df):
     down_move = -x["Low"].diff()
     plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
     minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
-    period = CONFIG["adx_period"]
-    adx_atr = true_range.ewm(alpha=1 / period, adjust=False).mean()
-    plus_di = 100 * plus_dm.ewm(alpha=1 / period, adjust=False).mean() / adx_atr.replace(0, float("nan"))
-    minus_di = 100 * minus_dm.ewm(alpha=1 / period, adjust=False).mean() / adx_atr.replace(0, float("nan"))
+    period = int(CONFIG["adx_period"])
+    if period < 2:
+        raise ValueError("ADX period must be at least 2.")
+    adx_atr = _wilder_rma(true_range, period)
+    smoothed_plus = _wilder_rma(plus_dm, period)
+    smoothed_minus = _wilder_rma(minus_dm, period)
+    plus_di = 100 * smoothed_plus / adx_atr.replace(0, float("nan"))
+    minus_di = 100 * smoothed_minus / adx_atr.replace(0, float("nan"))
     dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, float("nan"))
-    x["adx"] = dx.ewm(alpha=1 / period, adjust=False).mean()
+    x["adx"] = _wilder_rma(dx, period)
     return x.dropna()
 
 
