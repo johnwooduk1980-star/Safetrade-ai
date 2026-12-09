@@ -5,6 +5,8 @@ on:
     branches: [research/paperbroker-xnas-fx-close, v46-v24-independent-ledger-tests, v49-paperbroker-sell-validation, v50-paperbroker-overflow-regressions, v51-paperbroker-position-type-validation, v52-paperbroker-corrupt-position-regressions, v53-paperbroker-cash-ledger-consistency, v54-paperbroker-position-shape-guards, v55-paperbroker-buy-cash-consistency, v56-paperbroker-runtime-cash-domain, v57-paperbroker-position-ledger-alias, v58-trailing-stop-ledger-alias, v59-equity-position-quantity-validation, v60-equity-overflow-and-cash-validation, v61-equity-position-ledger-shape, v63-trading212-demo-foundation]
     paths:
       - "tests/test_paper_broker_sandbox.py"
+      - "tests/test_market_data_reliability.py"
+      - "research/market_data_reliability.py"
       - "bot.py"
       - "app.py"
       - ".github/workflows/paper-broker-sandbox-tests.yml"
@@ -24,3 +26,5 @@ jobs:
           pip install -r requirements.txt
       - name: Run in-memory paper broker regressions (no state file)
         run: python tests/test_paper_broker_sandbox.py -v
+      - name: Run market-data and exact-FX reliability regressions
+        run: python -m unittest tests.test_market_data_reliability -v
