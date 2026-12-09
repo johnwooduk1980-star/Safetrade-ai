@@ -113,6 +113,32 @@ def price_in_gbp(ticker, quote_price):
     return price * rate
 
 
+def _wilder_rma(values, period):
+    """Wilder's RMA with an SMA seed and recursive alpha=1/period updates."""
+    period = int(period)
+    if period < 1:
+        raise ValueError("Wilder period must be positive.")
+    series = pd.Series(values, copy=True, dtype="float64")
+    result = pd.Series(float("nan"), index=series.index, dtype="float64")
+    valid = series.dropna()
+    if len(valid) < period:
+        return result
+    seed_end = valid.index[period - 1]
+    seed = float(valid.iloc[:period].mean())
+    result.loc[seed_end] = seed
+    previous = seed
+    started = False
+    for idx, value in series.items():
+        if idx == seed_end:
+            started = True
+            continue
+        if not started or pd.isna(value):
+            continue
+        previous = ((period - 1) * previous + float(value)) / period
+        result.loc[idx] = previous
+    return result
+
+
 def indicators(df):
     x = df.copy()
     close = x["Close"]
@@ -121,16 +147,15 @@ def indicators(df):
     x["ema_trend"] = close.ewm(span=CONFIG["trend_ema"], adjust=False).mean()
     slope_lookback = CONFIG["trend_slope_lookback"]
     x["ema_trend_rising"] = x["ema_trend"] > x["ema_trend"].shift(slope_lookback)
-    # Wilder RSI: seed with a full-period average, then use alpha=1/period.
-    # Define edge cases explicitly: no losses -> 100; no gains or losses -> 50.
+    # Wilder RSI: SMA-seeded RMA of gains and losses.
     period = int(CONFIG["rsi_period"])
     if period < 2:
         raise ValueError("RSI period must be at least 2.")
     delta = close.diff()
     gains = delta.clip(lower=0)
     losses = (-delta.clip(upper=0))
-    avg_gain = gains.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
-    avg_loss = losses.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
+    avg_gain = _wilder_rma(gains, period)
+    avg_loss = _wilder_rma(losses, period)
     rs = avg_gain / avg_loss.replace(0, float("nan"))
     rsi = 100 - (100 / (1 + rs))
     rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
@@ -143,13 +168,9 @@ def indicators(df):
         (x["High"] - previous_close).abs(),
         (x["Low"] - previous_close).abs(),
     ], axis=1).max(axis=1)
-    # Wilder ATR (RMA), not a simple rolling arithmetic mean.
+    # Wilder ATR: SMA seed followed by recursive Wilder smoothing.
     atr_period = int(CONFIG["atr_period"])
-    if atr_period < 1:
-        raise ValueError("ATR period must be positive.")
-    x["atr"] = true_range.ewm(
-        alpha=1 / atr_period, adjust=False, min_periods=atr_period
-    ).mean()
+    x["atr"] = _wilder_rma(true_range, atr_period)
     x["atr_pct"] = x["atr"] / close
 
     # ADX trend-strength filter for balanced-growth entries
