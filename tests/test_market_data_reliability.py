@@ -24,7 +24,7 @@ class MarketDataReliabilityTests(unittest.TestCase):
         for ticker in ("VUSA.L", "VUAG.L", "MSFT", "AAPL"):
             with self.subTest(ticker=ticker):
                 self.assertIn(ticker, EXCHANGE_CALENDAR_BY_TICKER)
-                self.assertIn(exchange_calendar_for(ticker), ("XLON", "XNYS"))
+                self.assertIn(exchange_calendar_for(ticker), ("XLON", "XNAS"))
 
     def test_unknown_ticker_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "No verified"):
