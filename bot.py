@@ -113,6 +113,32 @@ def price_in_gbp(ticker, quote_price):
     return price * rate
 
 
+def _wilder_rma(values, period):
+    """Wilder's RMA with an SMA seed and recursive alpha=1/period updates."""
+    period = int(period)
+    if period < 1:
+        raise ValueError("Wilder period must be positive.")
+    series = pd.Series(values, copy=True, dtype="float64")
+    result = pd.Series(float("nan"), index=series.index, dtype="float64")
+    valid = series.dropna()
+    if len(valid) < period:
+        return result
+    seed_end = valid.index[period - 1]
+    seed = float(valid.iloc[:period].mean())
+    result.loc[seed_end] = seed
+    previous = seed
+    started = False
+    for idx, value in series.items():
+        if idx == seed_end:
+            started = True
+            continue
+        if not started or pd.isna(value):
+            continue
+        previous = ((period - 1) * previous + float(value)) / period
+        result.loc[idx] = previous
+    return result
+
+
 def indicators(df):
     x = df.copy()
     close = x["Close"]
@@ -121,18 +147,30 @@ def indicators(df):
     x["ema_trend"] = close.ewm(span=CONFIG["trend_ema"], adjust=False).mean()
     slope_lookback = CONFIG["trend_slope_lookback"]
     x["ema_trend_rising"] = x["ema_trend"] > x["ema_trend"].shift(slope_lookback)
+    # Wilder RSI: SMA-seeded RMA of gains and losses.
+    period = int(CONFIG["rsi_period"])
+    if period < 2:
+        raise ValueError("RSI period must be at least 2.")
     delta = close.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1 / CONFIG["rsi_period"], adjust=False).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1 / CONFIG["rsi_period"], adjust=False).mean()
-    rs = gain / loss.replace(0, float("nan"))
-    x["rsi"] = 100 - (100 / (1 + rs))
+    gains = delta.clip(lower=0)
+    losses = (-delta.clip(upper=0))
+    avg_gain = _wilder_rma(gains, period)
+    avg_loss = _wilder_rma(losses, period)
+    rs = avg_gain / avg_loss.replace(0, float("nan"))
+    rsi = 100 - (100 / (1 + rs))
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain == 0), 50.0)
+    x["rsi"] = rsi
+
     previous_close = close.shift(1)
     true_range = pd.concat([
         (x["High"] - x["Low"]).abs(),
         (x["High"] - previous_close).abs(),
         (x["Low"] - previous_close).abs(),
     ], axis=1).max(axis=1)
-    x["atr"] = true_range.rolling(CONFIG["atr_period"]).mean()
+    # Wilder ATR: SMA seed followed by recursive Wilder smoothing.
+    atr_period = int(CONFIG["atr_period"])
+    x["atr"] = _wilder_rma(true_range, atr_period)
     x["atr_pct"] = x["atr"] / close
 
     # ADX trend-strength filter for balanced-growth entries
@@ -140,12 +178,19 @@ def indicators(df):
     down_move = -x["Low"].diff()
     plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
     minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
-    period = CONFIG["adx_period"]
-    adx_atr = true_range.ewm(alpha=1 / period, adjust=False).mean()
-    plus_di = 100 * plus_dm.ewm(alpha=1 / period, adjust=False).mean() / adx_atr.replace(0, float("nan"))
-    minus_di = 100 * minus_dm.ewm(alpha=1 / period, adjust=False).mean() / adx_atr.replace(0, float("nan"))
-    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, float("nan"))
-    x["adx"] = dx.ewm(alpha=1 / period, adjust=False).mean()
+    period = int(CONFIG["adx_period"])
+    if period < 2:
+        raise ValueError("ADX period must be at least 2.")
+    adx_atr = _wilder_rma(true_range, period)
+    smoothed_plus = _wilder_rma(plus_dm, period)
+    smoothed_minus = _wilder_rma(minus_dm, period)
+    plus_di = (100 * smoothed_plus / adx_atr.replace(0, float("nan"))).fillna(0.0)
+    minus_di = (100 * smoothed_minus / adx_atr.replace(0, float("nan"))).fillna(0.0)
+    directional_total = plus_di + minus_di
+    dx = 100 * (plus_di - minus_di).abs() / directional_total.replace(0, float("nan"))
+    # A directionless/flat market has DX=0, not an undefined ADX series.
+    dx = dx.mask(directional_total == 0, 0.0)
+    x["adx"] = _wilder_rma(dx, period)
     return x.dropna()
 
 

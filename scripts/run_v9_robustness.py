@@ -40,14 +40,31 @@ def run_fold(data, cost):
     start_equity = 10000.0
     end_equity = float(curve.iloc[-1])
     stats = _trade_stats(trades)
-    buy_hold = (float(data["Close"].iloc[-1]) / float(data["Close"].iloc[0]) - 1) * 100
+    # Buy-and-hold uses the same first test-session OPEN and final CLOSE,
+    # with the same round-trip proportional costs as the strategy.
+    first_test_open = float(data["Open"].iloc[1])
+    final_test_close = float(data["Close"].iloc[-1])
+    buy_hold_units = start_equity / (first_test_open * (1 + cost))
+    buy_hold_end = buy_hold_units * final_test_close * (1 - cost)
+    buy_hold = (buy_hold_end / start_equity - 1) * 100
+    strategy_return = (end_equity / start_equity - 1) * 100
+    profit_factor = stats["profit_factor"]
+    pf_value = float(profit_factor) if finite(profit_factor) else profit_factor
+    gate_pass = (
+        strategy_return > 0
+        and finite(profit_factor) and float(profit_factor) > 1.20
+        and stats["trade_count"] >= 20
+        and abs(drawdown) <= 5.0
+    )
     return {
-        "strategy_return_pct": (end_equity / start_equity - 1) * 100,
+        "strategy_return_pct": strategy_return,
         "buy_hold_return_pct": buy_hold,
+        "relative_return_vs_buy_hold_pct": strategy_return - buy_hold,
         "max_drawdown_pct": drawdown,
         "trades": stats["trade_count"],
         "win_rate_pct": stats["win_rate_pct"],
-        "profit_factor": stats["profit_factor"] if finite(stats["profit_factor"]) else "infinity",
+        "profit_factor": pf_value if finite(pf_value) else "infinity",
+        "acceptance_gate_passed": gate_pass,
     }
 
 
@@ -111,7 +128,8 @@ def main():
     report = {
         "generated_utc": datetime.now(timezone.utc).isoformat(),
         "mode": "research only; no brokerage access, orders, or paper-state writes",
-        "method": "fixed V7 parameters; three chronological forward folds; no tuning on test windows",
+        "method": "fixed V7 parameters; three chronological forward folds; no tuning on test windows; buy-and-hold enters at first test-session open and exits at final test-session close with matching round-trip costs",
+        "acceptance_gate": "Each fold must have positive strategy return, profit factor > 1.20, at least 20 closed trades and max drawdown no worse than 5%.",
         "cost_scenarios": COST_SCENARIOS,
         "results": results,
         "limitations": [
@@ -147,8 +165,8 @@ def main():
                 f"{scenario['total_trades']} |"
             )
             lines += ["", f"### {item['ticker']} — {scenario['name']}", "",
-                      "| Fold | Dates | Strategy | Buy & hold | Max DD | Trades | PF |",
-                      "|---|---|---:|---:|---:|---:|---:|"]
+                      "| Fold | Dates | Strategy | Buy & hold (same dates/costs) | Relative | Max DD | Trades | PF | Gate |",
+                      "|---|---|---:|---:|---:|---:|---:|---:|---|"]
             for fold in scenario["folds"]:
                 lines.append(
                     f"| {fold['fold']} | {fold['start']} to {fold['end']} | "
