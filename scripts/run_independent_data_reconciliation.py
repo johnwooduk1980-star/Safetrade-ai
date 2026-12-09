@@ -11,10 +11,10 @@ import pandas as pd
 import yfinance as yf
 
 INSTRUMENTS = {
-    "VUSA.L": "vusa.uk",
-    "VUAG.L": "vuag.uk",
-    "MSFT": "msft.us",
-    "AAPL": "aapl.us",
+    "VUSA.L": "VUSA.UK",
+    "VUAG.L": "VUAG.UK",
+    "MSFT": "MSFT.US",
+    "AAPL": "AAPL.US",
 }
 MIN_COMMON_CANDLES = 250
 MAX_OHLC_DIFFERENCE_PCT = 1.0
@@ -42,34 +42,45 @@ def stooq_frame(symbol: str) -> pd.DataFrame:
     request = Request(url, headers={"User-Agent": "SAFETRADE-independent-audit/1.0"})
     with urlopen(request, timeout=30) as response:
         raw = response.read().decode("utf-8")
+    if not raw.lstrip().lower().startswith("date,"):
+        preview = raw[:180].replace("\n", " ")
+        raise ValueError(
+            f"Stooq did not return CSV for {symbol}; response begins: {preview!r}. "
+            "Possible access challenge, rate limit or provider-side block."
+        )
     frame = pd.read_csv(StringIO(raw))
     if frame.empty or not {"Date", "Open", "High", "Low", "Close"}.issubset(frame.columns):
-        raise ValueError(f"Stooq returned an empty or malformed response for {symbol}.")
+        raise ValueError(f"Stooq returned an empty or malformed CSV response for {symbol}.")
     frame["Date"] = pd.to_datetime(frame["Date"], errors="coerce").dt.normalize()
     return frame.set_index("Date")[["Open", "High", "Low", "Close"]].sort_index()
 
 
-def validate_frame(name: str, frame: pd.DataFrame, cutoff) -> pd.DataFrame:
+def validate_frame(name: str, frame: pd.DataFrame, cutoff):
     data = frame.copy()
     index = pd.to_datetime(data.index, errors="coerce")
     if getattr(index, "tz", None) is not None:
         index = index.tz_convert("UTC").tz_localize(None)
     data.index = index.normalize()
-    data = data.loc[data.index < pd.Timestamp(cutoff)]
+    data = data.loc[(~data.index.isna()) & (data.index < pd.Timestamp(cutoff))]
     if data.index.has_duplicates:
-        raise ValueError(f"{name} contains duplicate daily dates.")
-    if data[list(["Open", "High", "Low", "Close"])].isna().any().any():
-        raise ValueError(f"{name} contains missing OHLC values.")
-    values = data[["Open", "High", "Low", "Close"]].astype(float)
-    if (~(values > 0)).any().any():
-        raise ValueError(f"{name} contains non-positive OHLC values.")
-    invalid = (
+        duplicates = int(data.index.duplicated(keep=False).sum())
+        raise ValueError(f"{name} contains {duplicates} rows on duplicate daily dates.")
+    values = data[["Open", "High", "Low", "Close"]].apply(pd.to_numeric, errors="coerce")
+    missing = values.isna().any(axis=1)
+    nonpositive = (values <= 0).any(axis=1)
+    invalid_ohlc = (
         (values["High"] < values[["Open", "Low", "Close"]].max(axis=1))
         | (values["Low"] > values[["Open", "High", "Close"]].min(axis=1))
     )
-    if invalid.any():
-        raise ValueError(f"{name} contains impossible OHLC relationships.")
-    return values
+    rejected = {
+        "missing_ohlc_rows": int(missing.sum()),
+        "nonpositive_ohlc_rows": int((nonpositive & ~missing).sum()),
+        "impossible_ohlc_rows": int((invalid_ohlc & ~missing & ~nonpositive).sum()),
+    }
+    valid = values.loc[~(missing | nonpositive | invalid_ohlc)].copy()
+    if valid.empty:
+        raise ValueError(f"{name} has no valid completed OHLC rows; rejected={rejected}.")
+    return valid, rejected
 
 
 def main() -> None:
@@ -77,8 +88,8 @@ def main() -> None:
     results = []
     for ticker, stooq_symbol in INSTRUMENTS.items():
         try:
-            yahoo = validate_frame("Yahoo", yahoo_frame(ticker), cutoff)
-            stooq = validate_frame("Stooq", stooq_frame(stooq_symbol), cutoff)
+            yahoo, yahoo_rejected = validate_frame("Yahoo", yahoo_frame(ticker), cutoff)
+            stooq, stooq_rejected = validate_frame("Stooq", stooq_frame(stooq_symbol), cutoff)
             common = yahoo.index.intersection(stooq.index).sort_values()
             if len(common) < MIN_COMMON_CANDLES:
                 raise ValueError(
@@ -102,6 +113,8 @@ def main() -> None:
                 "stooq_symbol": stooq_symbol,
                 "status": "PASS" if passed else "FAIL",
                 "common_completed_candles": len(common),
+                "yahoo_rejected_rows": yahoo_rejected,
+                "stooq_rejected_rows": stooq_rejected,
                 "first_common_date": str(common[0].date()),
                 "last_common_date": str(common[-1].date()),
                 "max_ohlc_difference_pct": max_diff,
@@ -114,6 +127,7 @@ def main() -> None:
         "generated_utc": datetime.utcnow().isoformat() + "Z",
         "mode": "read-only market-data reconciliation; no broker access or order placement",
         "providers": ["Yahoo Finance", "Stooq"],
+        "invalid_rows_policy": "Invalid OHLC rows are excluded from comparison and explicitly counted; duplicate dates fail closed.",
         "cutoff_exclusive_london_date": str(cutoff),
         "minimum_common_completed_candles": MIN_COMMON_CANDLES,
         "maximum_ohlc_difference_pct": MAX_OHLC_DIFFERENCE_PCT,
