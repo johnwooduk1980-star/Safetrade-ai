@@ -121,18 +121,35 @@ def indicators(df):
     x["ema_trend"] = close.ewm(span=CONFIG["trend_ema"], adjust=False).mean()
     slope_lookback = CONFIG["trend_slope_lookback"]
     x["ema_trend_rising"] = x["ema_trend"] > x["ema_trend"].shift(slope_lookback)
+    # Wilder RSI: seed with a full-period average, then use alpha=1/period.
+    # Define edge cases explicitly: no losses -> 100; no gains or losses -> 50.
+    period = int(CONFIG["rsi_period"])
+    if period < 2:
+        raise ValueError("RSI period must be at least 2.")
     delta = close.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1 / CONFIG["rsi_period"], adjust=False).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1 / CONFIG["rsi_period"], adjust=False).mean()
-    rs = gain / loss.replace(0, float("nan"))
-    x["rsi"] = 100 - (100 / (1 + rs))
+    gains = delta.clip(lower=0)
+    losses = (-delta.clip(upper=0))
+    avg_gain = gains.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
+    avg_loss = losses.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
+    rs = avg_gain / avg_loss.replace(0, float("nan"))
+    rsi = 100 - (100 / (1 + rs))
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain == 0), 50.0)
+    x["rsi"] = rsi
+
     previous_close = close.shift(1)
     true_range = pd.concat([
         (x["High"] - x["Low"]).abs(),
         (x["High"] - previous_close).abs(),
         (x["Low"] - previous_close).abs(),
     ], axis=1).max(axis=1)
-    x["atr"] = true_range.rolling(CONFIG["atr_period"]).mean()
+    # Wilder ATR (RMA), not a simple rolling arithmetic mean.
+    atr_period = int(CONFIG["atr_period"])
+    if atr_period < 1:
+        raise ValueError("ATR period must be positive.")
+    x["atr"] = true_range.ewm(
+        alpha=1 / atr_period, adjust=False, min_periods=atr_period
+    ).mean()
     x["atr_pct"] = x["atr"] / close
 
     # ADX trend-strength filter for balanced-growth entries
