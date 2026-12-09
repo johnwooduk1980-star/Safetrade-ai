@@ -161,13 +161,19 @@ class MarketDataReliabilityTests(unittest.TestCase):
         self.assertEqual(fx_trading_sessions_elapsed(
             "2026-12-04T17:00:00Z", "2026-12-06T12:00:00Z"), 0)
 
-    def test_fx_rate_never_uses_future_close_and_allows_weekend_age(self):
+    def test_exact_fx_selector_rejects_prior_weekend_close_and_future_close(self):
         from research.market_data_reliability import select_fx_for_asset
         fx = pd.DataFrame({"Close": [0.80, 0.82]},
             index=pd.to_datetime(["2026-12-04T17:00:00Z", "2026-12-07T17:00:00Z"]))
-        stamp, rate = select_fx_for_asset("2026-12-06T12:00:00Z", fx)
-        self.assertEqual(stamp, pd.Timestamp("2026-12-04T17:00:00Z"))
-        self.assertEqual(rate, 0.80)
+        with self.assertRaisesRegex(ValueError, "Exactly one"):
+            select_fx_for_asset("2026-12-06T12:00:00Z", fx)
+        with self.assertRaisesRegex(ValueError, "Exactly one"):
+            select_fx_for_asset("2026-12-05T12:00:00Z", fx)
+        exact = pd.DataFrame({"Close": [0.81]},
+            index=pd.to_datetime(["2026-12-06T12:00:00Z"]))
+        stamp, rate = select_fx_for_asset("2026-12-06T12:00:00Z", exact)
+        self.assertEqual(stamp, pd.Timestamp("2026-12-06T12:00:00Z"))
+        self.assertEqual(rate, 0.81)
 
     def test_london_and_new_york_calendar_holidays_and_different_opens(self):
         import exchange_calendars as xcals
