@@ -145,7 +145,11 @@ def _completed_daily_candles(df, ticker, now=None):
 
 
 def _session_close_timestamp_utc(ticker, candle_timestamp):
-    """Resolve a daily candle's exchange session close as an aware UTC timestamp."""
+    """Resolve a daily candle's exchange session close as an aware UTC timestamp.
+
+    This exact close is passed into FX selection; daily date labels are never
+    treated as proof of an aligned FX observation.
+    """
     import exchange_calendars as xcals
     stamp = pd.Timestamp(candle_timestamp)
     if pd.isna(stamp):
