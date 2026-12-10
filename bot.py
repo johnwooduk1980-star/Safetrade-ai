@@ -260,17 +260,40 @@ class PaperBroker:
         return total
 
     def _risk_locked(self):
+        import math
+
         today = str(date.today())
-        equity = self.equity()
+        try:
+            equity = float(self.equity())
+        except (TypeError, ValueError, OverflowError):
+            self.state["locked"] = True
+            return True
+        if not math.isfinite(equity) or equity < 0:
+            self.state["locked"] = True
+            return True
+
         if self.state.get("day") != today:
             self.state["day"] = today
             self.state["day_start_equity"] = equity
             self.state["locked"] = False
-        peak = max(float(self.state.get("peak_equity", equity)), equity)
+        try:
+            previous_peak = float(self.state.get("peak_equity", equity))
+            day_start_raw = float(self.state.get("day_start_equity", equity))
+        except (TypeError, ValueError, OverflowError):
+            self.state["locked"] = True
+            return True
+        if (not math.isfinite(previous_peak) or not math.isfinite(day_start_raw)
+                or previous_peak <= 0 or day_start_raw <= 0):
+            self.state["locked"] = True
+            return True
+
+        peak = max(previous_peak, equity)
         self.state["peak_equity"] = peak
-        day_start = max(float(self.state.get("day_start_equity", equity)), 1.0)
-        daily_loss = (day_start - equity) / day_start
-        drawdown = (peak - equity) / max(peak, 1.0)
+        # Use a near-zero denominator guard, not a £1 floor: the latter
+        # materially overstates losses on small paper accounts.
+        denominator_floor = 1e-12
+        daily_loss = (day_start_raw - equity) / max(day_start_raw, denominator_floor)
+        drawdown = (peak - equity) / max(peak, denominator_floor)
         if daily_loss >= CONFIG["daily_loss_limit"] or drawdown >= CONFIG["max_drawdown"]:
             self.state["locked"] = True
         return bool(self.state.get("locked"))
@@ -309,20 +332,59 @@ class PaperBroker:
         return float(position["stop"])
 
     def sell(self, ticker, price_gbp, reason):
-        position = self.positions.pop(ticker, None)
-        if not position:
+        # Validate every input and derived ledger value before removing the
+        # position. A bad quote or corrupted position must never destroy a
+        # holding or write NaN/negative cash into the paper account.
+        import math
+
+        position = self.positions.get(ticker)
+        if not isinstance(position, dict):
             return False
-        gross = float(position["quantity"]) * price_gbp
-        proceeds = gross * (1 - CONFIG["cost_per_side"])
-        pnl = proceeds - float(position["cost"])
-        self.cash += proceeds
-        self.state.setdefault("trades", []).append({
-            "date": str(date.today()), "ticker": ticker,
-            "entry": round(float(position["entry"]), 4),
-            "exit": round(price_gbp, 4),
-            "quantity": round(float(position["quantity"]), 6),
-            "pnl": round(pnl, 2), "reason": reason,
-        })
+        if isinstance(price_gbp, bool):
+            return False
+        try:
+            exit_price = float(price_gbp)
+            fee = float(CONFIG["cost_per_side"])
+            quantity = float(position["quantity"])
+            entry_price = float(position["entry"])
+            entry_cost = float(position["cost"])
+            cash = float(self.cash)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+        values = (exit_price, fee, quantity, entry_price, entry_cost, cash)
+        if not all(math.isfinite(value) for value in values):
+            return False
+        if (exit_price <= 0 or fee < 0 or fee >= 1 or quantity <= 0
+                or entry_price <= 0 or entry_cost < 0 or cash < 0):
+            return False
+
+        gross = quantity * exit_price
+        proceeds = gross * (1 - fee)
+        pnl = proceeds - entry_cost
+        new_cash = cash + proceeds
+        if not all(math.isfinite(value) for value in (gross, proceeds, pnl, new_cash)):
+            return False
+        if proceeds < 0 or new_cash < 0:
+            return False
+        trades = self.state.setdefault("trades", [])
+        if not isinstance(trades, list):
+            return False
+        try:
+            reason_text = str(reason)
+            trade_record = {
+                "date": str(date.today()), "ticker": ticker,
+                "entry": round(entry_price, 4),
+                "exit": round(exit_price, 4),
+                "quantity": round(quantity, 6),
+                "pnl": round(pnl, 2), "reason": reason_text,
+            }
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+        # Mutate only after all calculations and ledger structures validate.
+        self.positions.pop(ticker)
+        self.cash = new_cash
+        trades.append(trade_record)
         self.state["cash"] = self.cash
         return True
 
