@@ -88,3 +88,28 @@ A direct Stooq CSV attempt from the isolated runtime failed at DNS/network resol
 - Overall: **NO-GO / NO TRADE**.
 
 No production paper-account state was accessed. No broker request, order, merge, deployment, AWS operation or production configuration change was made. V24 remains rejected. The approved risk settings remain unchanged.
+
+
+## 2026-12-10 04:38 UTC — code-level missing-observation review
+
+This addendum is a static inspection of the reference implementation at the current branch head; it is **not** a new numerical audit or a passing test run.
+
+The existing reference helper has materially different missing-value behaviour across indicators:
+
+- `recursive_ewm` emits NaN at a non-finite input but retains its prior finite state. The next finite input resumes from that pre-gap state. Thus a missing observation is not a reset, and later values can carry smoothing state across an unobserved session.
+- The RSI gain/loss series inherit NaN from `close.diff()` at a missing close. Because `recursive_ewm` skips non-finite inputs without clearing state, RSI resumes using pre-gap average gain/loss state. This is a carry-forward recurrence, not an independently specified gap policy.
+- ADX's smoothed true range and directional-movement recurrences use the same helper, so they also resume from pre-gap state after a non-finite input.
+- `wilder_atr_reference` refuses a non-contiguous initial seed. After a later non-finite true-range value it sets its internal state to NaN; the current recurrence then remains NaN for all subsequent finite values. This is fail-closed but has no documented reseeding/recovery rule.
+- Production ATR uses a rolling SMA with `min_periods=period`; missing values can suppress outputs until a full valid window is present again. This is not equivalent to the reference Wilder ATR gap behaviour.
+- `true_range_reference` uses row-wise maximum with `skipna=True`; when previous close is missing, it can still return high-low for that row. The policy for a missing prior close must be explicit before treating this as a complete true-range observation.
+
+These behaviours demonstrate why “overnight price gap” fixtures alone are insufficient. The audit must separately test (1) a valid session with a large overnight price gap, (2) an absent expected session/row, (3) a row with missing close but otherwise present OHLC, and (4) recovery after one or multiple missing observations. Each test must assert the intended reset, carry, reseed or rejection policy for EMA, RSI, ATR and ADX. Do not change production semantics as part of this documentation review.
+
+### Required follow-up before numerical acceptance
+
+1. Add deterministic fixtures for a single missing close, an entirely missing expected session, consecutive missing observations, and recovery after the gap.
+2. Assert production and reference output masks as well as numeric values; compare NaN locations explicitly.
+3. Specify whether each indicator resets, carries state, reseeds after a complete warm-up, or rejects the segment. Do not infer the policy from library defaults.
+4. Re-run the V64 workflow on the then-current branch head and inspect the completed job log and artifact. A successful run on an earlier SHA does not validate a later documentation or code commit.
+5. Keep all historical price, exchange-calendar, corporate-action and FX blockers in force. No strategy or trading acceptance conclusion follows from these code-level observations.
+
