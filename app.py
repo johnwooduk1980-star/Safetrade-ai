@@ -15,6 +15,7 @@ from bot import (
     price_in_gbp,
     run_backtest,
     save_state,
+    STATE_FILE,
 )
 
 # --------------------------------------------------
@@ -75,6 +76,24 @@ state.setdefault("last_scan", [])
 state.setdefault("last_scan_date", "Not scanned yet")
 
 broker = PaperBroker(state)
+
+# --------------------------------------------------
+# EXPORT CURRENT PAPER ACCOUNT (READ-ONLY)
+# --------------------------------------------------
+
+if STATE_FILE.is_file():
+    st.download_button(
+        "Download paper account (paper_state.json)",
+        data=STATE_FILE.read_text(encoding="utf-8"),
+        file_name="paper_state.json",
+        mime="application/json",
+        help="Downloads the persisted paper account file without modifying it.",
+    )
+else:
+    st.warning(
+        "No persisted paper_state.json file was found. "
+        "The default £50 account values are not an exported account backup."
+    )
 
 # --------------------------------------------------
 # SIDEBAR SETTINGS
