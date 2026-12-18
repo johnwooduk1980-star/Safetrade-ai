@@ -286,6 +286,9 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
     unadjusted_missing = sorted(expected - unadjusted_observed_sessions)
     audit = pd.DataFrame(records)
     excluded = audit.loc[audit["excluded_from_backtest"]].copy()
+    range_values = pd.to_numeric(audit["adjusted_ohlc_range_violation_amount"], errors="coerce")
+    finite_range_inversions = np.isfinite(range_values.to_numpy(dtype=float)) & (range_values.to_numpy(dtype=float) > 0)
+    nonfinite_ohlc = ~np.isfinite(range_values.to_numpy(dtype=float))
     return audit, excluded, {
         "calendar": calendar.name,
         "first_source_date": first.isoformat(),
@@ -303,7 +306,12 @@ def build_observation_audit(ticker, adjusted, unadjusted, calendar, now_utc):
         "zero_volume_rows": int((audit["volume_flag"] == "zero").sum()),
         "volume_le_one_rows": int(audit["volume_flag"].isin(["zero", "low_le_one"]).sum()),
         "invalid_adjusted_ohlc_rows": int((~audit["adjusted_ohlc_valid"]).sum()),
-        "exact_range_violations": int(audit["adjusted_ohlc_exact_range_violation"].sum()),
+        # Keep finite range inversions separate from missing/non-finite OHLC.
+        # The legacy flag also marks non-finite rows (their violation is inf),
+        # so it must not be presented as a pure range-inversion count.
+        "finite_ohlc_range_inversion_rows": int(finite_range_inversions.sum()),
+        "nonfinite_ohlc_rows": int(nonfinite_ohlc.sum()),
+        "legacy_exact_range_violation_flags_including_nonfinite": int(audit["adjusted_ohlc_exact_range_violation"].sum()),
         "machine_precision_rounding_only_rows": int(audit["adjusted_ohlc_fp_rounding_only"].sum()),
         "adjustment_classification_counts": audit["adjustment_classification"].value_counts(dropna=False).to_dict(),
         "volume_flag_counts": audit["volume_flag"].value_counts(dropna=False).to_dict(),
