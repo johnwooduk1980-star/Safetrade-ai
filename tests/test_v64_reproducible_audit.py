@@ -222,6 +222,9 @@ class V64MissingObservationPolicyTests(unittest.TestCase):
     def test_indicator_gap_fixture_keeps_output_masks_explicit(self):
         frame = make_frame(np.arange(1.0, 46.0))
         frame.iloc[20, frame.columns.get_loc("Close")] = np.nan
+        # Resume with a genuine down move so RSI has both gain and loss
+        # observations; a monotonic all-gain fixture correctly remains NaN.
+        frame.iloc[22, frame.columns.get_loc("Close")] = 21.0
         result = reference_indicators(frame, bot.CONFIG)
         # Recursive EMA/RSI/ADX emit NaN at the missing input then resume
         # from pre-gap state; rolling SMA ATR requires a fresh full window.
