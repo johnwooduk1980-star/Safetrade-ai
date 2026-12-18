@@ -13,6 +13,8 @@ sys.path.insert(0, str(ROOT))
 
 import bot
 from research.fx_timestamp_alignment import convert_quote_to_gbp_exact
+from research.market_data_reliability import exchange_calendar_for
+import exchange_calendars as xcals
 from research.v64_audit_reference import (
     reference_indicators,
     true_range_reference,
@@ -185,6 +187,26 @@ class V64CurrencyAndFxTests(unittest.TestCase):
             with patch.object(bot.yf, "download", return_value=fx):
                 with self.assertRaisesRegex(ValueError, "Exactly one"):
                     bot.price_in_gbp("MSFT", 100.0, stamp)
+
+
+class V64ExchangeCalendarMappingTests(unittest.TestCase):
+    def test_approved_watchlist_uses_requested_venue_codes(self):
+        self.assertEqual(exchange_calendar_for("VUSA.L"), "XLON")
+        self.assertEqual(exchange_calendar_for("VUAG.L"), "XLON")
+        self.assertEqual(exchange_calendar_for("MSFT"), "XNAS")
+        self.assertEqual(exchange_calendar_for("AAPL"), "XNAS")
+
+    def test_xnas_library_alias_is_explicit_and_schedule_equivalent(self):
+        # exchange_calendars 4.x currently resolves XNAS to its XNYS
+        # implementation. Pin that alias rather than silently reporting
+        # the requested XNAS code as XNYS.
+        nasdaq = xcals.get_calendar("XNAS")
+        nyse = xcals.get_calendar("XNYS")
+        self.assertEqual(nasdaq.name, "XNYS")
+        start, end = pd.Timestamp("2025-01-01"), pd.Timestamp("2026-12-31")
+        nasdaq_sessions = list(nasdaq.sessions_in_range(start, end))
+        nyse_sessions = list(nyse.sessions_in_range(start, end))
+        self.assertEqual(nasdaq_sessions, nyse_sessions)
 
 
 if __name__ == "__main__":
