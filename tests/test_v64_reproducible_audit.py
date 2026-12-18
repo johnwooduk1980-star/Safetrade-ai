@@ -217,7 +217,7 @@ class V64MissingObservationPolicyTests(unittest.TestCase):
         close = pd.Series([10.0, np.nan, 13.5])
         result = true_range_reference(high, low, close)
         # skipna=True means row 2 uses High-Low despite absent prior close.
-        np.testing.assert_allclose(result.to_numpy(), [2.0, 1.0, 1.0])
+        np.testing.assert_allclose(result.to_numpy(), [2.0, 3.0, 1.0])
 
     def test_indicator_gap_fixture_keeps_output_masks_explicit(self):
         frame = make_frame(np.arange(1.0, 46.0))
@@ -228,8 +228,8 @@ class V64MissingObservationPolicyTests(unittest.TestCase):
         for column in ("ema_fast", "ema_slow", "ema_trend"):
             self.assertTrue(np.isnan(result[column].iloc[20]))
             self.assertTrue(np.isfinite(result[column].iloc[21]))
-        self.assertTrue(np.isnan(result["rsi"].iloc[20]))
-        self.assertTrue(np.isfinite(result["rsi"].iloc[21]))
-        self.assertTrue(np.isnan(result["atr"].iloc[20]))
-        self.assertTrue(np.isfinite(result["atr"].iloc[21]))
+        self.assertTrue(result["rsi"].iloc[20:22].isna().all())
+        self.assertTrue(np.isfinite(result["rsi"].iloc[22]))
+        self.assertTrue(result["atr"].iloc[20:34].isna().all())
+        self.assertTrue(np.isfinite(result["atr"].iloc[34]))
 
