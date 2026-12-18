@@ -221,7 +221,10 @@ class V64MissingObservationPolicyTests(unittest.TestCase):
 
     def test_indicator_gap_fixture_keeps_output_masks_explicit(self):
         frame = make_frame(np.arange(1.0, 46.0))
-        frame.iloc[20, frame.columns.get_loc("Close")] = np.nan
+        # Make the entire OHLC observation absent. A missing Close alone
+        # still leaves High-Low available for true range, so it must not
+        # be used to assert an ATR rolling-window reset.
+        frame.iloc[20, :] = np.nan
         # Resume with a genuine down move so RSI has both gain and loss
         # observations; a monotonic all-gain fixture correctly remains NaN.
         frame.iloc[22, frame.columns.get_loc("Close")] = 21.0
