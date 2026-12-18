@@ -16,8 +16,8 @@ import pandas as pd
 EXCHANGE_CALENDAR_BY_TICKER: Mapping[str, str] = {
     "VUSA.L": "XLON",
     "VUAG.L": "XLON",
-    "MSFT": "XNYS",
-    "AAPL": "XNYS",
+    "MSFT": "XNAS",
+    "AAPL": "XNAS",
     "NVDA": "XNYS",
     "AMZN": "XNYS",
     "GOOGL": "XNYS",
