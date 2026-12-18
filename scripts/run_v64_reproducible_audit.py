@@ -523,6 +523,11 @@ def main():
         observations, excluded, calendar_audit = build_observation_audit(
             ticker, adjusted, unadjusted, calendar, now_utc
         )
+        # Record both the requested venue code and the library's resolved
+        # calendar name. exchange_calendars currently aliases XNAS to XNYS;
+        # the audit must not silently label the requested venue as XNYS.
+        calendar_audit["calendar_requested"] = calendar_name
+        calendar_audit["calendar_library_resolved"] = calendar.name
         observations.to_csv(OUT / f"{ticker.replace('.', '_')}-source-observations.csv", index=False)
         excluded.to_csv(OUT / f"{ticker.replace('.', '_')}-excluded-rows.csv", index=False)
         observation_rows.append(observations)
