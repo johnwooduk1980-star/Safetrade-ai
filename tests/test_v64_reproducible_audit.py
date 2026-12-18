@@ -189,3 +189,47 @@ class V64CurrencyAndFxTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class V64MissingObservationPolicyTests(unittest.TestCase):
+    """Pin explicit gap semantics; a missing session is not an overnight price gap."""
+
+    def test_recursive_ewm_carries_state_across_missing_observation(self):
+        from research.v64_audit_reference import recursive_ewm
+        result = recursive_ewm([1.0, 2.0, np.nan, 4.0], 0.5)
+        np.testing.assert_allclose(
+            result.to_numpy(), [1.0, 1.5, np.nan, 2.75],
+            equal_nan=True, rtol=0, atol=1e-12,
+        )
+
+    def test_wilder_atr_rejects_noncontiguous_initial_seed(self):
+        result = wilder_atr_reference([1.0, np.nan, 2.0, 3.0], 2)
+        self.assertTrue(result.isna().all())
+
+    def test_wilder_atr_does_not_reseed_after_internal_gap(self):
+        result = wilder_atr_reference([1.0, 2.0, 3.0, np.nan, 4.0, 5.0], 2)
+        self.assertAlmostEqual(float(result.iloc[1]), 1.5)
+        self.assertAlmostEqual(float(result.iloc[2]), 2.25)
+        self.assertTrue(result.iloc[3:].isna().all())
+
+    def test_true_range_uses_intraday_range_when_previous_close_missing(self):
+        high = pd.Series([11.0, 13.0, 14.0])
+        low = pd.Series([9.0, 12.0, 13.0])
+        close = pd.Series([10.0, np.nan, 13.5])
+        result = true_range_reference(high, low, close)
+        # skipna=True means row 2 uses High-Low despite absent prior close.
+        np.testing.assert_allclose(result.to_numpy(), [2.0, 1.0, 1.0])
+
+    def test_indicator_gap_fixture_keeps_output_masks_explicit(self):
+        frame = make_frame(np.arange(1.0, 46.0))
+        frame.iloc[20, frame.columns.get_loc("Close")] = np.nan
+        result = reference_indicators(frame, bot.CONFIG)
+        # Recursive EMA/RSI/ADX emit NaN at the missing input then resume
+        # from pre-gap state; rolling SMA ATR requires a fresh full window.
+        for column in ("ema_fast", "ema_slow", "ema_trend"):
+            self.assertTrue(np.isnan(result[column].iloc[20]))
+            self.assertTrue(np.isfinite(result[column].iloc[21]))
+        self.assertTrue(np.isnan(result["rsi"].iloc[20]))
+        self.assertTrue(np.isfinite(result["rsi"].iloc[21]))
+        self.assertTrue(np.isnan(result["atr"].iloc[20]))
+        self.assertTrue(np.isfinite(result["atr"].iloc[21]))
+
