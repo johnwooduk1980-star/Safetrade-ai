@@ -104,3 +104,24 @@ VUSA.L and VUAG.L are reported as GBP-native by provider metadata; no conversion
 6. Only after every data gate passes, run the unchanged strategy on the frozen periods, three chronological OOS periods, all requested per-side cost cases and matching-cost buy-and-hold benchmarks.
 
 No AWS resources were configured or tested. PR #7 remains draft. The Streamlit Community Cloud export remains outstanding; protected production `paper_state.json` was not accessed or changed. Approved risk settings remain unchanged: 0.5% risk/trade, 1% daily loss limit, 20% max position allocation, 5% max drawdown. V24 remains rejected.
+
+
+## Follow-up source-access review — 2026-12-19
+
+### Lawful no-account candidates
+
+- Market History documents a no-key daily OHLCV preview for US stocks with up to two years of dated history, including AAPL/MSFT. This is a promising lawful candidate for the US equity leg, but it is limited to a rolling two-year window and was not downloaded or hash-verified in this review. It does not yet prove complete coverage of the frozen research period. Documentation: https://getmarkethistory.com/docs/guides/download-historical-price-data/ and https://getmarkethistory.com/docs/quickstart.
+- The same provider documents London listings in its `stocks/global` dataset priced in GBX, but its no-key dated-range preview is explicitly limited to `stocks/us` and crypto; other datasets return only the newest 100 daily rows without a key. Therefore this does not meet the full-history requirement for VUSA/VUAG. Documentation: https://getmarkethistory.com/docs/coverage/ and https://getmarkethistory.com/docs/api/reference.
+- The Market History documentation requires an account/key for broader ranges and intraday/bulk access. No account or key will be created or requested. Its public sample endpoints are fixed samples (up to 100 rows), not a full historical feed.
+- Publicly described FX products with millisecond/tick timestamps are available from commercial providers (for example Tick Data); these are not established as free no-account downloads. TraderMade describes free limited hourly history but the surfaced API examples require a key and hourly bars do not prove an exact US-close observation. These are not accepted as exact-close FX evidence. References: https://www.tickdata.com/product/historical-forex-data/ and https://www.tradermade.com/blog/how-to-get-forex-historical-data.
+
+### Result
+
+No full four-instrument independent dataset has been retrieved in this follow-up. AAPL/MSFT have a credible no-key two-year daily-data candidate to test in a controlled download, but it must still be retrieved, hashed, calendar-reconciled and compared row-by-row with the existing source. VUSA/VUAG full history remains blocked by the no-key range restriction found in the public documentation. Exact timestamped USD/GBP tick evidence remains outstanding. No row has been repaired, interpolated or silently discarded; no backtest was rerun.
+
+### Next implementation steps
+
+1. Test the no-key AAPL/MSFT daily endpoint as a raw source retrieval, preserve response bytes, request URL, UTC retrieval time, row count and SHA-256, then independently validate all bars and calendars.
+2. Search for a lawful no-account full-history LSE ETF OHLC source; do not use transformed Yahoo outputs or fixed 100-row previews as independent history.
+3. Find a no-account timestamped USD/GBP tick source with coverage of the full OOS date range; only exact timestamp matches to the US regular-session close may be used.
+4. Keep production execution dates and fee-component reconciliation open until the production ledger exposes or exports the individual execution events through an approved non-production route.
