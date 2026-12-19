@@ -125,3 +125,43 @@ No full four-instrument independent dataset has been retrieved in this follow-up
 2. Search for a lawful no-account full-history LSE ETF OHLC source; do not use transformed Yahoo outputs or fixed 100-row previews as independent history.
 3. Find a no-account timestamped USD/GBP tick source with coverage of the full OOS date range; only exact timestamp matches to the US regular-session close may be used.
 4. Keep production execution dates and fee-component reconciliation open until the production ledger exposes or exports the individual execution events through an approved non-production route.
+
+
+## Explicit review of originally specified workflow artifact — 2026-12-19
+
+The originally specified workflow and artifact were retrieved directly from GitHub and the ZIP was downloaded and inspected in this review:
+
+- Workflow: https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/47863153265
+- Workflow head: `95a953e9bf21ccf5510dbe5825cf0d1e039d1ca1` (2026-12-07; not current branch HEAD).
+- Artifact ID: `16079447798`; name: `safetrade-v64-reproducible-audit`; created `2026-12-07T16:11:10Z`; 1,268,715 bytes as reported by GitHub; not expired at review.
+- Downloaded ZIP SHA-256: `8cd32669a87575194cc60fd6d4db5b2cf3aa6c67044f5672b2ad912297292c53`.
+- ZIP contained eight files: four adjusted OHLC CSVs, `audit.json`, `equity-curves.csv`, `indicator-comparison.csv`, and `trade-by-trade-ledger.csv`. It did not contain raw unadjusted files, a missing-session CSV, or a separate excluded-row file.
+
+### Raw artifact integrity checks
+
+| File | Rows | Date range | Duplicate dates | Invalid OHLC range rows | SHA-256 |
+|---|---:|---|---:|---:|---|
+| VUSA_L-adjusted-ohlc.csv | 2,523 | 2016-12-07 to 2026-12-04 | 0 | 36 | `aa31a4b150deb7627aac56f3bad73c27047801cdb64609bcdf721ab11e74c342` |
+| VUAG_L-adjusted-ohlc.csv | 1,911 | 2019-05-14 to 2026-12-04 | 0 | 161 | `f5718f2b500b86f9fb1684eb01fa63f7583eca78b8253678c34f1a8d6c3257f3` |
+| MSFT-adjusted-ohlc.csv | 2,512 | 2016-12-07 to 2026-12-04 | 0 | 0 | `eb07e4472c5d3ae43c71a9f14e03ca6391f111c14f47956da043906ebfbce615` |
+| AAPL-adjusted-ohlc.csv | 2,512 | 2016-12-07 to 2026-12-04 | 0 | 0 | `0ab08ba5bb9b2e3e244e1b1014beae2603add8ad6a9a57ec08887b8e50445e47` |
+
+The downloaded ZIP SHA-256 exactly matches the digest returned in GitHub's artifact listing. These hashes are for the downloaded artifact ZIP and its four extracted CSV payloads; they are not evidence of independent market-data provenance.
+
+### Material audit-evidence defect
+
+The artifact's `audit.json` labels the ETF series as having zero excluded incomplete/invalid rows, while direct validation of the CSV payloads finds 36 VUSA.L and 161 VUAG.L OHLC range violations. Thus the artifact's own `valid_completed_bars` / `excluded_incomplete_or_invalid_rows` counts do not reconcile to its delivered adjusted OHLC files. The prior artifact-level "0 excluded" metadata must not be treated as valid evidence.
+
+The VUAG.L payload contains 45 zero-volume rows and one volume-one row. VUSA.L contains no zero-volume or volume-one rows. All these observations remain in the delivered CSV; this review has not repaired or removed them. The VUSA/VUAG OHLC anomalies cannot be attributed to adjustment logic from this artifact alone because only adjusted CSVs are present. The provider is Yahoo Finance via yfinance, as stated in `audit.json`; a genuinely independent venue source is still needed to classify the anomalies.
+
+### Calendar and indicator limitations
+
+The artifact's eight-file inventory contains no explicit expected-session/missing-session list, so it cannot independently evidence the previously identified XLON gaps (2025-10-24, 2026-03-06, 2026-12-17). The delivered adjusted files end on 2026-12-04. No later candle freshness can be inferred from this artifact.
+
+The indicator comparison reports zero maximum numerical differences where values overlap, but the artifact itself records missing independent values (RSI 1–3 rows by ticker, ATR 13 rows by ticker, ADX 1 row by ticker). It also states that the independent reference intentionally uses the same stated formulas. This is reproducibility evidence, not an independent confirmation of canonical indicator definitions. The documented production ATR is simple rolling SMA rather than Wilder smoothing; RSI is NaN when average loss is zero. Edge-case evidence remains limited to the stated fixture behaviour and does not cure the invalid source bars.
+
+### Ledger and performance limits
+
+The artifact ledger contains 1,005 rows and includes entry/exit dates and separate entry/exit fees. However, `audit.json` does not provide a production per-trade execution trace or itemised production fee ledger. The artifact therefore cannot establish production execution-date and fee reconciliation. It is also based solely on Yahoo Finance adjusted OHLC. The artifact's single 70/30 split and single 0.10% per-side cost do not satisfy the requested three chronological OOS periods, full cost matrix, spread/slippage documentation or matched-cost buy-and-hold comparison.
+
+**Disposition:** artifact `16079447798` is successfully retrieved and its ZIP digest verified, but its ETF exclusion metadata is inconsistent with the payload. The four datasets remain **DATA REJECTED** for signal/backtest approval. No backtest was rerun, no strategy parameter was changed, and no account state was accessed.
