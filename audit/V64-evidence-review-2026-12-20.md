@@ -164,3 +164,21 @@ Alternative provider review:
 **Provider resolution:** no genuinely independent, lawful, no-account, no-key, no-payment source was found that supplies complete daily OHLC for all four required instruments. The blocker is specifically full-history London ETF OHLC; US-only free/demo endpoints do not resolve it, and same-provider transformations are not independent. Continue to reject the combined four-instrument dataset until a compliant source is available.
 
 The report-only update does not trigger the V64 workflow's path-filtered CI. The latest code-bearing successful run remains 50257749856 on `912ae47...`; the branch head after this report update is `02a50a0d8d904b1c7b824b5ba601d2c4effbdef6`. No test result is attributed to that documentation-only commit.
+
+
+## Additional public London ETF cross-check review — 2026-12-20
+
+A further public-source search surfaced Morningstar's London listings and Investors Chronicle's LSE historical pages:
+
+- Morningstar VUSA XLON: https://www.morningstar.com/etfs/xlon/vusa/historical-data
+- Morningstar VUAG XLON: https://www.morningstar.com/etfs/xlon/vuag/historical-data
+- Investors Chronicle VUSA LSE/GBP: https://markets.investorschronicle.co.uk/data/etfs/tearsheet/historical?s=VUSA%3ALSE%3AGBP
+- Investors Chronicle VUAG LSE/GBP: https://markets.investorschronicle.co.uk/data/etfs/tearsheet/historical?s=VUAG%3ALSE%3AGBP
+
+The surfaced Morningstar pages expose approximately one month of daily OHLC and volume, not the frozen full-history range. The Investors Chronicle pages also expose a short recent daily table; their charts offer longer display ranges, but no downloadable, complete daily OHLCV file with documented provider provenance was obtained in this check. No source bytes, complete retrieval, or reproducible bulk download was available to hash.
+
+The recent public tables provide useful spot cross-checks only. For example, Morningstar's VUAG XLON page shows 18 December 2026 OHLC 108.64/110.72/108.56/110.68 and volume 320,460; its 17 December row is 106.64/108.70/106.56/108.70 and volume 272,410. The Yahoo VUAG values in the V64 artifact for 17 December match that OHLC row, but that single matching observation does not prove independent underlying sourcing or resolve the 161 historical invalid rows. The Morningstar VUSA XLON table shows 10 December OHLC 105.14/106.45/104.44/104.57, volume 284,641; Investors Chronicle's VUSA page shows recent observations but a different displayed volume for some sessions. Those differences require row-level source and volume methodology investigation, not an assumption of a clean independent feed.
+
+No exact observations for the disputed 24 October 2025 and 6 March 2026 sessions were surfaced. No complete expected-session reconciliation, adjustment policy, corporate-action provenance, or downloadable source-file hashes were established.
+
+**Disposition:** these pages are potential short-window comparison references only. They do not satisfy the independent full-history OHLC requirement, and no previously rejected row or missing session is reclassified. Combined dataset remains DATA REJECTED / overall NO-GO.
