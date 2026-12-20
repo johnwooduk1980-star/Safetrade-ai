@@ -1,0 +1,46 @@
+# SAFETRADE public-market cross-check — 2026-12-20
+
+## Purpose and limits
+
+This is a short-window public-page comparison, not an accepted independent full-history dataset, not a hashable bulk download, and not an audit rerun. It is kept separate from the original V64 artifact. No values were written into the research OHLC files or used to generate a signal.
+
+## Observations surfaced for 17–18 December 2026
+
+| Instrument / date | Source | OHLC (GBP) | Volume | Notes |
+|---|---|---|---:|---|
+| VUSA.L 17 Dec | Yahoo historical page | 104.15 / 106.17 / 103.91 / 106.15 | 392,067 | Search-indexed public page |
+| VUSA.L 17 Dec | FT historical page | 104.15 / 106.17 / 103.91 / 106.15 | 354,675 | OHLC matches Yahoo; volume differs |
+| VUSA.L 17 Dec | LSE quote page | Previous close 106.15 | Total market volume 0 for 17 Dec | LSE page also labels VUSA price GBP and MIC XLON |
+| VUAG.L 17 Dec | Yahoo historical page | 106.64 / 108.70 / 106.56 / 108.70 | 272,410 | Search-indexed public page |
+| VUAG.L 17 Dec | Investors Chronicle | 106.64 / 108.70 / 106.56 / 108.70 | 272,410 | OHLC/volume match Yahoo for this row |
+| VUAG.L 17 Dec | EODData recent EOD table | 106.6 / 108.7 / 106.6 / 108.7 | 306.7K | Rounded OHLC and differing volume |
+| VUAG.L 18 Dec | LSE quote page | 108.64 / 110.68 / 108.64 / 110.68 | 195,456 | LSE instrument page identifies MIC XLON and price currency GBP |
+| VUAG.L 18 Dec | Investors Chronicle | 108.64 / 110.72 / 108.56 / 110.68 | 320,460 | Different high/low and volume from LSE quote page |
+
+Sources:
+- Yahoo VUSA: https://finance.yahoo.com/quote/VUSA.L/history/
+- Yahoo VUAG: https://finance.yahoo.com/quote/VUAG.L/history/
+- FT VUSA: https://markets.ft.markitdigital.com/data/etfs/tearsheet/historical?s=VUSA%3ALSE%3AGBP
+- LSE VUSA: https://www.londonstockexchange.com/en/quote/etps/VUSA/vanguard-funds-plc
+- LSE VUAG: https://www.londonstockexchange.com/en/quote/etps/VUAG/vanguard-funds-plc
+- Investors Chronicle VUAG: https://markets.investorschronicle.co.uk/data/etfs/tearsheet/historical?s=VUAG%3ALSE%3AGBP
+- EODData VUAG: https://www.eoddata.com/stockquote/LSE/VUAG.htm?e=LSE&s=VUAG
+
+## Interpretation
+
+1. The VUSA and VUAG 17 December rows now visible on public pages demonstrate that the earlier V64 artifact's missing 17 December entry was a source-snapshot discrepancy. It must not be labelled a confirmed XLON closure or a definitive missing session. The original artifact remains unchanged and records the earlier observation.
+2. Same-day VUSA volume values differ between Yahoo and FT, and LSE's page currently reports zero total market volume for 17 December. VUAG volume differs between Yahoo/Investors Chronicle and EODData. VUAG 18 December OHLC/volume also differs between LSE and Investors Chronicle. These discrepancies may reflect different trade scopes, delayed data, aggregation or vendor methodology, but the public pages do not document enough to decide. Treat as unresolved source-methodology differences, not proof of invalid exchange data.
+3. Matching OHLC on a row does not prove independent upstream provenance. Yahoo and FT may share data vendors; the provider chain is not documented in the surfaced pages. Do not count these as two independent sources.
+4. The pages provide recent observations only. They do not supply the complete frozen ten-year daily OHLCV history, original source bytes, documented adjustment basis or retrievable full row-level exception set needed to reconcile the 36 VUSA and 161 VUAG historical range anomalies.
+5. The 24 October 2025 and 6 March 2026 disputed sessions remain unresolved. No source-level historical observations or complete official expected-session extract were obtained for those dates.
+
+## Disposition
+
+- 17 December 2026: **reclassify as source-snapshot discrepancy / refresh required**, not a confirmed missing XLON session.
+- 24 October 2025 and 6 March 2026: **unresolved candidate missing sessions**.
+- Historical VUSA/VUAG row exceptions: **DATA REJECTED pending row-level independent source reconciliation**.
+- Full four-instrument historical dataset: **DATA REJECTED**.
+- Exact US-close USD/GBP FX, full OOS/cost/benchmark audit, and direct production execution-date/fee reconciliation remain blocked.
+- No backtest rerun, signal generation or order submission was performed.
+
+This report contains page observations only. No original provider download file was retrieved, so no source-file SHA-256 or provider retrieval timestamp can be claimed.
