@@ -147,3 +147,20 @@ This is not a complete execution-date/fee proof against the production API: the 
 5. This successful workflow is on commit `912ae47...`, not the current branch head `779c958...`; fresh CI evidence for current HEAD is outstanding.
 
 **Disposition remains DATA REJECTED / overall NO-GO. No trade signal, demo order, production paper-state access, merge or deployment.**
+
+
+## Independent-provider access review — 2026-12-20
+
+Stooq remains unavailable to this scheduled research environment: the previously tested direct CSV requests returned browser-verification HTML rather than OHLCV CSV. Current public documentation and provider reports describe CAPTCHA/JavaScript gating and an API-key requirement for scripted use. No CAPTCHA bypass, account creation, or API-key request was attempted. Stooq is therefore not an accepted feed for this audit.
+
+Alternative provider review:
+
+- **London Stock Exchange Data Shop / LSEG:** the official source offers historical analytics, tick/time-and-sales, best-price and historical pricing products, including one-off history purchases or subscriptions. It is authoritative but not a free public bulk daily-OHLC download; purchasing is outside the approved constraints. Official product information: https://www.londonstockexchange.com/en/markets-products/market-data/historical-analytics-data-products and https://marketdata.londonstockexchange.com/historical-home.
+- **EODData:** its LSE download page advertises free registration and membership levels, but says historical data up to 30 years can be purchased. No account was created and no subscription purchased. It is not a usable no-account full-history alternative under the current constraints: https://www.eoddata.com/download.aspx?e=LSE.
+- **London Strategic Edge:** public documentation advertises a free tier and UK/US daily bars, but its API requires a free API key/account. Account creation and key acquisition are expressly out of scope, so it was not accessed: https://londonstrategicedge.com/free-market-data-api/ and https://www.londonstrategicedge.com/faq/.
+- **EODHD / OHLC.io:** free access requires an API key; the surfaced free history limits are insufficient for the frozen ten-year ETF history and/or four-symbol requirement. No account or key was requested: https://eodhd.com/lp/historical-eod-api and https://ohlc.io/free-stock-data-api.
+- **Vanguard official product page:** it exposes a historical-price table for VUAG, with 1,959 observations in the indexed page, but this is not a complete independent OHLCV series and does not supply the corresponding full VUSA series. It cannot replace the required independent daily OHLC feed: https://www.vanguard.co.uk/professional/product/etf/equity/9694/main.fafd37a76ef6915c.js.
+
+**Provider resolution:** no genuinely independent, lawful, no-account, no-key, no-payment source was found that supplies complete daily OHLC for all four required instruments. The blocker is specifically full-history London ETF OHLC; US-only free/demo endpoints do not resolve it, and same-provider transformations are not independent. Continue to reject the combined four-instrument dataset until a compliant source is available.
+
+The report-only update does not trigger the V64 workflow's path-filtered CI. The latest code-bearing successful run remains 50257749856 on `912ae47...`; the branch head after this report update is `02a50a0d8d904b1c7b824b5ba601d2c4effbdef6`. No test result is attributed to that documentation-only commit.
