@@ -182,3 +182,13 @@ The recent public tables provide useful spot cross-checks only. For example, Mor
 No exact observations for the disputed 24 October 2025 and 6 March 2026 sessions were surfaced. No complete expected-session reconciliation, adjustment policy, corporate-action provenance, or downloadable source-file hashes were established.
 
 **Disposition:** these pages are potential short-window comparison references only. They do not satisfy the independent full-history OHLC requirement, and no previously rejected row or missing session is reclassified. Combined dataset remains DATA REJECTED / overall NO-GO.
+
+
+### Important 17 December 2026 snapshot discrepancy
+
+The current public Yahoo historical-page search results now display a 17 December 2026 daily bar for both VUSA.L and VUAG.L, and Morningstar's VUAG XLON page also displays a 17 December bar. This differs from the 18 December 08:33 UTC V64 artifact, which recorded 17 December as absent. References:
+- Yahoo VUSA history: https://finance.yahoo.com/quote/VUSA.L/history/
+- Yahoo VUAG history: https://finance.yahoo.com/quote/VUAG.L/history/
+- Morningstar VUAG XLON history: https://www.morningstar.com/etfs/xlon/vuag/historical-data
+
+Therefore, 17 December must now be treated as a **source-snapshot discrepancy requiring refresh**, not asserted as a confirmed exchange-session omission. The exact original artifact remains immutable evidence of what that download contained. A fresh, reproducible download with original bytes, retrieval timestamp and hashes is required to determine whether the row was omitted by the original request, subsequently backfilled by the vendor, or absent from a different adjusted/unadjusted response. The older disputed 24 October 2025 and 6 March 2026 dates remain unresolved; no fresh full-history source rows were obtained for either date. No existing exception has been silently removed or overwritten.
