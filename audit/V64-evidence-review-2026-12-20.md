@@ -88,3 +88,62 @@ The artifact uses Yahoo Finance only. No lawful independent full-history daily O
 ## Safety
 
 No production paper-state file, Streamlit account, broker, credential, AWS resource or live configuration was accessed. No orders were submitted. PR #7 remains draft. Keep the approved risk settings unchanged: 0.5% risk per trade, 1% daily loss limit, 20% maximum position fraction and 5% max drawdown. V24 remains rejected.
+
+
+## Follow-up evidence: workflow 50257749856 (reviewed 2026-12-20)
+
+This section records the later completed V64 workflow and its actual uploaded artifact. It supersedes neither the rejected disposition above nor the unresolved independent-feed gate.
+
+- Workflow: https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/50257749856
+- Audited code head: `912ae47f9558d5a0e1319753a4f8d1a0336e82a5` (the branch subsequently advanced to `779c9584f9846f6fa87bd83e9817f833d84c446e`; this run is not CI evidence for that later head).
+- Completed Ubuntu job: `155008480301`; all workflow steps completed successfully.
+- Artifact: `17209360473`; ZIP SHA-256: `64c7ecd479883a08a6f5fab057529d7841cfea6ff6568f399944bdd0b0d16175`; [download artifact](https://github.com/johnwoodukuk1980-star/Safetrade-ai/actions/runs/50257749856/artifacts/17209360473).
+- The independent reference/FX unittest module ran **25 tests**, all passed; compileall and the corrected historical-audit step also completed successfully.
+- The audit was generated at `2026-12-18T08:33:21.085761Z`. These timestamps are distinct from the original provider download-completion timestamps below.
+
+### Source provenance and hashes in the later artifact
+
+Provider remains Yahoo Finance via yfinance, daily 10-year requests, with separate adjusted and unadjusted downloads. These are not independent vendors. Quote-currency metadata returned GBP for both ETFs and USD for MSFT/AAPL.
+
+| Instrument | Adjusted download completed UTC | Adjusted rows | Adjusted CSV SHA-256 | Calendar | Expected / observed sessions |
+|---|---|---:|---|---|---:|
+| VUSA.L | 2026-12-18 08:33:11.031657 | 2,524 | `5473d2df926c5ceafee900d529819981ba9e05a5fe15858bd8d21fc1e753fa39` | XLON | 2,527 / 2,524 |
+| VUAG.L | 2026-12-18 08:33:13.663940 | 1,920 | `9dc9a055398fc50a53a891f63ba121e2f0654ed6a36f8fad5399e6bc405a0bec` | XLON | 1,923 / 1,920 |
+| MSFT | 2026-12-18 08:33:15.751212 | 2,513 | `c3cc95806d46526414d5f3aa6c0721bb4841f6b23d37f1c94fd45555f72e42a2` | XNAS requested / XNYS resolved | 2,513 / 2,513 |
+| AAPL | 2026-12-18 08:33:18.469710 | 2,513 | `9881a51bf6e9d3a7a52a141a3e7c39a7731fcc22869a7e6eeb0f2ec5ae617ae3` | XNAS requested / XNYS resolved | 2,513 / 2,513 |
+
+The artifact includes separate raw/unadjusted and adjusted CSVs, row-level source-observation and exclusion registers, and the missing-session CSV. It therefore resolves the earlier source-row-versus-exported-row accounting discrepancy for this later run: the source manifest's row counts match the source CSVs. It does not provide independent provider provenance.
+
+### Reconciled London exceptions
+
+Both adjusted and unadjusted Yahoo downloads contain the same material range inversions on the same sessions:
+
+- VUSA.L: 36 invalid OHLC rows; all 36 also invalid in unadjusted source data. No same-session dividend/split event is recorded for these rows. The audit labels them source/vendor OHLC invalid pending independent venue data; it does not attribute them to the adjustment transform.
+- VUAG.L: 161 invalid OHLC rows; all 161 also invalid in unadjusted source data. No same-session dividend/split event is recorded for these rows. Same source/vendor-invalid classification applies.
+- VUAG.L also has 45 zero-volume and 1 one-unit-volume session. These are flagged and retained in source observations; their cause cannot be determined without independent exchange/tape data.
+- No duplicate session dates or nonfinite OHLC values were recorded for either ETF.
+- The row-level dates and all source values are preserved in `VUSA_L-excluded-rows.csv`, `VUAG_L-excluded-rows.csv`, and corresponding source-observation files in the artifact. They are not reproduced as an incomplete hand-selected list here.
+
+The complete XLON missing-session list in this run is **2025-10-24, 2026-03-06, and 2026-12-17** for both ETFs. All three dates are absent from adjusted and unadjusted downloads. The 18 December 2026 download occurred during the session, so that day's partial candle is excluded as incomplete; it is not classified as a missing completed session. MSFT and AAPL each reconcile to the resolved XNYS calendar with no missing sessions or duplicates in this run.
+
+### Indicator evidence
+
+The 25-test suite passed on the audited commit. The job log reports zero maximum and mean absolute differences for EMA fast/slow/trend, RSI, production SMA ATR, and ADX over 2,500 compared rows per instrument in the recorded comparison. Fixtures explicitly cover all-gains RSI NaN, all-loss RSI zero, flat-series RSI/ADX NaN and zero ATR, overnight-gap true range, and SMA ATR versus Wilder ATR divergence. Exact timestamp FX and currency conversion rejection cases are also tested.
+
+Limitations remain: the all-gain RSI NaN is the existing production zero-average-loss behaviour, not a conventional RSI=100 result. The reference implementation reproduces the production recurrence independently in code but is not a third-party market-data/indicator vendor oracle. The workflow does not independently prove every requested directional-movement tie and missing-OHLC gap edge case.
+
+### Ledger reconciliation evidence
+
+The artifact's `production-ledger-reconciliation.csv` has **20 rows** (four instruments × five segments: full, frozen train, frozen OOS, dynamic train, dynamic test). All 20 rows report matching custom versus `bot._simulate_backtest` trade counts, per-trade net P&L sequence, equity curves, ending equity and maximum drawdown. All 20 also report matching `bot.run_backtest` trade counts, ending equity and drawdown. Fee arithmetic and fee-inclusive net P&L match the research ledger in all rows.
+
+This is not a complete execution-date/fee proof against the production API: the production functions expose neither per-trade entry/exit timestamps nor a separate fee breakdown. The ledger records its own dates and checks that events map to production equity-curve sessions, but direct production execution-date matching remains unproven. The dynamic 70/30 split differs from the frozen OOS start for VUSA.L and VUAG.L; the audit keeps both segment definitions separate rather than substituting one for the other.
+
+### Remaining hard blockers
+
+1. The four instruments still have only one provider (Yahoo Finance); adjusted/unadjusted downloads from that provider are not independent sources.
+2. Exact-time USD/GBP market observations for every eligible US close are not supplied by this artifact. USD quote conversion remains blocked for any signal or GBP-denominated strategy comparison.
+3. The complete requested three chronological OOS periods, 0.10%/0.25%/0.50% per-side cost matrix, documented spread/slippage and matching-cost buy-and-hold comparison are not established by this run.
+4. Production per-trade execution dates and separately exposed fees remain unavailable for direct ledger comparison.
+5. This successful workflow is on commit `912ae47...`, not the current branch head `779c958...`; fresh CI evidence for current HEAD is outstanding.
+
+**Disposition remains DATA REJECTED / overall NO-GO. No trade signal, demo order, production paper-state access, merge or deployment.**
