@@ -44,3 +44,19 @@ Sources:
 - No backtest rerun, signal generation or order submission was performed.
 
 This report contains page observations only. No original provider download file was retrieved, so no source-file SHA-256 or provider retrieval timestamp can be claimed.
+
+
+## Addendum — 2026-12-21: Pubmarks provenance resolved
+
+The Pubmarks lead was investigated at repository-workflow level, not just from its README. Its public `.github/workflows/stocks-history.yaml` explicitly runs:
+
+- `uv sync --project scripts/python/yf --frozen --no-dev`
+- `uv run --project scripts/python/yf --frozen --no-dev -- yf ohlcv "$T"`
+
+The workflow therefore obtains its stock OHLCV through the repository's `yf` downloader project, which is a Yahoo Finance/yfinance path. Its README's GitHub Pages CSV is a republished derivative, not an independent source. **Pubmarks AAPL/MSFT data is rejected as independent verification** and must not be counted as a second provider. The workflow also passes `ZENROWS_API_KEY` from repository secrets to its separate Macrotrends EPS step; no credentials were accessed or requested.
+
+This closes the provenance question for that lead: it does not solve the independent US OHLC requirement. The previously surfaced FX options remain insufficient: FXCM's public historical repository documents data only through 2018; Candl Replay documents minute candle start-times, not exact market-close quote timestamps. Neither qualifies for the current exact-close FX gate.
+
+No source CSV was downloaded in this check, so no Pubmarks source-file hash, row count, adjustment basis or timestamp is claimed. The original V64 artifact and its hashes remain unchanged.
+
+**Disposition update:** Pubmarks is conclusively not independent. The four-instrument dataset remains **DATA REJECTED**; full audit rerun remains blocked. No data was repaired, no OOS result was recalculated, and no signal was enabled.
