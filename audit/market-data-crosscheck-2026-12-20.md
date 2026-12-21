@@ -60,3 +60,22 @@ This closes the provenance question for that lead: it does not solve the indepen
 No source CSV was downloaded in this check, so no Pubmarks source-file hash, row count, adjustment basis or timestamp is claimed. The original V64 artifact and its hashes remain unchanged.
 
 **Disposition update:** Pubmarks is conclusively not independent. The four-instrument dataset remains **DATA REJECTED**; full audit rerun remains blocked. No data was repaired, no OOS result was recalculated, and no signal was enabled.
+
+
+## Addendum — 2026-12-21: independent US consolidated-tape provider identified
+
+A new candidate, GetMarketHistory, documents its `stocks/us` daily bars as derived from the US consolidated tape (all US exchanges together), with regular-session daily bars running 09:30–16:00 New York (13:00 on early closes). It states that daily bars are available without an account for any US ticker over the last two years, while longer full-history pulls and minute-level data require a key and paid bar balance. Raw prices are stored as traded; corporate actions are published separately. This is a materially better independent-source candidate than Pubmarks/Yahoo-derived files for recent AAPL/MSFT checks.
+
+Provider documentation:
+- US stock market data and feed provenance: https://getmarkethistory.com/docs/guides/historical-stock-market-data
+- Free-download limits: https://getmarkethistory.com/docs/guides/download-historical-price-data
+- Terms/data licensing and raw-price treatment: https://getmarkethistory.com/docs/terms
+- Coverage catalogue: https://getmarkethistory.com/docs/coverage
+
+**Qualification and limitation:** The documented no-key route covers only the latest two years, not the full frozen V64 history or the complete existing OOS windows. The provider does not publish the underlying consolidated-tape vendor identity in the pages reviewed, although it identifies the feed as the US consolidated tape. The API endpoint could not be retrieved through the available download/browser route during this check; therefore no CSV, row count, retrieval timestamp, SHA-256, actual coverage dates or price observations are claimed. It is a promising independent US-source candidate, not yet accepted audit data. No account, key, subscription or purchase was attempted.
+
+This source does not cover VUSA.L or VUAG.L. Its public no-key route is daily bars only, so it does not provide the exact-timestamp USD/GBP quote required at the US session close. Consequently the four-instrument dataset remains **DATA REJECTED**, and the full frozen-period audit remains blocked.
+
+The separate securities-js static archive was also checked. Its README says published price years are included only when they reproduce bit-for-bit from an unrestricted source (Yahoo or a legacy reference database), otherwise withheld; its index showed AAPL lastDate 2026-07-06 and MSFT lastDate 2026-06-22. It is therefore not accepted as fresh, independently attributable evidence for this audit. https://github.com/securities-js/market-data
+
+No price data was altered, no backtest was rerun, and no signal was enabled.
