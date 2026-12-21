@@ -69,3 +69,15 @@ These are completed GitHub job logs, but do not constitute an AWS deployment or 
 - Streamlit Community Cloud paper-account export remains outstanding and unapproved for access. Preserve risk settings: 0.5% risk/trade, 1% daily loss limit, 20% max position fraction, 5% max drawdown.
 
 **Instrument status: VUSA.L, VUAG.L, MSFT and AAPL are all DATA REJECTED for trading readiness.** No fresh eligible signal is certified. **NO TRADE.**
+
+
+## Additional checks completed after report publication
+
+- Main branch metadata was successfully read: `protected=false`. The V64 branch also reports `protected=false`; repository rulesets endpoint returned an empty list. No protection settings were changed.
+- Dependabot and code-scanning alert endpoints remain unavailable through this connection, so their current alert counts cannot be certified.
+- The latest completed V64 code/test run remains [50257749856](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/50257749856), commit `912ae47f9558d5a0e1319753a4f8d1a0336e82a5`, 2026-12-18. Its sole audit job completed successfully; the log records 25/25 independent indicator/FX regression tests and artifact upload. It is not a run against the current documentation-only head `4e8fc536ac6c97a8ca9a679294678152da396d11` or this report commit.
+- New provider research found [HF Market Data](https://www.hfmarketdata.io/) advertises a keyless daily OHLC endpoint, free no-signup access and up to 5,000 rows/request / 100,000 rows/hour for initial access. This is a viable retrieval candidate for MSFT/AAPL, but an actual raw response could not be retrieved through this runtime; no data is accepted and no hash is claimed. It does not yet prove UK ETF coverage or licence/adjustment metadata for the required instruments.
+- [TrueFX historical tick data](https://spreadsheet1.com/truefx.html) is described as free downloadable bid/ask CSV with GMT millisecond timestamps. No archive was retrieved. It remains only a candidate for exact-close USD/GBP reconstruction, with pair direction and quote matching still to be verified.
+- [EODData LSE history](https://www.eoddata.com/download.aspx?AspxAutoDetectCookieSupport=1&e=LSE) states that historical history up to 30 years can be purchased and requires registration/membership; this does not meet the no-account/no-purchase constraint. No account or trial was created.
+
+No data gate changed. Overall remains DATA REJECTED / NO-GO / NO TRADE.
