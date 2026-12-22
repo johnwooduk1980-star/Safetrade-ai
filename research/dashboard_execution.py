@@ -67,7 +67,7 @@ def process_dashboard_session(broker, state, ticker, session_date, ohlc_gbp, pri
                 prior_close_strategy_exit=prior_signal["signal"] == "SELL",
             )
             if decision["action"] == "exit":
-                sold = broker.sell(ticker, decision["fill_price"], decision["reason"])
+                sold = broker.sell(ticker, decision["fill_price"], decision["reason"], execution_date=session_date)
                 if not sold:
                     raise RuntimeError("Paper sell rejected; candle remains unprocessed.")
                 action = "Paper sell — " + decision["reason"]
@@ -82,7 +82,7 @@ def process_dashboard_session(broker, state, ticker, session_date, ohlc_gbp, pri
                 reason = "No exit; trailing reference recorded for next session"
 
         elif prior_signal["signal"] == "BUY":
-            opened = broker.buy(ticker, opening, prior_signal["stop_pct"])
+            opened = broker.buy(ticker, opening, prior_signal["stop_pct"], execution_date=session_date)
             if not opened:
                 action = "Buy blocked by risk/cash limits"
                 reason = prior_signal.get("reason", reason)
@@ -95,7 +95,7 @@ def process_dashboard_session(broker, state, ticker, session_date, ohlc_gbp, pri
                     prior_close_strategy_exit=False,
                 )
                 if decision["action"] == "exit":
-                    sold = broker.sell(ticker, decision["fill_price"], decision["reason"])
+                    sold = broker.sell(ticker, decision["fill_price"], decision["reason"], execution_date=session_date)
                     if not sold:
                         raise RuntimeError("Same-session stop sell rejected; entry rolled back.")
                     action = "Paper entry and same-session stop exit"
