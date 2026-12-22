@@ -275,7 +275,7 @@ class PaperBroker:
             self.state["locked"] = True
         return bool(self.state.get("locked"))
 
-    def buy(self, ticker, price_gbp, stop_pct):
+    def buy(self, ticker, price_gbp, stop_pct, execution_date=None):
         if (self._risk_locked() or ticker in self.positions
                 or not __import__("math").isfinite(float(price_gbp))
                 or not __import__("math").isfinite(float(stop_pct))
@@ -288,12 +288,14 @@ class PaperBroker:
         if quantity <= 0:
             return False
         gross = quantity * price_gbp
-        total_cost = gross * (1 + CONFIG["cost_per_side"])
+        entry_fee = gross * fee
+        total_cost = gross + entry_fee
         self.cash -= total_cost
         self.positions[ticker] = {
             "quantity": quantity, "entry": price_gbp, "cost": total_cost,
+            "entry_gross": gross, "entry_fee": entry_fee,
             "stop": price_gbp * (1 - stop_pct), "high_water": price_gbp,
-            "opened": str(date.today()),
+            "opened": str(execution_date or date.today()),
         }
         self.state["cash"] = self.cash
         return True
@@ -308,21 +310,46 @@ class PaperBroker:
         position["stop"] = max(float(position["stop"]), candidate)
         return float(position["stop"])
 
-    def sell(self, ticker, price_gbp, reason):
-        position = self.positions.pop(ticker, None)
+    def sell(self, ticker, price_gbp, reason, execution_date=None):
+        if (not __import__("math").isfinite(float(price_gbp)) or price_gbp <= 0):
+            return False
+        position = self.positions.get(ticker)
         if not position:
             return False
-        gross = float(position["quantity"]) * price_gbp
-        proceeds = gross * (1 - CONFIG["cost_per_side"])
-        pnl = proceeds - float(position["cost"])
+        quantity = float(position["quantity"])
+        entry_price = float(position["entry"])
+        entry_gross = float(position.get("entry_gross", quantity * entry_price))
+        entry_cost = float(position.get("cost", entry_gross))
+        entry_fee = float(position.get("entry_fee", max(0.0, entry_cost - entry_gross)))
+        exit_gross = quantity * float(price_gbp)
+        exit_fee = exit_gross * float(CONFIG["cost_per_side"])
+        proceeds = exit_gross - exit_fee
+        net_pnl = proceeds - entry_cost
         self.cash += proceeds
-        self.state.setdefault("trades", []).append({
-            "date": str(date.today()), "ticker": ticker,
-            "entry": round(float(position["entry"]), 4),
-            "exit": round(price_gbp, 4),
-            "quantity": round(float(position["quantity"]), 6),
-            "pnl": round(pnl, 2), "reason": reason,
-        })
+        self.positions.pop(ticker)
+        exit_date = str(execution_date or date.today())
+        trade = {
+            "trade_id": __import__("uuid").uuid4().hex,
+            "ticker": ticker,
+            "entry_date": str(position.get("opened", "UNKNOWN")),
+            "exit_date": exit_date,
+            "date": exit_date,
+            "entry_fill_price": entry_price,
+            "exit_fill_price": float(price_gbp),
+            "entry": entry_price,
+            "exit": float(price_gbp),
+            "quantity": quantity,
+            "entry_gross": entry_gross,
+            "exit_gross": exit_gross,
+            "entry_fee": entry_fee,
+            "exit_fee": exit_fee,
+            "total_fees": entry_fee + exit_fee,
+            "gross_pnl": exit_gross - entry_gross,
+            "net_pnl": net_pnl,
+            "pnl": net_pnl,
+            "reason": reason,
+        }
+        self.state.setdefault("trades", []).append(trade)
         self.state["cash"] = self.cash
         return True
 
@@ -332,7 +359,36 @@ def _simulate_backtest(x):
     cash, quantity, stop, high_water = 10000.0, 0.0, None, None
     values, closed_trades = [], []
     fee = CONFIG["cost_per_side"]
-    entry_cost = None
+    entry_cost = entry_gross = entry_fee = None
+    entry_date = entry_fill = entry_quantity = None
+
+    def date_label(value):
+        return str(value.date()) if hasattr(value, "date") else str(value)[:10]
+
+    def record_close(fill, execution_date, reason):
+        exit_gross = quantity * float(fill)
+        exit_fee = exit_gross * fee
+        net_pnl = exit_gross - exit_fee - float(entry_cost)
+        closed_trades.append({
+            "trade_id": f"backtest-{len(closed_trades) + 1}",
+            "entry_date": entry_date,
+            "exit_date": date_label(execution_date),
+            "entry_fill_price": float(entry_fill),
+            "exit_fill_price": float(fill),
+            "entry": float(entry_fill),
+            "exit": float(fill),
+            "quantity": float(entry_quantity),
+            "entry_gross": float(entry_gross),
+            "exit_gross": float(exit_gross),
+            "entry_fee": float(entry_fee),
+            "exit_fee": float(exit_fee),
+            "total_fees": float(entry_fee + exit_fee),
+            "gross_pnl": float(exit_gross - entry_gross),
+            "net_pnl": float(net_pnl),
+            "pnl": float(net_pnl),
+            "reason": reason,
+        })
+
     for i in range(1, len(x)):
         previous, row = x.iloc[i - 1], x.iloc[i]
         op, hi, lo, cl = map(float, (row["Open"], row["High"], row["Low"], row["Close"]))
@@ -341,9 +397,11 @@ def _simulate_backtest(x):
             if lo <= stop:
                 fill = min(op, float(stop))
                 proceeds = quantity * fill * (1 - fee)
-                closed_trades.append(proceeds - float(entry_cost))
+                record_close(fill, row.name, "stop_loss_or_gap")
                 cash += proceeds
-                quantity, stop, high_water, entry_cost = 0.0, None, None, None
+                quantity, stop, high_water = 0.0, None, None
+                entry_cost = entry_gross = entry_fee = None
+                entry_date = entry_fill = entry_quantity = None
                 exited_this_bar = True
             else:
                 high_water = max(float(high_water), hi)
@@ -354,9 +412,11 @@ def _simulate_backtest(x):
                                   or float(previous["rsi"]) < CONFIG["rsi_exit"])
                 if exit_condition:
                     proceeds = quantity * op * (1 - fee)
-                    closed_trades.append(proceeds - float(entry_cost))
+                    record_close(op, row.name, "prior_close_strategy_exit")
                     cash += proceeds
-                    quantity, stop, high_water, entry_cost = 0.0, None, None, None
+                    quantity, stop, high_water = 0.0, None, None
+                    entry_cost = entry_gross = entry_fee = None
+                    entry_date = entry_fill = entry_quantity = None
                     exited_this_bar = True
         aligned = (float(previous["ema_slow"]) > float(previous["ema_trend"])
                    and float(previous["ema_fast"]) > float(previous["ema_slow"])
@@ -371,7 +431,12 @@ def _simulate_backtest(x):
             if stop_distance > 0 and fill > 0:
                 quantity = _risk_sized_quantity(cash, cash, fill, stop_distance, fee)
                 if quantity > 0:
-                    entry_cost = quantity * fill * (1 + fee)
+                    entry_gross = quantity * fill
+                    entry_fee = entry_gross * fee
+                    entry_cost = entry_gross + entry_fee
+                    entry_date = date_label(row.name)
+                    entry_fill = fill
+                    entry_quantity = quantity
                     cash -= entry_cost
                     stop = fill - stop_distance
                     high_water = fill
@@ -379,7 +444,7 @@ def _simulate_backtest(x):
     if quantity > 0:
         final_close = float(x.iloc[-1]["Close"])
         proceeds = quantity * final_close * (1 - fee)
-        closed_trades.append(proceeds - float(entry_cost))
+        record_close(final_close, x.index[-1], "end_of_test_liquidation")
         values[-1] = cash + proceeds
     curve = pd.Series(values, index=x.index[1:], dtype=float)
     if curve.empty:
@@ -388,21 +453,23 @@ def _simulate_backtest(x):
     max_dd = float(((curve / peak) - 1).min() * 100)
     return curve, max_dd, closed_trades
 
-
 def _trade_stats(trades):
-    wins = [p for p in trades if p > 0]
-    losses = [p for p in trades if p < 0]
+    pnl_values = [
+        float(t.get("net_pnl", t.get("pnl", 0.0))) if isinstance(t, dict) else float(t)
+        for t in trades
+    ]
+    wins = [p for p in pnl_values if p > 0]
+    losses = [p for p in pnl_values if p < 0]
     gross_profit = sum(wins)
     gross_loss = abs(sum(losses))
     profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else (float("inf") if gross_profit > 0 else 0.0)
     return {
-        "trade_count": len(trades),
-        "win_rate_pct": (len(wins) / len(trades) * 100) if trades else 0.0,
+        "trade_count": len(pnl_values),
+        "win_rate_pct": (len(wins) / len(pnl_values) * 100) if pnl_values else 0.0,
         "profit_factor": profit_factor,
         "gross_profit": gross_profit,
         "gross_loss": gross_loss,
     }
-
 
 def run_backtest(df):
     x = indicators(df)
