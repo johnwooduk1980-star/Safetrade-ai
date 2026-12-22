@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from bot import CONFIG, _simulate_backtest
 
