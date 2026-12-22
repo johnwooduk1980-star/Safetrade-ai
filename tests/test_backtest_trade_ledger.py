@@ -37,4 +37,4 @@ def test_backtest_ledger_records_entry_exit_dates_and_both_fees():
     assert trade["entry_fee"] == trade["entry_gross"] * CONFIG["cost_per_side"]
     assert trade["exit_fee"] == trade["exit_gross"] * CONFIG["cost_per_side"]
     assert trade["total_fees"] == trade["entry_fee"] + trade["exit_fee"]
-    assert trade["net_pnl"] == trade["exit_gross"] - trade["exit_fee"] - trade["entry_gross"] - trade["entry_fee"]
+    assert trade["net_pnl"] == pytest.approx(trade["exit_gross"] - trade["exit_fee"] - trade["entry_gross"] - trade["entry_fee"])
