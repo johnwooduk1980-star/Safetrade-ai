@@ -498,4 +498,7 @@ def run_backtest(df):
         "full_stats": full_stats,
         "train_stats": train_stats,
         "test_stats": test_stats,
+        "trade_ledger": full_trades,
+        "train_trade_ledger": train_trades,
+        "test_trade_ledger": test_trades,
     }
