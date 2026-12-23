@@ -3,3 +3,4 @@ pandas>=2.0,<3.0
 yfinance>=0.2.40
 boto3>=1.34,<2.0
 cryptography>=51,<52
+Pillow @ git+https://github.com/python-pillow/Pillow.git@f1d7ae17507a9131ee5f7599dd045a6ef4d40e08
