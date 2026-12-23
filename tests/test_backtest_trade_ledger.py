@@ -1,7 +1,9 @@
+import math
+
 import pandas as pd
 import pytest
 
-from bot import CONFIG, _simulate_backtest
+from bot import CONFIG, _simulate_backtest, run_backtest
 
 
 def test_backtest_ledger_records_entry_exit_dates_and_both_fees():
@@ -38,4 +40,41 @@ def test_backtest_ledger_records_entry_exit_dates_and_both_fees():
     assert trade["entry_fee"] == trade["entry_gross"] * CONFIG["cost_per_side"]
     assert trade["exit_fee"] == trade["exit_gross"] * CONFIG["cost_per_side"]
     assert trade["total_fees"] == trade["entry_fee"] + trade["exit_fee"]
-    assert trade["net_pnl"] == pytest.approx(trade["exit_gross"] - trade["exit_fee"] - trade["entry_gross"] - trade["entry_fee"])
+    assert trade["net_pnl"] == pytest.approx(
+        trade["exit_gross"] - trade["exit_fee"] - trade["entry_gross"] - trade["entry_fee"]
+    )
+
+
+def test_run_backtest_exposes_date_complete_full_train_and_test_ledgers():
+    dates = pd.bdate_range("2025-01-01", periods=320)
+    closes = [100.0 + 0.08 * i + 2.0 * math.sin(i / 7.0) for i in range(len(dates))]
+    frame = pd.DataFrame(
+        {
+            "Open": [close + 0.1 * math.sin(i) for i, close in enumerate(closes)],
+            "High": [close + 1.0 for close in closes],
+            "Low": [close - 1.0 for close in closes],
+            "Close": closes,
+        },
+        index=dates,
+    )
+
+    result = run_backtest(frame)
+
+    for stats_key, ledger_key in (
+        ("full_stats", "trade_ledger"),
+        ("train_stats", "train_trade_ledger"),
+        ("test_stats", "test_trade_ledger"),
+    ):
+        ledger = result[ledger_key]
+        assert result[stats_key]["trade_count"] == len(ledger)
+        for trade in ledger:
+            assert trade["entry_date"] in {d.date().isoformat() for d in dates}
+            assert trade["exit_date"] in {d.date().isoformat() for d in dates}
+            assert trade["entry_fill_price"] > 0
+            assert trade["exit_fill_price"] > 0
+            assert trade["total_fees"] == pytest.approx(trade["entry_fee"] + trade["exit_fee"])
+            assert trade["net_pnl"] == pytest.approx(
+                trade["exit_gross"] - trade["exit_fee"] - trade["entry_gross"] - trade["entry_fee"]
+            )
+
+    assert result["trade_ledger"]
