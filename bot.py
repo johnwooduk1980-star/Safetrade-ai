@@ -100,6 +100,14 @@ def _normalise_columns(df):
     return df
 
 
+def paper_bar_metadata(index_value):
+    """Return the provider bar date and timestamp without timezone shifting."""
+    timestamp = pd.Timestamp(index_value)
+    if pd.isna(timestamp):
+        raise ValueError("Paper execution requires a valid source-bar timestamp.")
+    return timestamp.date().isoformat(), timestamp.isoformat()
+
+
 def load_prices(ticker, period="2y"):
     df = yf.download(ticker, period=period, interval="1d", auto_adjust=True,
                       progress=False, threads=False)
@@ -275,7 +283,7 @@ class PaperBroker:
             self.state["locked"] = True
         return bool(self.state.get("locked"))
 
-    def buy(self, ticker, price_gbp, stop_pct, execution_date=None):
+    def buy(self, ticker, price_gbp, stop_pct, execution_date=None, source_bar_timestamp=None):
         if (self._risk_locked() or ticker in self.positions
                 or not __import__("math").isfinite(float(price_gbp))
                 or not __import__("math").isfinite(float(stop_pct))
@@ -293,7 +301,8 @@ class PaperBroker:
         self.cash -= total_cost
         self.positions[ticker] = {
             "quantity": quantity, "entry": price_gbp, "cost": total_cost,
-            "entry_gross": gross, "entry_fee": entry_fee,
+            "entry_gross": gross, "entry_fee": entry_fee, "entry_fee_rate": fee,
+            "entry_bar_timestamp": str(source_bar_timestamp or execution_date or "UNKNOWN"),
             "stop": price_gbp * (1 - stop_pct), "high_water": price_gbp,
             "opened": str(execution_date or date.today()),
         }
@@ -310,7 +319,7 @@ class PaperBroker:
         position["stop"] = max(float(position["stop"]), candidate)
         return float(position["stop"])
 
-    def sell(self, ticker, price_gbp, reason, execution_date=None):
+    def sell(self, ticker, price_gbp, reason, execution_date=None, source_bar_timestamp=None):
         if (not __import__("math").isfinite(float(price_gbp)) or price_gbp <= 0):
             return False
         position = self.positions.get(ticker)
@@ -321,8 +330,10 @@ class PaperBroker:
         entry_gross = float(position.get("entry_gross", quantity * entry_price))
         entry_cost = float(position.get("cost", entry_gross))
         entry_fee = float(position.get("entry_fee", max(0.0, entry_cost - entry_gross)))
+        entry_fee_rate = float(position.get("entry_fee_rate", entry_fee / entry_gross if entry_gross > 0 else 0.0))
+        exit_fee_rate = float(CONFIG["cost_per_side"])
         exit_gross = quantity * float(price_gbp)
-        exit_fee = exit_gross * float(CONFIG["cost_per_side"])
+        exit_fee = exit_gross * exit_fee_rate
         proceeds = exit_gross - exit_fee
         net_pnl = proceeds - entry_cost
         self.cash += proceeds
@@ -333,6 +344,12 @@ class PaperBroker:
             "ticker": ticker,
             "entry_date": str(position.get("opened", "UNKNOWN")),
             "exit_date": exit_date,
+            "entry_bar_timestamp": str(position.get("entry_bar_timestamp", position.get("opened", "UNKNOWN"))),
+            "exit_bar_timestamp": str(source_bar_timestamp or execution_date or "UNKNOWN"),
+            "execution_model": "paper_simulated_fill",
+            "fee_basis": "estimated; CONFIG.cost_per_side per fill",
+            "entry_fee_rate": entry_fee_rate,
+            "exit_fee_rate": exit_fee_rate,
             "date": exit_date,
             "entry_fill_price": entry_price,
             "exit_fill_price": float(price_gbp),
