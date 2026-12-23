@@ -32,13 +32,34 @@ jobs:
         run: |
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install libjpeg-turbo:x64-windows zlib:x64-windows
           $root = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
-          if (!(Test-Path "$root\include\zlib.h")) { throw "vcpkg zlib.h not found" }
-          if (!(Test-Path "$root\lib\zlib.lib")) { throw "vcpkg zlib.lib not found" }
-          if (!(Test-Path "$root\include\jpeglib.h")) { throw "vcpkg jpeglib.h not found" }
+          $zlibHeader = Join-Path $root "include\zlib.h"
+          $jpegHeader = Join-Path $root "include\jpeglib.h"
+          if (!(Test-Path $zlibHeader)) { throw "vcpkg zlib.h not found under $root" }
+          if (!(Test-Path $jpegHeader)) { throw "vcpkg jpeglib.h not found under $root" }
+          # vcpkg port/library names can differ by triplet/version. Discover the
+          # installed import libraries instead of assuming a hard-coded zlib.lib.
+          $zlibLib = Get-ChildItem -Path $root -Recurse -File -Filter "*zlib*.lib" |
+            Where-Object { $_.FullName -notmatch "\\debug\\" } |
+            Select-Object -First 1
+          $jpegLib = Get-ChildItem -Path $root -Recurse -File -Filter "*jpeg*.lib" |
+            Where-Object { $_.FullName -notmatch "\\debug\\" } |
+            Select-Object -First 1
+          if (!$zlibLib) {
+            $found = (Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" | Select-Object -ExpandProperty FullName) -join "; "
+            throw "No release zlib import library found under $root. Available libraries: $found"
+          }
+          if (!$jpegLib) {
+            $found = (Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" | Select-Object -ExpandProperty FullName) -join "; "
+            throw "No release JPEG import library found under $root. Available libraries: $found"
+          }
           "JPEG_ROOT=$root" >> $env:GITHUB_ENV
           "ZLIB_ROOT=$root" >> $env:GITHUB_ENV
+          "ZLIB_LIBRARY=$($zlibLib.FullName)" >> $env:GITHUB_ENV
+          "JPEG_LIBRARY=$($jpegLib.FullName)" >> $env:GITHUB_ENV
           "INCLUDE=$root\include;$env:INCLUDE" >> $env:GITHUB_ENV
           "LIB=$root\lib;$env:LIB" >> $env:GITHUB_ENV
+          "Discovered zlib library: $($zlibLib.FullName)"
+          "Discovered JPEG library: $($jpegLib.FullName)"
       - name: Install application and isolated test dependencies
         run: python -m pip install -r requirements.txt pytest pip-audit
       - name: Audit resolved dependency graph
