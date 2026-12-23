@@ -56,6 +56,8 @@ def test_isolated_paper_fill_ledger_has_reproducible_dates_and_fee_math():
         execution_date=entry_date,
         source_bar_timestamp=entry_timestamp,
     )
+    entry_trade_id = state["positions"]["MSFT"]["trade_id"]
+    assert len(entry_trade_id) == 32
     assert broker.sell(
         "MSFT", 11.0, "synthetic test exit",
         execution_date=exit_date,
@@ -70,6 +72,10 @@ def test_isolated_paper_fill_ledger_has_reproducible_dates_and_fee_math():
     assert trade["execution_model"] == "paper_simulated_fill"
     assert trade["fee_basis"] == "estimated; CONFIG.cost_per_side per fill"
     assert len(trade["trade_id"]) == 32
+    assert trade["trade_id"] == entry_trade_id
+    assert trade["trade_id_origin"] == "entry_fill"
+    assert trade["price_source"] == "Yahoo Finance daily bar via yfinance"
+    assert trade["fill_price_basis"] == "latest daily close converted to GBP"
 
     quantity = Decimal(str(trade["quantity"]))
     entry_gross = quantity * Decimal(str(trade["entry_fill_price"]))
