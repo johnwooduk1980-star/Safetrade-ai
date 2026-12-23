@@ -36,13 +36,19 @@ jobs:
           $jpegHeader = Join-Path $root "include\jpeglib.h"
           if (!(Test-Path $zlibHeader)) { throw "vcpkg zlib.h not found under $root" }
           if (!(Test-Path $jpegHeader)) { throw "vcpkg jpeglib.h not found under $root" }
-          # vcpkg port/library names can differ by triplet/version. Discover the
-          # installed import libraries instead of assuming a hard-coded zlib.lib.
-          $zlibLib = Get-ChildItem -Path $root -Recurse -File -Filter "*zlib*.lib" |
-            Where-Object { $_.FullName -notmatch "\\debug\\" } |
+          # vcpkg's zlib port currently installs libz.lib, not zlib.lib.
+          # Match known release import-library names and log the exact paths.
+          $zlibLib = Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" |
+            Where-Object {
+              $_.Name -match '^(libz|zlib|zlib1|zlibstatic)\.lib$' -and
+              $_.FullName -notmatch "\\debug\\"
+            } |
             Select-Object -First 1
-          $jpegLib = Get-ChildItem -Path $root -Recurse -File -Filter "*jpeg*.lib" |
-            Where-Object { $_.FullName -notmatch "\\debug\\" } |
+          $jpegLib = Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" |
+            Where-Object {
+              $_.Name -match '^(jpeg|libjpeg|turbojpeg|libturbojpeg)\.lib$' -and
+              $_.FullName -notmatch "\\debug\\"
+            } |
             Select-Object -First 1
           if (!$zlibLib) {
             $found = (Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" | Select-Object -ExpandProperty FullName) -join "; "
