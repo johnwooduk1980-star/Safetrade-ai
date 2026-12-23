@@ -140,3 +140,19 @@ PR #19 now adds source-bar dates and timestamps to PaperBroker entries/exits and
 7. Main and V64 feature-branch protection are disabled. No repository settings were changed.
 
 **NO TRADE.** No instrument is ready for user review. No signal generation or order submission is authorised. The protected paper account and approved risk settings remain untouched.
+
+
+## 19:10 UTC continuation — PR #19 current-head CI
+
+The isolated PR #19 work continued after the report above:
+
+- Windows discovery correction commit: `2772b32d99943f954fa6fff2000de622b104eb59`. The observed vcpkg release filenames were `libz.lib` and `jpeg.lib`; the next run's Windows dependency-discovery step completed successfully on commit `6cf55bad5a5c09c06b55bf2b1335233317df1235`.
+- Added a deterministic regression test in `tests/test_backtest_trade_ledger.py` to verify that `run_backtest` exposes date-bearing full/train/test ledgers, execution dates, fee components and net P&L arithmetic. Test commit: `6cf55bad5a5c09c06b55bf2b1335233317df1235`.
+- Updated the security workflow to include that ledger regression test: `223dc9ae9afe6ff445822f8826cb38271cce331e` (current PR #19 head at the time of this addendum).
+- Current-head workflow run `51415430759`: Ubuntu in progress, Windows in progress, macOS queued. No current-head platform pass is claimed.
+- Current-head full S3 integration run `51415430730`: queued/in progress. The prior run `51415189517` on the preceding head is also still in progress.
+- The preceding-head Ubuntu targeted security/provenance suite passed 5 tests, but that run did not include the newly added full/train/test ledger test. The latest workflow has been updated to include it; completed logs are still required.
+- The earlier Windows library-discovery step failure was specifically resolved by recognizing `libz.lib`. Overall Windows job success remains unverified until dependency installation, audit and test steps complete.
+- macOS has not yet produced a fresh completed job; it remains queued on run `51415430759`.
+
+The full historical production execution-date comparison remains open. This synthetic CI test verifies the production API's date/fee ledger shape, but does not itself compare all 20 historical instrument/segment ledgers from the 18 December Yahoo artifact against new production output. No profitability or trade-readiness claim follows from these tests.
