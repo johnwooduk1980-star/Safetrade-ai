@@ -299,10 +299,14 @@ class PaperBroker:
         entry_fee = gross * fee
         total_cost = gross + entry_fee
         self.cash -= total_cost
+        trade_id = __import__("uuid").uuid4().hex
         self.positions[ticker] = {
+            "trade_id": trade_id,
             "quantity": quantity, "entry": price_gbp, "cost": total_cost,
             "entry_gross": gross, "entry_fee": entry_fee, "entry_fee_rate": fee,
             "entry_bar_timestamp": str(source_bar_timestamp or execution_date or "UNKNOWN"),
+            "price_source": "Yahoo Finance daily bar via yfinance",
+            "fill_price_basis": "latest daily close converted to GBP",
             "stop": price_gbp * (1 - stop_pct), "high_water": price_gbp,
             "opened": str(execution_date or date.today()),
         }
@@ -339,9 +343,13 @@ class PaperBroker:
         self.cash += proceeds
         self.positions.pop(ticker)
         exit_date = str(execution_date or date.today())
+        trade_id = str(position.get("trade_id") or __import__("uuid").uuid4().hex)
         trade = {
-            "trade_id": __import__("uuid").uuid4().hex,
+            "trade_id": trade_id,
+            "trade_id_origin": "entry_fill" if position.get("trade_id") else "legacy_exit_backfill",
             "ticker": ticker,
+            "price_source": str(position.get("price_source", "legacy_position_unknown")),
+            "fill_price_basis": str(position.get("fill_price_basis", "legacy_position_unknown")),
             "entry_date": str(position.get("opened", "UNKNOWN")),
             "exit_date": exit_date,
             "entry_bar_timestamp": str(position.get("entry_bar_timestamp", position.get("opened", "UNKNOWN"))),
