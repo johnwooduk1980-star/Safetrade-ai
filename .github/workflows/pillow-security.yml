@@ -71,4 +71,4 @@ jobs:
       - name: Audit resolved dependency graph
         run: python -m pip_audit -r requirements.txt --vulnerability-service osv
       - name: Verify exact upstream Pillow patch and production ledger provenance
-        run: python -m pytest -q tests/test_pillow_cve_2026_137940.py tests/test_production_execution_provenance.py
+        run: python -m pytest -q tests/test_pillow_cve_2026_137940.py tests/test_production_execution_provenance.py tests/test_backtest_trade_ledger.py
