@@ -1,0 +1,26 @@
+name: Pillow upstream security fix verification
+on:
+  pull_request:
+  push:
+    branches: [research/execution-ledger-20261222]
+permissions:
+  contents: read
+jobs:
+  pillow-security:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install application and isolated test dependencies
+        run: python -m pip install -r requirements.txt pytest pip-audit
+      - name: Audit resolved dependency graph
+        run: python -m pip_audit -r requirements.txt
+      - name: Verify exact upstream Pillow patch and production ledger provenance
+        run: python -m pytest -q tests/test_pillow_cve_2026_137940.py tests/test_production_execution_provenance.py
