@@ -58,6 +58,13 @@ jobs:
             $found = (Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" | Select-Object -ExpandProperty FullName) -join "; "
             throw "No release JPEG import library found under $root. Available libraries: $found"
           }
+          # Pillow’s Windows feature probe searches for z.lib, zlib.lib or zdll.lib.
+          # vcpkg supplies libz.lib, so expose the same library under the expected name.
+          $zlibAlias = Join-Path $root "lib\\z.lib"
+          if ($zlibLib.Name -ne "z.lib") {
+            Copy-Item -LiteralPath $zlibLib.FullName -Destination $zlibAlias -Force
+          }
+          if (!(Test-Path $zlibAlias)) { throw "Pillow-compatible z.lib alias was not created: $zlibAlias" }
           "JPEG_ROOT=$root" >> $env:GITHUB_ENV
           "ZLIB_ROOT=$root" >> $env:GITHUB_ENV
           "ZLIB_LIBRARY=$($zlibLib.FullName)" >> $env:GITHUB_ENV
