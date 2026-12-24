@@ -74,6 +74,40 @@ class DashboardPaperBrokerIntegrationTests(unittest.TestCase):
         self.assertTrue(self.state["processed_candles"]["MSFT|2026-12-04"])
         self.assertIn("Paper sell", result["action"])
 
+    def test_execution_ledger_records_session_dates_and_itemised_fees(self):
+        self.run_session(
+            "MSFT", "2026-12-03",
+            {"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2},
+            self.buy_signal,
+        )
+        position = self.state["positions"]["MSFT"]
+        entry_gross = position["quantity"] * position["entry"]
+        self.assertEqual(position["opened"], "2026-12-03")
+        self.assertAlmostEqual(position["entry_gross"], entry_gross, places=10)
+        self.assertAlmostEqual(position["entry_fee"], entry_gross * 0.001, places=10)
+
+        self.run_session(
+            "MSFT", "2026-12-04",
+            {"open": 10.25, "high": 10.4, "low": 10.1, "close": 10.3},
+            {**self.buy_signal, "signal": "SELL"},
+        )
+        trade = self.state["trades"][0]
+        exit_gross = trade["quantity"] * trade["exit_fill_price"]
+        self.assertEqual(trade["entry_date"], "2026-12-03")
+        self.assertEqual(trade["exit_date"], "2026-12-04")
+        self.assertEqual(trade["date"], "2026-12-04")
+        self.assertEqual(len(trade["trade_id"]), 32)
+        self.assertAlmostEqual(trade["entry_fee"], trade["entry_gross"] * 0.001, places=10)
+        self.assertAlmostEqual(trade["exit_fee"], exit_gross * 0.001, places=10)
+        self.assertAlmostEqual(trade["total_fees"], trade["entry_fee"] + trade["exit_fee"], places=10)
+        self.assertAlmostEqual(trade["gross_pnl"], trade["exit_gross"] - trade["entry_gross"], places=10)
+        self.assertAlmostEqual(
+            trade["net_pnl"],
+            trade["exit_gross"] - trade["exit_fee"] - trade["entry_gross"] - trade["entry_fee"],
+            places=10,
+        )
+        self.assertAlmostEqual(trade["pnl"], trade["net_pnl"], places=10)
+
     def test_active_risk_lock_blocks_dashboard_entry_without_ledger_mutation(self):
         self.state["locked"] = True
         result = self.run_session(

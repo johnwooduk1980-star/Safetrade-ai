@@ -31,6 +31,7 @@ from bot import (
     load_state,
     make_signal,
     price_in_gbp,
+    paper_bar_metadata,
     run_backtest,
     save_state,
 )
@@ -197,6 +198,7 @@ if st.button(
 
         try:
             prices = load_prices(ticker)
+            execution_date, source_bar_timestamp = paper_bar_metadata(prices.index[-1])
             signal = make_signal(prices)
 
             last_quote = float(prices["Close"].iloc[-1])
@@ -220,6 +222,8 @@ if st.button(
                         ticker,
                         last_gbp,
                         "Trailing/initial stop reached",
+                        execution_date=execution_date,
+                        source_bar_timestamp=source_bar_timestamp,
                     )
 
                     action = "Paper sell — stop reached"
@@ -230,6 +234,8 @@ if st.button(
                         ticker,
                         last_gbp,
                         signal["reason"],
+                        execution_date=execution_date,
+                        source_bar_timestamp=source_bar_timestamp,
                     )
 
                     action = "Paper sell — strategy exit"
@@ -248,6 +254,8 @@ if st.button(
                     ticker,
                     last_gbp,
                     signal["stop_pct"],
+                    execution_date=execution_date,
+                    source_bar_timestamp=source_bar_timestamp,
                 )
 
                 action = (

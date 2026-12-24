@@ -1,0 +1,90 @@
+name: Pillow upstream security fix verification
+on:
+  workflow_dispatch:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  pillow-security:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install native Pillow build dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
+      - name: Install native Pillow build dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install jpeg zlib
+          echo "JPEG_ROOT=$(brew --prefix jpeg)" >> "$GITHUB_ENV"
+          echo "ZLIB_ROOT=$(brew --prefix zlib)" >> "$GITHUB_ENV"
+      - name: Install native Pillow build dependencies (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install libjpeg-turbo:x64-windows zlib:x64-windows
+          $root = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          $zlibHeader = Join-Path $root "include\zlib.h"
+          $jpegHeader = Join-Path $root "include\jpeglib.h"
+          if (!(Test-Path $zlibHeader)) { throw "vcpkg zlib.h not found under $root" }
+          if (!(Test-Path $jpegHeader)) { throw "vcpkg jpeglib.h not found under $root" }
+          # vcpkg's zlib port currently installs libz.lib, not zlib.lib.
+          # Match known release import-library names and log the exact paths.
+          $zlibLib = Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" |
+            Where-Object {
+              $_.Name -match '^(libz|zlib|zlib1|zlibstatic)\.lib$' -and
+              $_.FullName -notmatch "\\debug\\"
+            } |
+            Select-Object -First 1
+          $jpegLib = Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" |
+            Where-Object {
+              $_.Name -match '^(jpeg|libjpeg|turbojpeg|libturbojpeg)\.lib$' -and
+              $_.FullName -notmatch "\\debug\\"
+            } |
+            Select-Object -First 1
+          if (!$zlibLib) {
+            $found = (Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" | Select-Object -ExpandProperty FullName) -join "; "
+            throw "No release zlib import library found under $root. Available libraries: $found"
+          }
+          if (!$jpegLib) {
+            $found = (Get-ChildItem -Path $root -Recurse -File -Filter "*.lib" | Select-Object -ExpandProperty FullName) -join "; "
+            throw "No release JPEG import library found under $root. Available libraries: $found"
+          }
+          # Pillow’s Windows feature probe searches for z.lib, zlib.lib or zdll.lib.
+          # vcpkg supplies libz.lib, so expose the same library under the expected name.
+          $zlibAlias = Join-Path $root "lib\\z.lib"
+          if ($zlibLib.Name -ne "z.lib") {
+            Copy-Item -LiteralPath $zlibLib.FullName -Destination $zlibAlias -Force
+          }
+          if (!(Test-Path $zlibAlias)) { throw "Pillow-compatible z.lib alias was not created: $zlibAlias" }
+          "JPEG_ROOT=$root" >> $env:GITHUB_ENV
+          "ZLIB_ROOT=$root" >> $env:GITHUB_ENV
+          "ZLIB_LIBRARY=$($zlibLib.FullName)" >> $env:GITHUB_ENV
+          "JPEG_LIBRARY=$($jpegLib.FullName)" >> $env:GITHUB_ENV
+          "INCLUDE=$root\include;$env:INCLUDE" >> $env:GITHUB_ENV
+          "LIB=$root\lib;$env:LIB" >> $env:GITHUB_ENV
+          # vcpkg dynamic triplets place release runtime DLLs in bin/; make them visible
+          # when Python loads Pillow's compiled _imaging extension.
+          $runtimeBin = Join-Path $root "bin"
+          if (!(Test-Path $runtimeBin)) { throw "vcpkg runtime DLL directory not found: $runtimeBin" }
+          $runtimeDlls = Get-ChildItem -Path $runtimeBin -File -Filter "*.dll" | Select-Object -ExpandProperty Name
+          if (!$runtimeDlls) { throw "No release runtime DLLs found under $runtimeBin" }
+          "$runtimeBin" >> $env:GITHUB_PATH
+          "PILLOW_DLL_DIR=$runtimeBin" >> $env:GITHUB_ENV
+          "vcpkg runtime DLLs: $($runtimeDlls -join ', ')"
+          "Discovered zlib library: $($zlibLib.FullName)"
+          "Discovered JPEG library: $($jpegLib.FullName)"
+      - name: Install application and isolated test dependencies
+        run: python -m pip install -r requirements.txt pytest pip-audit
+      - name: Audit resolved dependency graph
+        run: python -m pip_audit -r requirements.txt --vulnerability-service osv
+      - name: Verify exact upstream Pillow patch and production ledger provenance
+        run: python -m pytest -q tests/test_pillow_cve_2026_137940.py tests/test_production_execution_provenance.py tests/test_backtest_trade_ledger.py
