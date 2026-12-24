@@ -3,3 +3,4 @@ pandas>=2.0,<3.0
 yfinance>=0.2.40
 boto3>=1.34,<2.0
 cryptography>=51,<52
+Pillow==13.0.0  # Stable release; includes upstream 13.0.0 security fixes
