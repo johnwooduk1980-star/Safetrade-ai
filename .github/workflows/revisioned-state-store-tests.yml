@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [safetrade-s3-backup-recovery]
+    branches: [safetrade-s3-backup-recovery, safetrade-transaction-recovery]
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,10 @@ jobs:
         run: python -m pip install pytest cryptography pandas yfinance
       - name: Run revisioned JSON store multiprocessing and crash tests
         run: python tests/test_revisioned_json_store.py -v
+      - name: Run uncertain transaction commit and restart recovery tests
+        run: python tests/test_transaction_commit.py -v
+      - name: Run PaperBroker cash, fee and risk-lock edge tests
+        run: python tests/test_paperbroker_accounting_edges.py -v
       - name: Run genuine ECDSA and isolated restore adversarial tests
         run: python -m pytest -q tests/test_signed_manifest.py tests/test_s3_backup.py
       - name: Verify dashboard to PaperBroker accounting reconciliation
