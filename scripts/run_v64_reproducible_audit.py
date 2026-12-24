@@ -557,9 +557,19 @@ def main():
             "unadjusted_rows": len(unadjusted),
             "adjusted_rows": len(adjusted),
             "unadjusted_file": raw_path.name,
-            "unadjusted_file_sha256": sha256_file(raw_path),
+            # These hashes cover the normalized CSV exports created from the
+            # provider-returned DataFrames, not the provider's original HTTP bytes.
+            # yfinance does not expose the original response payload to this script.
+            "unadjusted_normalized_csv_sha256": sha256_file(raw_path),
             "adjusted_file": adj_path.name,
-            "adjusted_file_sha256": sha256_file(adj_path),
+            "adjusted_normalized_csv_sha256": sha256_file(adj_path),
+            "raw_unadjusted_provider_payload_sha256": None,
+            "raw_adjusted_provider_payload_sha256": None,
+            "raw_provider_payload_hash_status": (
+                "unavailable: yfinance returns parsed DataFrames; original HTTP response "
+                "bytes are not exposed by this acquisition path"
+            ),
+            "hash_scope": "SHA-256 of UTF-8 normalized CSV serialization written by this audit",
             "calendar_reconciliation": calendar_audit,
         }
 
