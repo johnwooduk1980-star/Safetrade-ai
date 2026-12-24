@@ -1,5 +1,15 @@
 import importlib.metadata
 import json
+import os
+from pathlib import Path
+
+# Windows 3.8+ uses AddDllDirectory for extension dependencies; PATH alone
+# does not reliably participate in the DLL search for _imaging.pyd.
+_pillow_dll_directory = None
+if os.name == "nt":
+    dll_dir = os.environ.get("PILLOW_DLL_DIR")
+    if dll_dir:
+        _pillow_dll_directory = os.add_dll_directory(str(Path(dll_dir)))
 
 from PIL import Image, ImageMath
 
