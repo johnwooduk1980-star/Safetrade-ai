@@ -78,6 +78,7 @@ jobs:
           $runtimeDlls = Get-ChildItem -Path $runtimeBin -File -Filter "*.dll" | Select-Object -ExpandProperty Name
           if (!$runtimeDlls) { throw "No release runtime DLLs found under $runtimeBin" }
           "$runtimeBin" >> $env:GITHUB_PATH
+          "PILLOW_DLL_DIR=$runtimeBin" >> $env:GITHUB_ENV
           "vcpkg runtime DLLs: $($runtimeDlls -join ', ')"
           "Discovered zlib library: $($zlibLib.FullName)"
           "Discovered JPEG library: $($jpegLib.FullName)"
