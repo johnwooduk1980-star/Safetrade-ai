@@ -71,6 +71,14 @@ jobs:
           "JPEG_LIBRARY=$($jpegLib.FullName)" >> $env:GITHUB_ENV
           "INCLUDE=$root\include;$env:INCLUDE" >> $env:GITHUB_ENV
           "LIB=$root\lib;$env:LIB" >> $env:GITHUB_ENV
+          # vcpkg dynamic triplets place release runtime DLLs in bin/; make them visible
+          # when Python loads Pillow's compiled _imaging extension.
+          $runtimeBin = Join-Path $root "bin"
+          if (!(Test-Path $runtimeBin)) { throw "vcpkg runtime DLL directory not found: $runtimeBin" }
+          $runtimeDlls = Get-ChildItem -Path $runtimeBin -File -Filter "*.dll" | Select-Object -ExpandProperty Name
+          if (!$runtimeDlls) { throw "No release runtime DLLs found under $runtimeBin" }
+          "$runtimeBin" >> $env:GITHUB_PATH
+          "vcpkg runtime DLLs: $($runtimeDlls -join ', ')"
           "Discovered zlib library: $($zlibLib.FullName)"
           "Discovered JPEG library: $($jpegLib.FullName)"
       - name: Install application and isolated test dependencies
