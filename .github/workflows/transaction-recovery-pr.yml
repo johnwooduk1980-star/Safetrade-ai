@@ -1,0 +1,40 @@
+name: SAFETRADE PR #7 persistence and backup regression
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pr7-persistence-backup:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install isolated test dependencies
+        run: python -m pip install pytest cryptography pandas yfinance
+      - name: Test revisioned state store
+        run: python tests/test_revisioned_json_store.py -v
+      - name: Test state persistence and fail-closed writes
+        run: python -m pytest -q tests/test_state_persistence.py
+      - name: Test S3 backup adapter
+        run: python -m pytest -q tests/test_s3_backup.py
+      - name: Test signed manifest and restore validation
+        run: python -m pytest -q tests/test_signed_manifest.py
+      - name: Test dashboard and PaperBroker reconciliation
+        run: python tests/test_dashboard_paperbroker_integration_pr7.py -v
+      - name: Compile application, research and test modules
+        run: python -m compileall -q bot.py app.py research tests
+
+# Transaction coordinator tests are intentionally not invoked here:
+# tests/test_transaction_commit.py and research/transaction_commit.py belong
+# to the separate safetrade-transaction-recovery PR, not PR #7.
