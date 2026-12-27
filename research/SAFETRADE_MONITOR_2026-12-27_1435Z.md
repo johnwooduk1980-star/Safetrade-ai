@@ -1,5 +1,7 @@
 # SAFETRADE monitor — 2026-12-27 14:35 UTC
 
+Monitor record initially committed as `206e794e15f667ca1ad358be5f3941ffa0930c31`; documentation-only, no CI run expected.
+
 ## Decision
 
 **NO-GO / NO TRADE.** This is a discrete monitor check. No live/demo order, broker connection, deployment, merge, production configuration change, or access to protected `paper_state.json` occurred.
@@ -101,7 +103,7 @@ The 18 and 21 December absences are confirmed vendor omissions for VUAG, not exc
 - PR #7 S3 integration push [51599282749](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/51599282749): success.
 - PR #7 S3 integration pull request [51599289469](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/51599289469): success.
 - PR #7 verification [51599289520](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/51599289520): success; logs show OSV pip-audit no known vulnerabilities, targeted Pillow tests 2 passed, full suite 64 passed and 4 subtests passed, compilation passed.
-- Revisioned-store push [51599282649](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/51599282649): Ubuntu and Windows passed; macOS job 161105383797 had been cancelled. A rerun request for that macOS job returned success from GitHub and the workflow is now queued; no macOS pass is claimed yet.
+- Revisioned-store push [51599282649](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/51599282649): Ubuntu and Windows passed; macOS job 161105383797 had been cancelled. A rerun request for that macOS job returned success from GitHub. The replacement macOS job **161175149399** is now queued in the same run; no macOS pass is claimed yet.
 - Revisioned-store pull request [51599289455](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/51599289455): Ubuntu and Windows passed; macOS cancelled, so overall result failed. The cancelled job has no downloadable logs.
 - Main branch protection still cannot be freshly verified through the connected GitHub permissions (previous endpoint response 403). No repository settings were changed. GitHub code-scanning alert status remains unavailable; the successful OSV dependency audit is not a substitute for GitHub code-scanning status.
 
