@@ -32,6 +32,10 @@ Both disputed London dates are XLON sessions. No interpolation or synthetic bars
 
 Full row/date/value exceptions were calculated during this review; no observations were silently repaired or dropped. The downloadable companion CSV is supplied with this monitor report.
 
+## Independent issuer reference — currency and price history
+
+The official Vanguard product pages identify VUSA (ISIN IE00B3XXRP09) and VUAG (ISIN IE00BFMXXD54) as GBP-listed London Stock Exchange lines, while the share-class base currency is USD. Vanguard's official historical price section displays both NAV in USD and market price in GBP. This confirms that the LSE traded-price series is GBP-denominated; it does not require USD/GBP conversion when using that GBP market-price series. It does not establish the currency metadata of the Yahoo CSV itself, nor provide daily OHLC/volume. The official issuer history is therefore a useful close/scale cross-check, not a replacement OHLC feed. VUSA and VUAG must not be confused with their separate USD-traded LSE lines (VUSD / VUAA). See the official product references: VUSA and VUAG.
+
 ## Indicator review
 
 The artifact reports exact numerical equality between its independent columns and production outputs, but explicitly says the independent implementation deliberately uses the same formulas. This is numerical reproducibility, not independent canonical-method validation. Branch bot.py uses EMA via ewm(span, adjust=False), RSI via exponentially smoothed gains/losses with zero-loss replaced by NaN, ATR via 14-row simple rolling mean of true range, and ADX via exponentially smoothed directional movement/true range. ATR SMA differs from Wilder ATR/RMA; the artifact does not quantify that difference. All-gain RSI therefore remains NaN rather than 100. Flat, all-loss, zero-denominator, gap and warm-up fixtures are not evidenced. These tests remain outstanding; do not tune parameters.
