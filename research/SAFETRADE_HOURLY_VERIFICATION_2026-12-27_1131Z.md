@@ -46,7 +46,7 @@ VUAG:
 - 1,922 observed rows vs 1,926 expected sessions.
 - 162 adjusted OHLC exceptions: 161 finite range inversions and 1 non-finite OHLC row.
 - 45 zero-volume rows; 46 rows with volume<=1.
-- The expected-session reconciliation records the same two previously disputed XLON dates (2025-10-24 and 2026-03-06); the recent two missing expected dates (2026-12-18 and 2026-12-21) also require explicit row-level adjudication in the complete per-instrument CSV output.
+- The expected-session reconciliation records the same four dates as VUSA in both adjusted and unadjusted series: 2025-10-24, 2026-03-06, 2026-12-18 and 2026-12-21.
 
 The older two-date list is therefore incomplete: the audit job's current calendar output contains four expected dates absent from the ETF observations. No interpolation, silent repair or removal was performed. Vendor/corporate-action causation is not established for each exception.
 
