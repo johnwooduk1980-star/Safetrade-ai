@@ -58,3 +58,15 @@ The V64 artifact remains Yahoo/yfinance auto-adjusted data. Its confirmed counts
 No full indicator/backtest/OOS/cost/buy-and-hold audit was rerun because the data and FX acceptance gates remain closed. The custom ledger is still not proven exactly equal to both `bot._simulate_backtest` and `bot.run_backtest` by instrument and segment. Independent EMA/RSI/ATR/ADX edge-case fixtures remain incomplete. Synthetic stop-loss diagnostics were not rerun in this check.
 
 **Final: NO-GO / NO TRADE.** Do not enable signals or consider demo readiness until independent market history, exact-close FX, indicator fixtures, trade-ledger parity, PaperBroker regressions, and approved read-only paper-account state are all evidenced.
+
+
+## Additional PR #7 CI inspection — 09:34 UTC
+
+GitHub's pull-request workflow listing for PR #7 head `a71b1075aaccad6b39153c539b4cac4cbb25b1aa` returned:
+- S3 backup integration workflow `51599289469`: completed success. Its fetched job log reports OSV `No known vulnerabilities found`, 2 targeted Pillow CVE tests passed, and full test suite 64 passed with 4 subtests passed.
+- SAFETRADE PR workflow `51599289520`: completed success. Its fetched log reports 26 revisioned-store tests, 2 persistence tests, 14 S3 adapter tests, and 9 dashboard/PaperBroker tests passed (the integration job also reports 9 tests).
+- Revisioned-store/backup-auth workflow `51599289455`: startup_failure with no job rows returned. A retry of failed jobs was accepted; no retry result is yet available.
+
+Evidence qualification: the fetched logs for the successful PR workflows also contain runner timestamps on 2026-12-24 and check out the PR head above. They are useful completed evidence for that commit, but they do not establish that tests ran against the V64 research branch's current documentation commit on 2026-12-29. The startup-failure retry remains pending.
+
+The V64 branch report file was verified after creation. Report blob SHA: `49ead176da8322460c2f661a71e8e751f21b0f43`.
