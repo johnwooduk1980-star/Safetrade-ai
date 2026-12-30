@@ -92,3 +92,10 @@ Head commit checked: `a71b1075aaccad6b39153c539b4cac4cbb25b1aa`.
 ## Gate
 
 **DATA REJECTED / NO-GO. NO TRADE.** Independent full-history feeds, 197 ETF OHLC row explanations, both missing XLON sessions, exact XNAS-close FX, currency provenance, completed V64 edge-case CI, full three-way ledger parity, and approved read-only hosted paper-account state remain unresolved. No profitability statement or READY FOR USER REVIEW alert is justified.
+
+
+## Additional current checks
+
+The artifact's last candle is 2026-12-04. Against the latest completed session date 2026-12-29, that is 15 XLON sessions stale for VUSA.L/VUAG.L and 16 XNAS sessions stale for MSFT/AAPL. It cannot support a fresh signal screen.
+
+Related ledger work PR #19 remains a separate draft branch. Its pull-request S3 integration run [51501103235](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/51501103235) completed successfully. Its Pillow upstream verification run [51501103177](https://github.com/johnwooduk1980-star/Safetrade-ai/actions/runs/51501103177) concluded failure: Ubuntu and Windows jobs succeeded, while macOS was cancelled. This does not establish three-platform ledger parity; no production ledger reconciliation pass is inferred.
