@@ -65,7 +65,7 @@ PR #7 remains open and draft on `safetrade-s3-backup-recovery`, head `a71b1075aa
 - Push run 51599282749: completed success; OSV audit reported no known vulnerabilities; full suite 64 passed plus 4 subtests.
 - Pull-request run 51599289469: completed success; OSV audit reported no known vulnerabilities; full suite 64 passed plus 4 subtests.
 - Pull-request run 51599289520: completed success; PR #7 persistence/backup job passed, including the integration test group (9 passed plus 4 subtests).
-- Pull-request run 51599289455: **startup_failure**, attempt 50, last updated 2026-12-31 19:39:53 UTC. Its job list is empty; there are no job logs to inspect. This remains a CI blocker and was not retried.
+- Pull-request run 51599289455: **startup_failure**, attempt 50, last updated 2026-12-31 19:39:53 UTC. Its job list is empty; there are no job logs to inspect. This remains a CI blocker. A retry was requested at 2027-01-01 07:39:27 UTC; GitHub returned to startup_failure at 07:39:29 UTC (attempt 50), still with no jobs or job logs.
 
 PR #19 remains draft on `research/execution-ledger-20261222`, head `7a4308234685cc1735278caa768ab8dfe414c8fd`; GitHub reports mergeable=false. Its latest identified security workflow run 51501103177 concluded failure because the macOS job was cancelled; Ubuntu and Windows jobs succeeded. It does not close the full production-ledger reconciliation gap.
 
